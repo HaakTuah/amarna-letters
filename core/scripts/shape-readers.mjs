@@ -8,13 +8,14 @@
 //
 // Each reader has a name, which a baseline lists under "reads" once it lists what that reader finds: a baseline written
 // before a reader came lists none of it, and what the pull request's base held of it is reported, never failed, until
-// --write lists it (AGENTS.md, "Nothing locks a project").
+// --write lists it (core-changes/projects.md, "Nothing locks a project").
 import path from "node:path";
 import { CODE, globals, imports, isModule, isP, jsxIn, lyingUnder, nameTree, tokens } from "./code-shape.mjs";
 import { javascriptFunctions } from "./javascript-functions.mjs";
 import { OWN as CS_OWN, csharpIndex, csharpPackages, readCsharp, resolveCsharp } from "./shape-csharp.mjs";
 import { unreachedFor } from "./parser.mjs";
-import { OWN as PY_OWN, STDLIB, normal, pythonPackages, readPython, resolvePython } from "./shape-python.mjs";
+import { OWN as PY_OWN, STDLIB, pythonPackages, readPython, resolvePython } from "./shape-python.mjs";
+import { normal } from "./pypi-name.mjs";
 
 // Each reader by its name, with what it reads, as a note says it.
 export const READERS = {

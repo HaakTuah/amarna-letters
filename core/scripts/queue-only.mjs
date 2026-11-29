@@ -39,12 +39,18 @@
 //         proves it; otherwise prints why not and exits 1 (no check: a pull request it does not prove is reviewed).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { copyOf } from "./core-path.mjs";
+import { copyHeld } from "./core-path.mjs";
+import { asText } from "./guards.mjs";
 import { MOST, ownerAt, progressOf, readItem } from "./done-when.mjs";
 import { byAgent, LIST, opens } from "./labels.mjs";
 import { LARGEST, linesOf } from "./queue.mjs";
-import { RULES, ruleFiles } from "./rule-files.mjs";
+import { folded, ruleByName, ruleFiles } from "./rule-files.mjs";
 import { started } from "./started.mjs";
+import { lookOnlyOnPath } from "./workflow-run.mjs";
+
+// (git, started here in the folder this runs in, a head's checkout where a session runs it there, is looked for on
+// the PATH alone: workflow-run.mjs)
+lookOnlyOnPath();
 
 const SHA = /^[0-9a-f]{40}$/u;
 const RECORD = ["by:chat", "by:design"], NONE = new Set(["bug", "by:look"]), BARRED = ["on-hold", "stand-in-yes"];
@@ -197,7 +203,7 @@ export function judge(pull, files, { progress, owner, read, base, rules = [] }) 
 // whose form cannot be read
 function setFault(pull, progress, rules, form) {
   if (!Array.isArray(rules)) return "the project's rule files could not be read, whose change asks a code review (floor rule 8)";
-  if (RULES.test(progress) || rules.includes(progress)) return `${progress} is a rule file, whose change asks a code review (floor rule 8)`;
+  if (ruleByName(progress) || rules.some((rule) => folded(rule) === folded(progress))) return `${progress} is a rule file, whose change asks a code review (floor rule 8)`;
   return branchFault(pull) ?? (form === null ? `${progress} on the default branch could not be read` : null);
 }
 
@@ -220,6 +226,9 @@ export function rulesHere(list) {
   try { return list(); } catch (e) { return UNLISTED.test(String(e?.message)) ? [] : null; }
 }
 
+// the lines the answer prints, each as text alone, since a refusal quotes a line the pull request adds (#1348)
+export const printed = ({ head, why }) => ({ out: head ?? asText(`not queue-only: ${why}`), err: head ? asText(why) : null });
+
 if (started(import.meta.url)) {
   const [pullFile, filesFile] = process.argv.slice(2);
   if (!pullFile || !filesFile) {
@@ -228,8 +237,8 @@ if (started(import.meta.url)) {
   }
   const read = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
   const repo = String(process.env.REPO ?? process.env.GITHUB_REPOSITORY ?? "");
-  // (the default branch's manifest, checked out here: AGENTS.md in the core, core-manifest.md in a project)
-  const prefix = existsSync("core-manifest.md") ? copyOf(".") : "";
+  // (the default branch's manifest, checked out here: AGENTS.md in the core, core-manifest.md in a project; core-path.mjs)
+  const prefix = copyHeld(".") ?? "";
   const manifest = existsSync(prefix ? "core-manifest.md" : "AGENTS.md") ? readFileSync(prefix ? "core-manifest.md" : "AGENTS.md", "utf8") : "";
   const owner = ownerAt(manifest, prefix, repo), progress = progressOf(manifest);
   // (the progress file as the default branch's commit holds it, from git, so that a link is never followed)
@@ -238,7 +247,8 @@ if (started(import.meta.url)) {
   const rules = rulesHere(() => ruleFiles(undefined, undefined, { tools: true }));
   const verdict = /^[\w-]+\/[\w.-]+$/u.test(repo) ? judge(read(pullFile), read(filesFile), { progress, owner, read: (item) => readItem(repo, item, ".", owner), base, rules })
     : { head: null, why: "no repository named" };
-  console.log(verdict.head ?? `not queue-only: ${verdict.why}`);
-  if (verdict.head) console.error(verdict.why);
+  const { out, err } = printed(verdict);
+  console.log(out);
+  if (err) console.error(err);
   process.exit(verdict.head ? 0 : 1);
 }

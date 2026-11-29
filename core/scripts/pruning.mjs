@@ -1,9 +1,9 @@
-// The pruning of the core's rules (AGENTS.md, "Rules are pruned by their numbers"; #303). With every second monthly
+// The pruning of the core's rules (core-changes/holders.md, "Rules are pruned by their numbers"; #303). With every second monthly
 // state report (state-report.mjs, beside this file, says when one is due), and in a month whose session runs on a newer
 // generation of model than the last pruning's, the session that takes the report runs each staged case (staged.mjs)
 // set from the core with the rules the case holds taken out, records the counts the rules' numbers read for the span
 // since the last pruning, and adds the list this prints. The list names each rule of the floor, the modules and the
-// core's AGENTS.md that:
+// core's own, its AGENTS.md and core-changes/ (#1202), that:
 //   - names a number (an entry of scripts/holders/, its "number", in outcomes.mjs's form NUMBER) that did not move since the last pruning;
 //   - stands in for an outcome (its number not one of the outcome's direct measures) and moved at two prunings in a row
 //     while those measures did not, each by the count outcomes.mjs's MEASURES give (DIRECT: a median left out; fast,
@@ -18,10 +18,11 @@
 // "describes", and beside a case, a move or a removal the form of the rule a check could hold, or why none exists
 // (form(), #887); one with none, or a rule that guards against rare and severe harm proposed anything but a holder, is said so, and a
 // proposal whose rule now has a holder or no longer stands is named to be taken out.
-// Each listed with its step of the pruning: a rule read at a role's start (an AGENTS.md rule is, here) is at step 1, to
+// Each listed with its step of the pruning: a rule read at a role's start (an AGENTS.md rule is, here; one of core-changes/ is not) is at step 1, to
 // move to a module read on need; one read on need is at step 2, to go where nothing changed since it moved. A rule
 // fewer than EARLY merged pull requests came under since it joined (read from git: the first commit that wrote its lead
-// in bold, and the merges on the first-parent line since) is "too early" and not judged; one that guards against rare
+// in bold, and the merges on the first-parent line since; a shallow clone that cannot hold that span fails the list, with its
+// mend, #1422) is "too early" and not judged; one that guards against rare
 // and severe harm, of the floor or with a number marked "; rare harm", is never listed for its check alone. Beside the list, under "in use", the citations of each rule in the span
 // (cited.mjs, beside this file), which say a rule is applied and never that it helps. It removes nothing: the owner
 // decides which go. The record is RECORD, written by --read and --record into the pruning in progress (open()), which
@@ -42,10 +43,11 @@
 //   node scripts/pruning.mjs --record --repo <owner/name> [--model <id>] [--owner <login>]
 //                                                          the counts of the span since the last pruning, read through
 //                                                          gh and written into the pruning in progress, which ends it
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { git, holdersAt, joinedIn, stepsAt, counts } from "./pruning-read.mjs";
+import { git, holdersAt, joinedCounter, joinedIn, stepsAt, counts } from "./pruning-read.mjs";
 import { checksOf, list, readUnheld, stepsOf, without } from "./pruning-list.mjs";
 import { EVERY, RECORD, due, open, ordered, readRecord, writeRecord } from "./pruning-record.mjs";
 import { ROOT, rules } from "./rules.mjs";
@@ -76,7 +78,7 @@ async function setCmd(argv) {
   const core = fs.mkdtempSync(path.join(os.tmpdir(), "pruning-core-"));
   try {
     // (with no origin, the kit holds the pin to no main: the commit that takes the rules out stands on none)
-    git(["clone", "--quiet", ROOT, core]);
+    execFileSync("git", ["clone", "--quiet", "--", ".", core], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] });
     git(["remote", "remove", "origin"], core);
     const all = rules(core, { agents: true }), cut = without(got.c.holds, all, f => fs.readFileSync(path.join(core, f), "utf8"));
     if (cut.missing.length) return fail(`${got.c.name} holds rules that no longer stand: ${cut.missing.join("; ")}. Mend: bring the case's list of rules up to date in scripts/staged/${got.c.name}.mjs, in a pull request of its own`);
@@ -131,7 +133,10 @@ async function main(argv) {
   // (the core's AGENTS.md, which every builder here reads at its start, with the floor and the modules)
   const all = rules(ROOT, { agents: true }), h = await holdersAt(ROOT), starts = new Set([...all.filter(r => r.file === "AGENTS.md").map(r => r.key), ...[...startRules(all).values()].flatMap(x => [...x])]);
   const { counts: heldCounts, holders } = await import("./holders.mjs");
-  console.log(list({ all, named: h.holders ?? {}, numbers: h.numbers ?? {}, record: readRecord(), cases: CASES, steps: await stepsAt(ROOT), starts, toolStarts: new Set(all.filter(r => r.file.startsWith("tools/")).map(r => r.key)), joined: r => joinedIn(r), none: heldCounts(holders()).none, ...readUnheld() }).join("\n"));
+  const counter = joinedCounter(), lines = list({ all, named: h.holders ?? {}, numbers: h.numbers ?? {}, record: readRecord(), cases: CASES, steps: await stepsAt(ROOT), starts, toolStarts: new Set(all.filter(r => r.file.startsWith("tools/")).map(r => r.key)), joined: counter.joined, none: heldCounts(holders()).none, ...readUnheld() });
+  // (a count refused for a shallow clone is no "too early" and no unread rule: the list is not printed, and the failure says why)
+  if (counter.gap()) return fail(`the list could not be made: ${counter.gap()}`);
+  console.log(lines.join("\n"));
 }
 
 if (started(import.meta.url)) await main(process.argv.slice(2));

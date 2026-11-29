@@ -4,7 +4,8 @@
 # rule files leads somewhere, a Markdown link and the heading it names read by lychee, fetched at set-up, what the base
 # already held noted and passed; in an agent tool's files, what the base already held noted and passed, as the copies
 # check notes a copy there its baseline does not list yet) and the reading-size check (the files every session reads
-# keep to their marks, and a file past the split mark is split before it is changed), with the marks the project names;
+# keep to their marks, and a file past the split mark that a pull request changes asks how a split lets someone read
+# less, failing nothing), with the marks the project names;
 # and checks that need no config: the workflow check (floor rule 2: no workflow names the trigger it forbids; and zizmor's
 # and actionlint's findings, fetched at set-up, a key given twice among them, what the base already held noted and passed), the entry-files check (each
 # agent tool's entry file pulls in what AGENTS.md names, what the base already lacked noted and passed:
@@ -54,6 +55,18 @@ jobs:
         with:
           persist-credentials: false # nothing after the checkout needs the token
           fetch-depth: 2 # the merge commit and its parents: its first, HEAD^1, the base the checks read the change against, had with no fetch after the checkout (#674)
+      - name: The manifest is a file of the checkout's own, where one stands
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          # (the steps after it read it whole, so it is read only where it is a regular file inside the checkout, within a
+          # mebibyte, a link to one there too, as the scripts' manifestText follows one: anything else would hold a
+          # runner, or read beyond it. The same step stands in core.yml and in each workflow a project calls)
+          [ -e core-manifest.md ] || [ -L core-manifest.md ] || exit 0
+          real=$(realpath -e -- core-manifest.md 2> /dev/null || true) here=$(realpath -e -- .)
+          if [ ! -f core-manifest.md ] || [[ "$real" != "$here"/* ]] || [ "$(stat -L -c %s -- core-manifest.md)" -gt 1048576 ]; then
+            echo "FAIL core-manifest.md is no regular file of this repository's own within a mebibyte (a folder, a device, a pipe, a file past that bound, or a link that leads out of the checkout). Mend: write the manifest as a plain file at the repository's root, as the sync writes it, in place of anything else there."; exit 1
+          fi
       - name: Where the core's copy stands, for the copies, pointer, size and shape checks (core-manifest.md's "Core:" line; the core's tasks/repositories.md)
         id: core-at
         run: |
@@ -63,23 +76,23 @@ jobs:
         with:
           node-version-file: ${{ env.CORE_AT }}.node-version # the one exact Node ("Node" in the core's tasks/updates.md)
       - name: The core's packages, installed from its lock files for the copies check, the parser's for the shape check (#654, #719)
-        run: if [ -f "${CORE_AT}scripts/install.mjs" ]; then if [ -f "${CORE_AT}.packages/parser/package.json" ]; then node "${CORE_AT}scripts/install.mjs" all; else node "${CORE_AT}scripts/install.mjs"; fi; fi
+        run: if [ -f "${CORE_AT}scripts/install.mjs" ]; then if [ -f "${CORE_AT}.packages/parser/package.json" ]; then node "${CORE_AT}scripts/printer.mjs" node "${CORE_AT}scripts/install.mjs" all; else node "${CORE_AT}scripts/printer.mjs" node "${CORE_AT}scripts/install.mjs"; fi; fi
       # (the two tools the workflow check runs, fetched at their pins outside the repository: the core's
       # scripts/workflow-tools.sh; where one cannot be fetched, the check says it did not run it and decides nothing by it;
       # #580)
       - name: zizmor and actionlint, which the workflow check runs, fetched at their pins (the core's scripts/workflow-tools.sh)
         timeout-minutes: 5
         continue-on-error: true
-        run: if [ -f "${CORE_AT}scripts/workflow-tools.sh" ]; then bash "${CORE_AT}scripts/workflow-tools.sh" >> "$GITHUB_ENV"; fi
+        run: if [ -f "${CORE_AT}scripts/workflow-tools.sh" ]; then node "${CORE_AT}scripts/printer.mjs" bash "${CORE_AT}scripts/workflow-tools.sh" >> "$GITHUB_ENV"; fi
       # (the link checker the pointer check runs, fetched at its pin outside the repository: the core's scripts/lychee.sh;
       # where it cannot be fetched, the check says it did not run it and reads the links its own way; #582)
       - name: lychee, which the pointer check runs, fetched at its pin (the core's scripts/lychee.sh)
         timeout-minutes: 5
         continue-on-error: true
-        run: if [ -f "${CORE_AT}scripts/lychee.sh" ]; then bash "${CORE_AT}scripts/lychee.sh" >> "$GITHUB_ENV"; fi
+        run: if [ -f "${CORE_AT}scripts/lychee.sh" ]; then node "${CORE_AT}scripts/printer.mjs" bash "${CORE_AT}scripts/lychee.sh" >> "$GITHUB_ENV"; fi
       - name: The copies, pointer, reading-size, workflow, entry-file, manifest, shape, choice records' and core's files' checks (each its own script's, run through scripts/checks.mjs, which holds their steps)
         env:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           CONFIG: ${{ inputs.config }}
           SIZES: ${{ inputs.sizes }}
-        run: node "$CORE_AT"scripts/checks.mjs copies --copies "$CONFIG" --sizes "$SIZES" --base "$BASE"
+        run: node "$CORE_AT"scripts/printer.mjs node "$CORE_AT"scripts/checks.mjs copies --copies "$CONFIG" --sizes "$SIZES" --base "$BASE"

@@ -16,9 +16,9 @@
 // scripts/clean-merges.mjs proved, only through merges whose tree is the one git makes of their parents (#323), the
 // status naming the one where that stops it. None is needed where every changed file
 // is a Markdown file outside the rule files (docs alone; the rule files: floor rule 3's names in any folder, such as
-// CLAUDE.local.md too, the copy under core/ or the path the default branch's manifest names, .github/, .claude/, .agents/
-// and .agent/, and those the project's
-// SECURITY.md adds; never in the core's own repository, where every file is protected), nor where the pull request has
+// CLAUDE.local.md too, the copy under core/ or the path the default branch's manifest names, .github/, .claude/ and
+// each agent tool's own folder (.agents/, .agent/, .kiro/, .codex/ and the like: rule-files.mjs, RULES), each link on
+// the way to a tool's or floor file or folder, and those the project's SECURITY.md adds; never in the core's own repository, where every file is protected, nor in a project whose SECURITY.md names none, where only a sync's shape needs none), nor where the pull request has
 // a sync's shape: the copy at that path, the manifest's pin and workflows whose pins alone move (floor rule 8: a pure
 // sync gets no review; that its copy is the core's is scripts/pure-sync.mjs's to prove, not this check's), nor where
 // the caller proved it queue-only with the default branch's queue-only.mjs (QUEUE, its files one Markdown file: floor
@@ -28,15 +28,18 @@
 // script alone and whose head does not hold it as the default branch does (BOUND=false, which the workflow sets), and
 // that the host says was opened before the script first came to the default branch (SINCE; boundOf in security-review.mjs), stood
 // before the check came:
-// its missing review is said in the status, never waited for (AGENTS.md, "Nothing locks a project"); brought up to
+// its missing review is said in the status, never waited for (core-changes/projects.md, "Nothing locks a project"); brought up to
 // date with main, it is held. A summary whose state cannot be read counts as no review of Codex's, with a warning. It
 // does not hold what a review says, that docs another provider built got their code review, nor, given no list of the
 // merges proved (a workflow older than this script), that a merge from `main` brought no change of its own: those stay
 // with the builder and the reviews. Once a review has run, it waits too on the marks reviews leave (review-marks.mjs,
-// beside this file; #551): the newest posted review of each kind declaring its lines and its score (#710), and, in the core's own
+// beside this file; #551): the newest posted review of each kind declaring its lines and its score (#710), the newest
+// posted code review its stance (#1118), and, in the core's own
 // repository, a design-checked pull request's design check of its head; a review counts for these only as the
 // security-review status counts one (REVIEWERS, RIGHTS). It prints, as JSON, the commit to
-// mark and the status to give it, named "code-review", or {} for a pull request that is closed or a draft. While
+// mark, the status to give it, named "code-review", and the verdict (done, why), which the security-review status,
+// required where this one is not, waits on too (review-status.mjs, withCode; #1339), or {} for a pull request that
+// is closed or a draft. While
 // "advisory" (the workflow's input, on unless turned off) the status is always a pass that says what the check would
 // have done, as the security-review status's.
 //
@@ -47,14 +50,19 @@
 //         those who posted a review (a JSON list), as security-review.mjs reads them; QUEUE for the head the
 //         caller's queue-only.mjs proved; FINDINGS, the pull request's review comments (a JSON list), for whether
 //         Codex's code review found anything blocking.
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { CORE } from "./core-address.mjs";
-import { copyOf } from "./core-path.mjs";
+import { copyHeld, coreItself } from "./core-path.mjs";
 import { blockingOf, codexFind } from "./review-comments.mjs";
 import { formOf, marksWait } from "./review-marks.mjs";
-import { RULES, ruleFiles } from "./rule-files.mjs";
-import { started } from "./started.mjs";
-import { RUNNING, UNREAD, WRITERS, asPosted, boundOf, codexState, counted, pinsAlone, queueOnly, reviewersOf, standsFrom, status, unproved, whole, writersOf } from "./security-review.mjs";
+import { folded, inToolFolder, ruleByName, ruleFiles, toolFolders, wayLinks } from "./rule-files.mjs";
+import { RUNNING, UNREAD, codexState } from "./review-codex.mjs";
+import { WRITERS, asPosted, counted, reviewersOf, writersOf } from "./review-writers.mjs";
+import { standsFrom, unproved } from "./review-stands.mjs";
+import { pinsAlone, queueOnly, whole } from "./review-two.mjs";
+import { status } from "./review-status.mjs";
+import { boundOf } from "./security-review.mjs";
+import { guard } from "./mend.mjs";
 
 export const CONTEXT = "code-review";
 const SHA = /^[0-9a-f]{40}$/u;
@@ -84,7 +92,7 @@ function withMarks(verdict, pull, list, commits, files, bound, merges, more, che
   const carried = commits === undefined ? undefined : standsFrom(pull, flat(commits), verdict.sha, merges, fixesOf(commits, checked));
   const core = String(pull.base?.repo?.full_name).toLowerCase() === CORE.toLowerCase();
   const whose = counted(pull, more?.reviewers, writersOf(more?.rights));
-  const why = marksWait({ pull, comments: list, files: files === undefined ? undefined : flat(files), chain, carried, whose, core });
+  const why = marksWait({ pull, comments: list, files: files === undefined ? undefined : flat(files), chain, carried, whose, core, bound, commits: commits === undefined ? undefined : flat(commits) });
   if (why === null) return verdict;
   return bound ? { sha: verdict.sha, done: false, why } : { sha: verdict.sha, done: true, why: `before this check came, so not waited for: ${why}` };
 }
@@ -139,9 +147,9 @@ function judgeWith(sha, list, review, pull, commits, files, rules, bound, merges
     if (posted.has(sha)) return { sha, done: true, why: `a code review of ${short} is posted, so Codex's running one is not waited for` };
     return { sha, done: false, why: `Codex's code review of ${short} is still running. Mend: wait for it` };
   }
-  if (commits === undefined || files === undefined || (whole(pull, files) && !needs(pull, flat(files), rules, copy))) return { sha, done: true, why: "no code review is running" };
+  if (commits === undefined || files === undefined || (whole(pull, files) && !needs(pull, flat(files), rules, copy, more?.folders ?? [], more?.all === true))) return { sha, done: true, why: "no code review is running" };
   // (one its caller proved queue-only, its files as queueOnly reads them, needs none: floor rule 8, #750)
-  if (more?.queue === true && queueOnly(pull, files, copy ?? undefined)) return { sha, done: true, why: "queue-only, as queue-only.mjs proves: no code review needed" };
+  if (more?.queue === true && queueOnly(pull, files, copy)) return { sha, done: true, why: "queue-only, as queue-only.mjs proves: no code review needed" };
   return reviewRan(sha, posted, review, pull, commits, bound, merges, clearOf(list, review, pull, bound, more), checked);
 }
 // the commits a code review that found nothing blocking ran on: posted with no blocking finding, or Codex's completed
@@ -173,27 +181,34 @@ function reviewRan(sha, posted, review, pull, commits, bound, merges, clear = ne
 // moved alone among them)
 const MANIFEST = /^(Core: \S+ at )[0-9a-f]{40}(, copied whole under \S+\/.*)$/u; // (at the path the manifest names: core-path.mjs)
 // A rule file: by the pattern, by the project's own list, or a file of the core's copy where the default branch's
-// manifest names it (`copy`, given apart from the list, which names files alone).
-const isRule = (name, rules, copy) => RULES.test(name) || rules.includes(name) || (copy !== null && name.startsWith(copy));
+// manifest names it (`copy`, given apart from the list, which names files alone), a path under one the list names (a
+// link on the way to a tool's folder, which a host may read as a folder), or a file under a folder a tool
+// takes its instructions from, where its links lead (`folders`: rule-files.mjs's toolFolders), added by the pull request too;
+// each as the loosest host reads a name (rule-files.mjs's folded), since such a host puts the file where that one lies.
+const isRule = (name, rules, copy, folders) => {
+  const at = folded(name);
+  return ruleByName(name) || rules.some((rule) => at === folded(rule) || at.startsWith(`${folded(rule)}/`)) || (copy !== null && at.startsWith(folded(copy))) || inToolFolder(name, folders);
+};
 // The copy's path: as the default branch's manifest names it; else as the base's line the pull request moves names
 // it; else core/ (core-path.mjs).
 const copyIn = (files, copy) => copy
   ?? /^-Core: \S+ at [0-9a-f]{40}, copied whole under ((?:[A-Za-z0-9_][A-Za-z0-9._-]*\/)+)(?= |$)/mu.exec(files.find((file) => file.filename === "core-manifest.md")?.patch ?? "")?.[1] ?? "core/";
-function needs(pull, files, rules, copy) {
+function needs(pull, files, rules, copy, folders = [], all = false) {
   const names = files.flatMap((file) => [file.filename, file.previous_filename]).filter((name) => name !== undefined);
   if (names.length === 0 || names.some((name) => typeof name !== "string")) return names.length > 0;
   // (in the core's own repository every file is protected, its SECURITY.md says, and every pull request gets its code
   // review: AGENTS.md, "How changes are made here")
   if (String(pull.base?.repo?.full_name).toLowerCase() === CORE.toLowerCase()) return true;
-  const rule = (name) => isRule(name, rules, copy);
-  if (names.every((name) => /\.md$/iu.test(name) && !rule(name))) return false;
+  const rule = (name) => isRule(name, rules, copy, folders);
+  // (where a project's own list cannot be read, all, no Markdown file is docs alone; a sync's shape reads no list)
+  if (!all && names.every((name) => /\.md$/iu.test(name) && !rule(name))) return false;
   // (the copy at the path the manifest's line names, which a sync's patch shows beside the pin it moves: core-path.mjs)
   const at = copyIn(files, copy);
   const sync = files.every((file) => (file.filename === "core-manifest.md" && pinsAlone(file, MANIFEST)) || (file.filename.startsWith(at) && (file.previous_filename ?? at).startsWith(at))
     || (/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file.filename) && pinsAlone(file)));
   return !(sync && files.some((file) => file.filename === "core-manifest.md"));
 }
-if (started(import.meta.url)) {
+if (guard(import.meta.url)) {
   const [pullFile, commentsFile, commitsFile, filesFile, mergesFile] = process.argv.slice(2);
   if (!pullFile || !commentsFile) {
     console.error("usage: node scripts/code-review-wait.mjs <the pull request, as JSON> <its comments, as JSON> [<its commits, as JSON> <its files, as JSON> [<the merges clean-merges.mjs proved, as JSON>]]");
@@ -204,14 +219,25 @@ if (started(import.meta.url)) {
     try { return JSON.parse(readFileSync(file, "utf8")); }
     catch (e) { console.error(`FAIL: scripts/code-review-wait.mjs could not read ${file} as JSON (${e.code ?? e.name}). Mend: write it again from the GitHub API, as the security-review workflow does, and run the check again`); process.exit(1); }
   };
-  // (the project's own rule files, where its SECURITY.md names them; none read, where it names none)
-  let rules = [];
-  try { rules = ruleFiles(undefined, undefined, { tools: true }); } catch { rules = []; }
-  // (and the core's copy, at the path the default branch's manifest names, checked out here: core-path.mjs)
-  const copy = existsSync("core-manifest.md") ? copyOf(".") : null;
+  // (the project's own rule files, as its SECURITY.md names them: where it names none, every file is read as protected,
+  // as in the core, saying the mend, since a list read as empty would let a change to one pass as docs alone, and a
+  // hold would keep the pull request that adds the line from ever passing; the core's own repository names none there,
+  // every file of it protected, and its list stays empty. Known limits, each needing what the default branch already
+  // holds: a repository that tracks scripts/core-path.mjs at its root reads as the core here, so keeps that empty list,
+  // as every project did before; and in the core, as below for the links on the way and the tools' folders, a list that
+  // cannot be read is read as empty)
+  let rules = [], all = false;
+  try { rules = ruleFiles(undefined, undefined, { tools: true }); } catch (e) { if (!coreItself(".")) { console.error(`WARNING: ${e.message}. Until it stands on the default branch, every file is read as protected, so each pull request needs its code review`); all = true; } }
+  // (and each link on the way to a tool's folder or file or a floor file, which a pull request may point elsewhere)
+  try { rules = rules.concat(wayLinks()); } catch { /* (none read) */ }
+  // (and the core's copy, at the path the default branch's manifest names, checked out here, none in the core's own
+  // repository: core-path.mjs)
+  const copy = copyHeld(".");
   const pull = read(pullFile);
-  const more = { reviewers: reviewersOf(process.env.REVIEWERS), rights: process.env.RIGHTS ? read(process.env.RIGHTS) : undefined, findings: process.env.FINDINGS ? read(process.env.FINDINGS) : undefined,
+  const more = { all, reviewers: reviewersOf(process.env.REVIEWERS), rights: process.env.RIGHTS ? read(process.env.RIGHTS) : undefined, findings: process.env.FINDINGS ? read(process.env.FINDINGS) : undefined,
+    folders: (() => { try { return toolFolders(); } catch { return []; } })(),
     queue: typeof pull?.head?.sha === "string" && /^[0-9a-f]{40}$/u.test(pull.head.sha) && process.env.QUEUE === pull.head.sha };
   const verdict = judge(pull, read(commentsFile), commitsFile ? read(commitsFile) : undefined, filesFile ? read(filesFile) : undefined, rules, boundOf(process.env.BOUND, pull, process.env.SINCE), mergesFile ? read(mergesFile) : undefined, copy, more);
-  console.log(JSON.stringify(verdict === undefined ? {} : { sha: verdict.sha, status: status(verdict, process.env.ADVISORY !== "false", process.env.RUN_URL, CONTEXT), ...(verdict.warning ? { warning: verdict.warning } : {}) }));
+  // (done and why, the verdict itself, which security-review.mjs folds into its own status: #1339)
+  console.log(JSON.stringify(verdict === undefined ? {} : { sha: verdict.sha, done: verdict.done, why: verdict.why, status: status(verdict, process.env.ADVISORY !== "false", process.env.RUN_URL, CONTEXT), ...(verdict.warning ? { warning: verdict.warning } : {}) }));
 }

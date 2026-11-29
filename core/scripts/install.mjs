@@ -20,7 +20,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { npmIgnores, npmReadsAll, npmVersion } from "./npm-reads.mjs";
+import { noSignInWhole, opener, parseBounded } from "./guards.mjs";
 import { INSTALLS, lockFaults, npmrcOthers } from "./packages.mjs";
+import { guard } from "./mend.mjs";
+
+guard(import.meta.url); // (an error it does not catch fails with its mend: mend.mjs)
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // (the folder of the core's own package list, lock file and .npmrc, where npm runs and so reads that .npmrc alone)
@@ -79,7 +83,7 @@ function refusal(name) {
   let faults;
   try { faults = lockFaults(JSON.parse(fs.readFileSync(at("package.json"), "utf8")), JSON.parse(fs.readFileSync(at("package-lock.json"), "utf8")), { overrides: Object.hasOwn(OWN_ONLY, name) }); }
   catch (e) { faults = [`${lock} or ${own}/package.json cannot be read`]; }
-  if (faults.length) return `${faults[0]}${faults.length > 1 ? `, and ${faults.length - 1} more` : ""}. Mend: write the package list and lock file as npm's own install from its registry writes them, with no other source`;
+  if (faults.length) return `${noSignInWhole(faults[0])}${faults.length > 1 ? `, and ${faults.length - 1} more` : ""}. Mend: write the package list and lock file as npm's own install from its registry writes them, with no other source`;
   const stray = strays(dir, at);
   if (stray) return stray;
   let npmrc = "";
@@ -107,8 +111,8 @@ const unanswered = text => NPM_UNANSWERED.test(String(text ?? "")) || (PIP_UNANS
 function namesNothing(name) {
   const { lock, folder, pip } = REGISTRIES[name];
   if (pip) return false;
-  const { packages: entries = {} } = JSON.parse(fs.readFileSync(path.join(root, lock), "utf8"));
-  const list = JSON.parse(fs.readFileSync(path.join(root, folder, "package.json"), "utf8"));
+  const { packages: entries = {} } = parseBounded(fs.readFileSync(path.join(root, lock), "utf8"));
+  const list = parseBounded(fs.readFileSync(path.join(root, folder, "package.json"), "utf8"));
   return Object.keys(entries).every(k => !k) && !Object.keys({ ...list.dependencies, ...list.devDependencies, ...entries[""]?.dependencies, ...entries[""]?.devDependencies }).length;
 }
 
@@ -147,7 +151,7 @@ for (const name of named.length ? named : [first]) {
       fs.appendFileSync(process.env.GITHUB_ENV, "CORE_PACKAGES_UNREACHED=1\n");
       console.error(`note the second install from ${lock} failed too: ${why}`); // (the log alone: the warning below reaches the pull request)
       const said = `The core's packages could not be installed from ${lock}, twice, so each check that needs one did not run (the installer's own words stay in this job's log, never in this note, which reaches the pull request). Mend: run this job again before the pull request merges and read the log; if it fails again, file it as a fault`;
-      console.log(`::warning::${said}`);
+      console.log(`${opener("warning")}${said}`);
       if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- Did not run: ${said.replace(/[<>&`*_[\]|]/gu, "?")}\n`);
       continue;
     }

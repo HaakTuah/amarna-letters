@@ -25,7 +25,8 @@ reads is the *shape check*'s config.
   before: on the default branch, save where the tree passed whole ("A tree that passed is not run again", below), on a
   schedule, before a release, so no job is added. A test that reaches an import the
   readers cannot follow (a path built at run time, a file they do not read) runs on any change; one that reaches files
-  by a path it builds, by listing a folder or through a running program, its builder names under "select.whole". The
+  by a path no string of it names, a listing call or a folder above its own that `scripts/select-folders.mjs` does not
+  read, or through a running program, its builder names under "select.whole". The
   trigger is a fault the whole suite finds that the selection left out: its finder mends the map at once, as a bug (a
   name under "select.whole", or the import the readers missed). It does not mean that a test is taken out, nor
   that a project whose suite proves to be needed whole runs less: where the record's numbers show it, its session
@@ -54,7 +55,7 @@ reads is the *shape check*'s config.
   report gives the trend; nor that a long measurement joins a suite, nor that a suite's own failure is the mark's, nor
   that a suite is dropped to meet it: what guards a promise stays. Reason: every session waits on the tests, and under
   floor rule 12 a red default branch stops all merging, where of the core's 8 red runs on it in 24 hours at least 3 were
-  a suite past its mark on a slow runner. Held by the shape check's test (`tests/shape-test.mjs`), which reads the
+  a suite past its mark on a slow runner. Held by the shape check's test (`tests/shape-runs-test.mjs`), which reads the
   warning and the pass, and by the audit's fifth question.
 - **No test run on a draft** (#733). By default the job that runs a project's tests on its host starts on a pull request
   once it is marked ready, and again on each push after, and runs nothing on a draft. Nothing changes it. The trigger is

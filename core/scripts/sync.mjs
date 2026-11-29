@@ -1,13 +1,13 @@
 // The sync (README, "How a project takes the core", point 1): run from a project's root, it brings the project's copy
 // of the core to a newer commit of the core, as a sync PR carries it. It writes the copy whole at that commit, at the path the
-// manifest's "Core:" line names (`core/` as a rule; core-path.mjs), with the executable bits the core marks staged in git's index (#1093), moves that line to it, and moves each call to a core workflow whose workflow changed (as `core.yml` checks),
+// manifest's "Core:" line names (`core/` as a rule; core-path.mjs), with the executable bits the core marks staged in git's index (#1093), moves that line to it, and moves each call to a core workflow whose workflow changed since the pin the project's main holds (as `core.yml` checks),
 // listing those calls, and prints what the sync asks of the project beyond the copy (the core's setup/sync-notes.md, the
 // entries it gained between the two commits), then, from the copy it has just written, every step a release asks that
 // is not done, what the steps' writers wrote of them where a script does it exactly, set aside in a stash to be
 // committed after the merge (steps.mjs --write --aside; #1091), every difference from a fresh start, where the owner's inbox is and what its labels and openers lack, and
 // what the project holds twice or against the core (steps.mjs, fresh.mjs, inbox.mjs, labels.mjs and twice.mjs, beside this file), the settings only the owner gives where the sync
 // brings one the old copy's list did not hold, and at the first copy all of them (owner-settings.mjs; #1085), and at its end the one line that says whether the
-// project then holds the core whole and wired (attached.mjs, beside this file; #1081), for the sync PR's description, having written what the core owns, from the new copy's kit, by the one process that writes it for a new project too (converge.mjs, beside this file; #1083): they report and fail nothing (AGENTS.md of the core, "Nothing locks a project"). It commits and pushes nothing: the session that runs it reviews the diff and opens the PR,
+// project then holds the core whole and wired (attached.mjs, beside this file; #1081), for the sync PR's description, having written what the core owns, from the new copy's kit, by the one process that writes it for a new project too (converge.mjs, beside this file; #1083): they report and fail nothing (core-changes/projects.md of the core, "Nothing locks a project"). It commits and pushes nothing: the session that runs it reviews the diff and opens the PR,
 // which, a pure sync, its merger checks with `scripts/pure-sync.mjs` (floor rule 8). Git, tar, gh where it asks whose
 // account holds the repository (releases.mjs, hostAccount) and Node's own modules only; the core's address:
 // core-address.mjs, beside this file. Where the line says a library carries the core, it syncs nothing: the library's
@@ -28,15 +28,20 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { CORE } from "./core-address.mjs";
-import { recordModes } from "./copy-tree.mjs";
+import { copyTree, recordModes } from "./copy-tree.mjs";
 import { readCore } from "./core-path.mjs";
 import { READ_MOST, ownFiles } from "./own-files.mjs";
 import { everyInstall } from "./packages.mjs";
 import { started } from "./started.mjs";
 import { NOTES, asksLeft, fetchCore, followsOf, greenMain, hostSaid, inBare, jumped, newestRelease, past, pinsBefore, plainEnv, releasesIn, staysAt, untar } from "./releases.mjs";
 import { FOLDER } from "./sync-notes.mjs";
+import { lookOnlyOnPath } from "./workflow-run.mjs";
+
+// (git, started here in the project's own clone, on a branch that may hold anything, is looked for on the PATH alone,
+// as are the programs what it imports starts in this process: workflow-run.mjs)
+lookOnlyOnPath();
 
 // (the core's main and its releases, fetched into a bare repository of its own, which every call names outright, with
 // git's own variables that point elsewhere left out: releases.mjs)
@@ -77,10 +82,10 @@ function ownCopy(text) {
 // sync.
 function targetOf({ manifest, text, old, first, at }, tmp) {
   const arg = process.argv[2];
-  if (arg && !/^[0-9a-f]{40}$/.test(arg)) fail("give the core's commit as a full SHA");
+  if (arg && !/^[0-9a-f]{40}$/.test(arg)) fail("the commit given is no full SHA. Mend: give the core's commit as its 40 hex characters (git rev-parse <it>), or give none to take what the manifest follows");
   const pin = arg ?? (first ? old : null);
   if (pin) return { pin, release: "" };
-  const follows = followsOf(text, hostSaid()) ?? fail(`${manifest} does not say what the project follows: its *follows* row is \`main\` or \`releases\`, once, or left out where the owner's account is read: its one row, or the repository's own account where the host says a person holds it`);
+  const follows = followsOf(text, hostSaid()) ?? fail(`${manifest} does not say what the project follows: its *follows* row is \`main\` or \`releases\`, once, or left out where the owner's account is read: its one row, or the repository's own account where the host says a person holds it. Mend: write the manifest's *follows* row once, as \`main\` or \`releases\`, taking out any other`);
   if (follows === "main") return greenToTake({ old, at }, tmp);
   return releaseToTake({ text, old, at }, tmp);
 }
@@ -104,30 +109,55 @@ function releaseToTake({ text, old, at }, tmp) {
   return { pin: newest.sha, release: ` (${newest.name})` };
 }
 
+// A call to a core workflow at a full SHA, its workflow's file name and its pin captured (a fresh one for each use: it is global).
+const callsOf = () => new RegExp(`${CORE}/\\.github/workflows/([A-Za-z0-9._-]+\\.ya?ml)@([0-9a-f]{40})`, "g");
+
 // Each call to a core workflow whose workflow changed between its pin and `pin`, moved to `pin`: { moved, unread }, the
-// calls moved and the workflows not read. A workflow is read as the steps read it (`own`: own-files.mjs): one that is no
-// regular file of the project's own, a link that leads out among them, is left as it is, named, and never written through.
-export function moveCalls(pin, tmp, own) {
+// calls moved and the workflows not read. A call's pin is read from the project's main where main holds that call at one
+// pin (`onMain`), so a sync pull request synced again, to a newer commit, writes what a sync from main straight to it
+// writes: a call an earlier run on the branch moved, whose workflow is the same at main's pin and `pin`, goes back to
+// main's pin, and one whose workflow changed since main's goes to `pin`, whatever the branch holds (#1361, point 24).
+// A workflow is read as the steps read it (`own`: own-files.mjs): one that is no regular file of the project's own, a
+// link that leads out among them, is left as it is, named, and never written through.
+export function moveCalls(pin, tmp, own, onMain = mainCalls) {
   const moved = [], unread = [];
   for (const p of own.listed.filter(f => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))) {
     const file = p.slice(".github/workflows/".length), src = own.read(p, true);
     if (src === null) { unread.push(p); continue; }
-    const out = src.replace(new RegExp(`${CORE}/\\.github/workflows/([A-Za-z0-9._-]+\\.ya?ml)@([0-9a-f]{40})`, "g"),
+    const main = onMain(p);
+    const out = src.replace(callsOf(),
       (call, name, sha) => {
+        const from = main.get(name)?.size === 1 ? [...main.get(name)][0] : sha;
         let same = false;
-        try { git(["diff", "--quiet", sha, pin, "--", `.github/workflows/${name}`], tmp); same = true; } catch {}
-        if (same) return call;
-        moved.push(`${file}: ${name} ${sha.slice(0, 7)} -> ${pin.slice(0, 7)}`);
-        return `${CORE}/.github/workflows/${name}@${pin}`;
+        try { git(["diff", "--quiet", from, pin, "--", `.github/workflows/${name}`], tmp); same = true; } catch {}
+        const to = same ? from : pin;
+        if (to === sha) return call;
+        moved.push(`${file}: ${name} ${sha.slice(0, 7)} -> ${to.slice(0, 7)}${to === pin ? "" : ", as main holds it, its workflow the same there and at the new pin"}`);
+        return `${CORE}/.github/workflows/${name}@${to}`;
       });
     if (out !== src) fs.writeFileSync(p, out);
   }
   return { moved, unread };
 }
 
-// What the sync moved (the copy, the manifest's line and the workflow calls).
+// The pins the project's main holds for each core workflow a workflow file calls: name to the set of its pins, read from
+// origin/main, else the local main; empty where neither holds the file, as in a project with no main yet.
+function mainCalls(file) {
+  const calls = new Map();
+  for (const ref of ["refs/remotes/origin/main", "refs/heads/main"]) {
+    const r = spawnSync("git", ["--no-replace-objects", "show", `${ref}:${file}`], { encoding: "utf8", maxBuffer: READ_MOST * 2 });
+    if (r.status !== 0) continue;
+    for (const [, name, sha] of `${r.stdout}`.matchAll(callsOf())) calls.set(name, (calls.get(name) ?? new Set()).add(sha));
+    return calls;
+  }
+  return calls;
+}
+
+// What the sync moved (the copy, the manifest's line and the workflow calls): the files counted are the copy's, the
+// core's trees at the two pins without the folders each keeps to itself (copy-tree.mjs: tests/, reports/, words/), which
+// the sync never writes (#1361, point 7).
 function sayMoved({ at, old, pin, release, manifest, moved, unread }, tmp) {
-  const changed = git(["diff", "--stat", "--format=", old, pin], tmp).split("\n").pop() || "no files";
+  const changed = git(["diff", "--stat", "--format=", copyTree(old, tmp), copyTree(pin, tmp)], tmp).split("\n").pop() || "no files";
   console.log(`${at} ${old.slice(0, 7)} -> ${pin.slice(0, 7)}${release} (${changed.trim()}); ${manifest} moved.`);
   console.log(moved.length
     ? `Workflow calls moved:\n  ${moved.join("\n  ")}`
@@ -191,9 +221,9 @@ function sync(tmp) {
   const manifest = "core-manifest.md";
   // (read as the steps read it: own-files.mjs; one that is no regular file of the project's own is none)
   let own;
-  try { own = ownFiles("."); } catch { fail(`run it from a project's root, a git repository, beside ${manifest}`); }
+  try { own = ownFiles("."); } catch { fail(`it was not run from a project's root, a git repository, beside ${manifest}. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`); }
   const text = own.read(manifest, true);
-  if (text === null) fail(`run it from a project's root, beside ${manifest}, a regular file of the project's own of at most ${READ_MOST} bytes`);
+  if (text === null) fail(`${manifest} is not read here: it was not run from a project's root beside ${manifest}, a regular file of the project's own of at most ${READ_MOST} bytes. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`);
   const line = ownCopy(text);
   if (!line) return;
   const at = line.path, dir = at.slice(0, -1), old = line.pin, lineRe = new RegExp(`^Core: ${CORE} at ([0-9a-f]{40}), copied whole under `, "m");
@@ -203,7 +233,7 @@ function sync(tmp) {
   const target = targetOf({ manifest, text, old, first, at }, tmp);
   if (!target) return;
   const { pin, release } = target;
-  if (!past(pin, "refs/heads/main", tmp)) fail(`${pin} is not a commit of the core's main`);
+  if (!past(pin, "refs/heads/main", tmp)) fail(`${pin} is not a commit of the core's main. Mend: give a commit the core's main holds (git log origin/main in a clone of the core), or give none to take what the manifest follows`);
   if (pin === old && !first) { samePin({ at, dir, pin, manifest }, tmp); return; }
 
   fs.rmSync(dir, { recursive: true, force: true });

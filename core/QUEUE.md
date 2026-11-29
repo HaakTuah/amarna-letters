@@ -5,42 +5,43 @@ points of #460, #484, #486, #534 or #593 has its PR say "Part of" that issue, or
 
 ## In order
 
+Release 8 is these lines, the pull requests open now and the bugs found before its cut.
+
 | Issue | Who | Waits on |
 | --- | --- | --- |
-| #1257 | rule builder; its rest for release 7, the owner's word on #1257 | release 6's cut |
-| #1093, with #1090 | rule builder | |
-| #1095, points 2 to 6 | rule builder | #1094 |
-| #1136 to #1140 | builder; release 7, one PR each | release 6's cut |
-| #1118, #1113 to #1116, #1119 to #1121, #1106, #1109 to #1111 | rule builder; release 7, one PR each | release 6's cut |
-| #1123 | rule builder; release 7 | release 6's cut; #974, #1060 (`roles/adviser.md`) |
-| #1112, #1074, #1073, #1098, #1133 | builder; release 7, one PR each | release 6's cut |
-| #1142 | rule builder; release 7; `floor/topics/weaknesses.md`, perhaps `roles/orchestrator.md` and `tasks/updates.md` | release 6's cut |
-| #1180, #1181 | rule builder; release 7, one PR each | release 6's cut |
-| #1182 | rule builder; release 7 | release 6's cut |
-| #1202 | rule builder; release 7; `AGENTS.md` and what every session here reads at its start | release 6's cut; #1046 and #1052 (`AGENTS.md`, one at a time) |
-| #810 | the orchestrator | the batch's end |
+
+## After release 8
+
+Release 9's aim: #692's plan, #1118 its main line; its measure, the rules held whole by a check (`scripts/holders.mjs`).
+
+| Issue | Who | Waits on |
+| --- | --- | --- |
+| #692, points 1 to 6 and 8 to 12 | rule builder; one PR a point, in order, merged as built, save the reading's change (#692, 28 November), on a branch till 13's trial finds it ahead | |
+| #1118, #1113 to #1116, #1119 to #1121, #1109 to #1111 | rule builder; one PR each | |
+| #692, point 13, then 7 | rule builder; 7 as 13's trial finds | #1118's line; #692's 8 to 12, built; #1051 |
+| #1579 | builder; release 9; the root fix `floor/topics/weaknesses.md` asks for, with its check; two security reviews (floor rule 3) | after #1133, #1356 |
+| #1472 | builder; release 9 | after #1579 |
+| #1475, #1476 | builder; release 9, one PR each | after #1472 |
 | #812 | builder; on Sonnet (#767); `tests.yml` timing | |
-| #767 | rule builder; point 5, then the second trial's result (point 4) | the second trial's twenty, for point 4 |
+| #767 | rule builder; point 5, then the second trial's result | the second trial's twenty, for point 4 |
 | #593, points 6, 7 widened, 10 and 11 | rule builder | #593's points 1 to 3 |
-| #584 | rule builder | |
 | #589, #590 | builder; one PR each | |
 | #591 | builder | #589 |
 | #587 | rule builder; it may change the floor's topics and what every role reads at its start | #530 |
 | #308, #309, #318, #310, #325, #314, #457 | rule builder; one PR each | |
-| #459, and #484, points 8 to 10 | rule builder | |
+| #484, points 8 to 10 | rule builder | |
 | #441, with #484, points 6 and 7 | rule builder | |
 | #355 | builder | #530 |
 | #542, point 5 | rule builder | #457 |
-| #675 | builder | |
 | #485 | rule builder; it changes the floor (rules 7 and 10) | |
 | #486, point 5 | builder | the types record reopening |
 | #460, points 2 to 5, one PR each | builder | |
 | #502, case 2 | rule builder; it changes what every role reads at its start | |
 | #593, points 4 and 12 | rule builder; it changes what a builder reads at its start | |
 | #204 | builder; it changes what a builder and the orchestrator read at their start | |
-| #416 | builder | #441, on the same files |
+| #416 | builder | after #441 |
 | #650, #679 to #682, #707 | rule builder; one PR each | |
-| #701, #716 | builder; one PR each | |
+| #701 | builder | |
 | #739 | rule builder; it changes the game module (`tasks/game-design.md`) | |
 | #786 | rule builder; it changes the floor (the threat model) | |
 | #831 | rule builder; a page for owners beside the floor, with the rule and check that keep it in step; the floor's wording unchanged | |
@@ -50,10 +51,12 @@ points of #460, #484, #486, #534 or #593 has its PR say "Part of" that issue, or
 | #913, #870, #943 | builder; one PR each; #913 a split of `tasks/choices.md`, #943 a split, each its meaning kept | |
 | #974 | rule builder; `roles/adviser.md` | |
 | #1046 | rule builder; #767's third kind, `AGENTS.md` | |
-| #1051 | rule builder; each pull request records its own cost | |
-| #1052 | rule builder; `AGENTS.md`, the workflow tries its own settings | #1051 (its point 6); #1046 (`AGENTS.md`, one at a time) |
-| #1185 | rule builder; release 7 | #1052 (its trial of when a builder hands over) |
-| #1060 | rule builder; `roles/adviser.md` | #1052 (its record holds it in part); #974 (`roles/adviser.md`, one at a time) |
+| #1052 | rule builder; `AGENTS.md`, the workflow tries its own settings | #1051's point 6; after #1046 |
+| #1185 | rule builder; release 9 | #1052 |
+| #1060 | rule builder; `roles/adviser.md` | #1052; after #974 |
+| #1123 | rule builder; release 9 | after #974, #1060 |
+| #1566 | rule builder; release 9; `roles/adviser.md` | after #1123 |
+| #1534, #1503, #1484, #971, #1626, #1532 | rule builder; meaning kept, no new rule; one at a time | after #1118's open batches; #1532 after #760 |
 | #259 | a builder that built none of the batch, on Fable at high for this batch | every line above it |
 
 ## Beside any line
@@ -62,20 +65,23 @@ They read and change no rule.
 
 | Issue | Who | Waits on |
 | --- | --- | --- |
-| #732, #550, #765, #552 | builder; one PR each; #732 a faster check, #550 a case a PR | |
-| #553 | builder | #552 |
-| #554 | builder | #553 |
+| #550 | builder; a case a PR | |
 | #555 | builder | #534's tools, and #554 |
 | #556 | builder | #554; #534's tools, for its linter rules |
 | #557 | builder | #556 |
 | #558 | builder | #557 |
-| #895, #931, #884, #852, #860, #857, #685, #937, #958, #1017 | builder; one PR each; #895 a test split, #1017 a split, its meaning kept; `tests.yml` naming each split's new suite | |
+| #931, #884, #852, #860, #857, #685, #937, #958 | builder; one PR each; `tests.yml` naming each split's new suite | |
 | #1064 | builder; splits weighed, each its meaning kept | |
+| #1412, #1435, #1436 | builder; on Sonnet (#767); one at a time | |
+| #1491, #1501 | builder; on Sonnet (#767); one at a time | |
+| #1494, #1482, #1423, #1530, #619, #1492, #449 | builder; on Sonnet (#767) | #449 after #1118's open batches |
+| #760, #1420, #1483, #1516 | builder; on Opus at high; one at a time | |
 
 ## Not taken up
 
 | Issue | Who | Waits on |
 | --- | --- | --- |
+| #1490 | the owner | |
 | #278 | builder | a project's choice record first naming a Cargo dependency that ships |
 | #400 | a session of Kiro | a session of Kiro, which no session here can start |
 | #315 | the owner | the count of its point 3, which the orchestrator posts on it before the release |

@@ -12,7 +12,8 @@
 //   at the start, at its start                                read at a role's start: a role's file names it
 // A role's file opens "Read ... by the role `<its file's name>`". A project gives its own paths a kind in a config of
 // its own, checks/reading.json (or .github/reading.json): { "paths": { "src/screens/": "screen" } }; the paths of the
-// core's copy are no change of the project's, and call for nothing; a module its manifest leaves out is never named.
+// core's copy are no change of the project's, and call for nothing; a module its manifest leaves out is never named,
+// nor, from a project's root, a file of core-changes/, the core's own rules for one kind of change (#1202).
 // It needs only that a tool can run a command and read a file: no tool's own import or hook. A hook may call it:
 // work-saved.sh, beside this file, does at a session's start, handing node the copy merged into main, so this file
 // stands alone (Node's own modules, git and gh only, nothing beside it), and with --hook it reads the roles, the
@@ -43,12 +44,15 @@ export const READ_LINE = "Read for it:";
 export const textOf = body => (typeof body === "string" ? body : "");
 // The folders of the units a task calls for or a role's file names, each file saying when it is read: who (a role's
 // shared files, a tool's part) or when (a kind of task, a topic of the floor).
-export const UNITS = ["roles/shared", "tasks", "tools", "floor/topics"];
+export const UNITS = ["roles/shared", "tasks", "tools", "floor/topics", "core-changes"];
+// Of those, the folder of the core's own rules for one kind of change, read in the core's own repository alone: a
+// project's copy carries them as the core's text, and a project's session is never called to them (#1202).
+export const HERE = "core-changes";
 // Of those, the folders of the modules: the units a project takes or leaves out by name, each name standing once.
 export const MODULES = ["roles/shared", "tasks", "tools"];
-// What a path any project may hold is of, whatever its folders: a lock file of any package manager is an update. The
+// What a path any project may hold is of, whatever its folders: a lock file of any package manager is an update, pip's by its name: a hashed `requirements.txt` or PEP 751's `pylock.toml` and `pylock.<name>.toml`, not a `requirements-*.txt` a hand writes; Gradle's `gradle.lockfile` and SwiftPM's `Package.resolved`, each by its whole name, and Gradle's `settings-` and `buildscript-` ones by their ending `-gradle.lockfile`. The
 // patterns stand here once, and each file an update calls names the kind alone.
-export const KINDS_BY_PATH = ["*.lock", "*.lockb", "*.lock.json", "*-lock.json", "*-lock.yaml", "*-shrinkwrap.json", "go.sum"].map(pattern => ({ path: pattern, kind: "update" }));
+export const KINDS_BY_PATH = ["*.lock", "*.lockb", "*.lock.json", "*-lock.json", "*-lock.yaml", "*-shrinkwrap.json", "go.sum", "requirements.txt", "pylock.toml", "pylock.*.toml", "gradle.lockfile", "*-gradle.lockfile", "Package.resolved"].map(pattern => ({ path: pattern, kind: "update" }));
 // The floor's threat model, read with a security review, whose words are not changed to say so.
 export const FLOOR_WHEN = { "floor/threat-model.md": { kinds: ["security-review"], paths: [] } };
 const WORD = /^[a-z][a-z0-9-]{0,39}$/u;
@@ -208,6 +212,14 @@ export const real = (dir, rel) => walk(dir, rel).kind;
 // an endless device or to a file outside the checkout), at its own place or on the way to it, a device, a pipe or a
 // folder reads as no file (#848).
 export const regular = (dir, rel) => { try { const w = walk(dir, rel); return w.kind === "file" ? fs.readFileSync(w.at, "utf8") : null; } catch { return null; } };
+// git's answer to a read, `r` as spawnSync gives it: its output where git ended well, null where git ended saying it
+// holds no such thing. A read that did not finish (past its buffer, past its time, stopped by a signal, never started)
+// is neither, and is thrown as a failure with its mend, which a check's guard (mend.mjs) prints as it stands, so that
+// no check takes it for nothing to ask.
+export function whole(r, what = "git's answer") {
+  if (r.error || r.status === null) throw new Error(`FAIL: ${what} could not be read whole (${r.error?.code ?? r.signal ?? "unfinished"}), so it is read neither as there nor as not. Mend: make what it reads smaller (split the pull request, or take out a file past its bound), and run the check again`);
+  return r.status === 0 ? r.stdout : null;
+}
 // The Markdown files of a real folder of the checkout, by their paths under `dir`; each link met, in the folder or on the
 // way to it, goes into `links` and is listed as no file.
 export function realFiles(dir, folder, links) {
@@ -242,8 +254,9 @@ export function leftOut(manifest) {
   // (a name's reason, in the brackets after it, names no module, whatever it holds in backticks)
   return new Set(taken.size ? names(/^Not taken:\s*(.*)$/mu.exec(text)?.[1] ?? "", "(?:\\s*\\([^)]*\\))?").filter(n => !taken.has(n)) : []);
 }
-// The core's roles and units without the modules a project leaves out; a topic of the floor is never left out.
-export const taken = (lib, out) => ({ roles: lib.roles, modules: Object.fromEntries(Object.entries(lib.modules).filter(([f]) => f.startsWith("floor/") || !out.has(path.posix.basename(f)))) });
+// The core's roles and units without the modules a project leaves out; a topic of the floor is never left out. In a
+// project (`prefix`, the path of its copy), the core's own rules (HERE) are left out too.
+export const taken = (lib, out, prefix = "") => ({ roles: lib.roles, modules: Object.fromEntries(Object.entries(lib.modules).filter(([f]) => !(prefix && f.startsWith(`${HERE}/`)) && (f.startsWith("floor/") || f.startsWith(`${HERE}/`) || !out.has(path.posix.basename(f))))) });
 
 // The kinds a project gives its own paths, [{ path, kind }], from its config's text ({ "paths": { "<path>": "<kind>" } }).
 export const OWN = ["checks/reading.json", ".github/reading.json"];
@@ -262,9 +275,11 @@ export function kindsOf(lib) {
   return new Map([...out].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-// A changed path as it is printed: as it is spelled, or, where it holds a control character (a line break, an escape),
-// in quotes with that character written out, so that no path's name reads as a line of this script's own.
-export const shown = p => (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(p) ? JSON.stringify(p).replace(/[\u007f-\u009f\u2028\u2029]/gu, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) : p);
+// A changed path as it is printed: as it is spelled, or, where it holds a control character (a line break, an escape)
+// or a bidirectional formatting one (U+202A to U+202E, U+2066 to U+2069), in quotes with that character written out,
+// so that no path's name reads as a line of this script's own, nor shows its text reordered (#1382).
+const WRITTEN_OUT = /[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu;
+export const shown = p => (/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(p) ? JSON.stringify(p).replace(WRITTEN_OUT, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) : p);
 // What the changed paths call for, whatever the role: [{ file, why }], each file once, by the first path that called it.
 // Its tries spend `within`, the reading's budget (a budget of its own where none is given); a file called once it is
 // spent says so, as PAST.
@@ -461,7 +476,7 @@ export function hookLine(dir, ms = 8000) {
   // pins, in the submodule's own repository: tasks/repositories.md)
   const inCore = treeOf(dir, manifest, prefix);
   const list = folder => (inCore("ls-tree", "--name-only", folder) ?? "").split("\n").filter(f => /^[a-z0-9-]+\.md$/u.test(f)).map(f => `${folder}/${f}`);
-  const lib = taken(gather(f => inCore("show", null, f), list), leftOut(manifest ?? "")), paths = ownOf(changed(dir) ?? [], prefix);
+  const lib = taken(gather(f => inCore("show", null, f), list), leftOut(manifest ?? ""), prefix), paths = ownOf(changed(dir) ?? [], prefix);
   const called = calledByPaths(lib, paths, prefix ? ownPaths(OWN.map(read).find(text => text !== null)) : []);
   const late = Date.now() >= until;
   until = Infinity;
@@ -472,7 +487,7 @@ export function hookLine(dir, ms = 8000) {
 function alone(argv, dir, prefix, lib) {
   if (argv.includes("--check")) {
     const found = faults(lib, f => real(dir, `${prefix}${f}`) === "file");
-    for (const f of found) console.error(`FAIL: ${f}`);
+    failed(found.map(f => `FAIL: ${f}`));
     if (!found.length) console.log(`each of the ${Object.keys(lib.modules).length} modules and ${Object.keys(lib.roles).length} roles says when it is read, in words the reading script matches`);
     return found.length ? 1 : 0;
   }
@@ -481,6 +496,10 @@ function alone(argv, dir, prefix, lib) {
   return 0;
 }
 
+// Failures printed, each as text alone, a name in it being the pull request's (#1348): guards.mjs imported late, as the
+// start hook hands this file to node on its input, where none beside it can be imported at its top
+const failed = lines => lines.length && import("./guards.mjs").then(g => lines.forEach(l => console.error(g.asText(l))));
+
 // Where the core lies under `dir`, its roles and modules, and the project's manifest; the exit code, said, where the
 // core is not there or a link stands where its rules do.
 function located(dir) {
@@ -488,7 +507,7 @@ function located(dir) {
   if (prefix === null) { console.error("FAIL: the core's roles/ and floor/ are not here as a real folder and file, none of them or the folders above them a link. Mend: run it from the project's root, where core-manifest.md names the core's path, or from the core's own root; where the core's copy is a link, put the copy itself in its place"); return 1; }
   const manifest = prefix ? regular(dir, "core-manifest.md") : null; // (leftOut reads none as no line)
   const all = library(dir, prefix);
-  for (const l of all.links) console.error(`FAIL: ${shown(l)} is a symbolic link where the core's rules stand, and is read as nothing. Mend: put the file or folder itself in its place, or take the link out`);
+  failed(all.links.map(l => `FAIL: ${shown(l)} is a symbolic link where the core's rules stand, and is read as nothing. Mend: put the file or folder itself in its place, or take the link out`));
   if (all.links.length) return 1;
   return { prefix, all, manifest };
 }
@@ -499,7 +518,7 @@ function main(argv) {
   const core = located(dir);
   if (typeof core === "number") return core;
   const { prefix, all, manifest } = core;
-  const lib = taken(all, leftOut(manifest)), at = f => `${prefix}${f}`, self = `node ${prefix}scripts/reading.mjs`;
+  const lib = taken(all, leftOut(manifest), prefix), at = f => `${prefix}${f}`, self = `node ${prefix}scripts/reading.mjs`;
   const mode = alone(argv, dir, prefix, lib);
   if (mode !== null) return mode;
   const role = argv[0] && !argv[0].startsWith("--") ? argv[0] : "", tools = many(argv, "--tool"), task = taskOf(argv, dir, lib, self);
@@ -529,4 +548,9 @@ function print(role, got, at, tool, notes) {
 // (started by its own file, as started.mjs beside it tells, or handed to node on its input, as the start hook hands it:
 // node then names it "[eval1]" and its first argument is "-"; imported, or named in a `node -e`, it runs nothing)
 const direct = () => { try { return process.argv[1] === "-" ? import.meta.url.endsWith("/[eval1]") : Boolean(process.argv[1]) && [process.argv[1], fs.realpathSync(process.argv[1])].some(p => import.meta.url === pathToFileURL(p).href); } catch { return false; } };
-if (direct()) process.exitCode = main(process.argv.slice(2));
+if (direct()) {
+  // (an error it does not catch fails with its mend, mend.mjs imported late as guards.mjs is: from stdin, as the start
+  // hook runs it, nothing stands beside it)
+  if (process.argv[1] !== "-") (await import("./mend.mjs")).guard(import.meta.url);
+  process.exitCode = main(process.argv.slice(2));
+}

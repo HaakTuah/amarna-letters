@@ -14,12 +14,14 @@
 //     name@exact.version and audited at that version, one entry for each version used, so an update is audited again,
 //     with what it pulls in. A fetch it cannot read fails, but npm pack's, which runs nothing it fetches, and another
 //     fetcher's (curl, wget, pip, pnpm, yarn, bun, playwright install, git clone, dotnet tool install, choco, winget,
-//     PowerShell's Invoke-WebRequest and the like): each of those passes
-//     only in a file an entry's "files" names, that entry its hand audit, each fetch that stood at the base reported; and where such a file downloads by address
+//     PowerShell's Invoke-WebRequest and the like; a git clone through a function too, licence-wrappers.mjs): each of those passes
+//     only in a file an entry's "files" names, that entry its hand audit, or as its "fetches" names it there (licence-audit-fetches.mjs), each fetch that stood at the base reported; and where such a file downloads by address
 //     (curl, wget, PowerShell's) and an entry covering it audits what may be a program (no data, asset, font, service
-//     of GitHub's or the owner's own work), each such entry names its version and the file holds, for each download,
-//     a checksum of its own and a command that checks by one (sha256sum, shasum, Get-FileHash and the like) (floor
-//     rule 7), a file that stood unpinned at the pull request's base reported;
+//     of GitHub's or the owner's own work), each such entry names its version, but a package of the machine's
+//     distribution that the file installs (kind "distribution"), whose version is the distribution's, and the file holds, for each download,
+//     a checksum of its own and a command that checks by
+//     one (sha256sum, shasum, Get-FileHash and the like) (floor rule 7), a file that stood unpinned at the pull
+//     request's base reported;
 //   - an entry covering each script in a language it cannot read (Python, Ruby, PowerShell and the like): the entries
 //     of what it uses;
 //   - an entry covering each file but prose (Markdown, text) carrying a licence notice, code in any language or a text
@@ -36,12 +38,14 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { OWNER } from "./core-address.mjs";
-import { DEEPEST, leadsOut, tooDeep } from "./guards.mjs";
+import { DEEPEST, leadsOut, parseBounded, tooDeep } from "./guards.mjs";
+import { auditMend, fetchesHeld, fetchesIn, fetchesLeft, namesFetches, shown, takeEach, unnamed } from "./licence-audit-fetches.mjs";
 import { commandLines, commands } from "./licence-commands.mjs";
 import { downloads, otherFetches } from "./licence-fetchers.mjs";
 import { fetched } from "./licence-npm.mjs";
+import { wrapperFetches } from "./licence-wrappers.mjs";
 import { executable } from "./licence-pages.mjs";
-import { copyOf } from "./core-path.mjs";
+import { copyAmong } from "./core-path.mjs";
 
 const OWN = `${OWNER}/`;
 const SHELL = /\.(ya?ml|sh|bash|zsh|fish|mk|toml|envrc)$|(^|\/)(Dockerfile[^/]*|Makefile|GNUmakefile|\.envrc)$/iu;
@@ -58,7 +62,8 @@ const ASSET = new RegExp(
 const PROSE_FILE = /\.(md|markdown|txt|rst|adoc)$/iu;
 const NOTICE = /\/\*!|@license|SPDX-License-Identifier|Copyright\s+(\(c\)|©|\d{4})|Permission is hereby granted|Licensed under the/iu;
 const EXACT = /^((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)@(\d+\.\d+\.\d+)$/iu;
-const LOCKFILE = /(^|\/)(package-lock|npm-shrinkwrap)\.json$/u;
+export const LOCKFILE = /(^|\/)(package-lock|npm-shrinkwrap)\.json$/iu;
+const EXACT_CASE = new RegExp(LOCKFILE.source, "u");
 /** A tracked file's text, a link's that of the file it leads to, read as the link's own, where that lies inside the
  *  project; a link that leads out of it, or nowhere, is not read and fails, since what it holds cannot be audited. */
 function trackedText(root, f, fail) {
@@ -79,20 +84,20 @@ function linesIn(json, f, byHand, fail) {
 }
 
 /** The failures of the scan of the project at `root`, against its audit's `entries` (read from `auditPath`). */
-export function scan(settings, root, entries, auditPath, lockfiles = [], base = null, baseAudit = null) {
+export function scan(settings, root, entries, auditPath, lockfiles = [], base = null, baseAudit = null, baseLockfiles = []) {
   const failures = [], reports = [];
   const fail = (m) => { if (!failures.includes(m)) failures.push(m); };
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
   const tracked = git("ls-files", "-z").split("\0").filter(Boolean);
-  const project = tracked.includes("core-manifest.md"); // (a project, whose copy of the core the core audits)
-  const files = tracked.filter((f) => !(project && f.startsWith(copyOf(root))) && !under(f, settings.skip)); // (at the manifest's path)
+  const copy = copyAmong(tracked, root); // (a project's copy of the core, which the core audits; none in the core itself)
+  const files = tracked.filter((f) => !(copy !== null && f.startsWith(copy)) && !under(f, settings.skip));
   const binary = new Set(git("ls-files", "--eol", "-z").split("\0").filter((l) => /^i\/-text\s/u.test(l)).map((l) => l.slice(l.indexOf("\t") + 1)));
   // (what the scan's parts share: scanned, below)
-  const c = { settings, root, entries, auditPath, lockfiles, tracked, files, binary, fail, reports, base, baseAudit };
+  const c = { settings, root, entries, auditPath, lockfiles, tracked, files, binary, fail, reports, base, baseAudit, baseLockfiles };
 
   for (const key of ["served", "tools", "skip"]) for (const p of settings[key] ?? []) if (p !== "" && !tracked.some((f) => holds(p, f))) fail(`the config's "scan.${key}": ${p} names no tracked file. Mend: correct the path, a folder ending in "/", or take it out`);
   for (const e of entries) entryFaults(c, e);
-  c.locks = lockfiles.map((l) => ({ dir: posix.dirname(l) === "." ? "" : `${posix.dirname(l)}/`, packages: JSON.parse(readFileSync(join(root, l), "utf8")).packages ?? {} }));
+  c.locks = lockfiles.map((l) => ({ dir: posix.dirname(l) === "." ? "" : `${posix.dirname(l)}/`, packages: parseBounded(readFileSync(join(root, l), "utf8")).packages ?? {} }));
   for (const f of files) scanned(c, f);
   return { failures, reports, scanned: files.length };
 }
@@ -101,6 +106,8 @@ const holds = (p, f) => typeof p === "string" && (p === "" || p === f || (p.ends
 const under = (f, paths) => (paths ?? []).some((p) => holds(p, f));
 const served = (c, f) => under(f, c.settings.served) && !under(f, c.settings.tools);
 export const covers = (e, f) => e.name === f || (Array.isArray(e.files) && e.files.some((p) => p !== "" && holds(p, f)));
+// Whether the entry `e` audits the file `f`: covers it, or names a fetch of it; the sync's step reads it so too.
+export const audits = (e, f) => covers(e, f) || fetchesIn(e, f).length > 0;
 const covering = (c, f) => c.entries.filter((e) => covers(e, f));
 const byHand = (c, f) => covering(c, f).some((e) => e.kind !== "own");
 const badFiles = (e) => e.files !== undefined && (!Array.isArray(e.files) || e.files.some((p) => typeof p !== "string" || !p));
@@ -110,11 +117,12 @@ const badFiles = (e) => e.files !== undefined && (!Array.isArray(e.files) || e.f
 function entryFaults(c, e) {
   const { auditPath, fail } = c;
   if (badFiles(e)) { fail(`${auditPath}: ${e.name}: "files" is not a list of paths. Mend: write it as a list of paths from the project's root`); return; }
+  if (!fetchesHeld(c, e)) return;
   if (e.version !== undefined && typeof e.version !== "string") fail(`${auditPath}: ${e.name}: "version" is not text. Mend: write the version in quotes`);
   if (e.kind === "own" && (e.version !== undefined || (e.files ?? []).some((p) => p.endsWith("/")))) fail(`${auditPath}: ${e.name}: the owner's own work names its files one by one, with no version. Mend: list each file, no folder, and take "version" out`);
   for (const p of e.files ?? []) if (!c.tracked.some((f) => holds(p, f))) fail(`${auditPath}: ${e.name}: ${p} names no tracked file. Mend: correct the path, or take it out`);
-  const shipped = c.files.find((f) => served(c, f) && covers(e, f));
-  if (shipped && e.ships !== true) fail(`${auditPath}: ${e.name}: it covers ${shipped}, which reaches users, so it ships. Mend: set "ships": true on it`);
+  const shipped = c.files.find((f) => served(c, f) && audits(e, f));
+  if (shipped && e.ships !== true) fail(`${auditPath}: ${e.name}: it ${covers(e, shipped) ? "covers" : "audits a fetch of"} ${shipped}, which reaches users, so it ships. Mend: set "ships": true on it`);
 }
 
 /** That the package `name` (used in `where`) has an entry, at `version` where one is given (scan, above). */
@@ -146,25 +154,35 @@ function fetches(c, text, f, literal = false) {
   }
   if (/\bnpm_config_(@[\w-]+:)?registry\b|\bnpm_config_replace_registry_host\b|\bnpm_config_(user|global)config\b/iu.test(text)) c.fail(`${f}: it points npm at another registry than npm's, so no audited name can be trusted there. Mend: take that setting out`);
   if (/\bnpm_config_(package_lock|shrinkwrap)\b/iu.test(text)) c.fail(`${f}: it installs without the lockfile, so what it installs is not what the lockfile's check read. Mend: take that setting out`);
-  if (!byHand(c, f)) c.others.push(...otherFetches(text));
+  // (the files it imports are read as they stand where it is read: at the pull request's base, as the base holds them)
+  const read = c.read ?? ((p) => (c.tracked?.includes(p) && !c.binary.has(p) ? trackedText(c.root, p, () => {}) : null));
+  if (!byHand(c, f)) c.others.push(...otherFetches(text), ...wrapperFetches(text, f, read));
 }
 
 // The fetches `found` in the file `f` that the scan cannot read and no entry audits (byKind), each its line with those
 // that run on to it or it runs on to, fail, but where each stood word for word at the pull request's base, unaudited by the base's own
-// audit, which are reported (AGENTS.md, "Nothing locks a project": a reader that reads more turns no file red that
+// audit, which are reported (core-changes/projects.md, "Nothing locks a project": a reader that reads more turns no file red that
 // stood; #1074); with no base, as in a run by hand, they fail. A fetch changed, or added, fails: the base allows what
 // it held, not as many others. A source held in a variable set on another line is not read, as `heldAtBase` reads none.
-function unaudited(c, f, found) {
+function unaudited(c, f, all) {
+  const found = fetchesLeft(c, f, all);
   if (!found.length) return;
-  const was = c.base ? atBase(c, f) : null, held = was === null ? [] : byKind({ ...c, entries: baseEntries(c), fail() {}, reports: [] }, f, was);
-  const fresh = found.filter((line) => { const i = held.indexOf(line); if (i < 0) return true; held.splice(i, 1); return false; });
-  const shown = (line) => (line.length > 80 ? `${line.slice(0, 79)}…` : line), mend = `name ${f} in the "files" of the entry that audits it`;
-  if (fresh.length) c.fail(`${f}: ${shown(fresh[0])} fetches what no entry's "files" says. Mend: ${mend}`);
-  else c.reports.push(`${f}: ${shown(found[0])} fetches what no entry's "files" says; it stood so at the pull request's base, so it passes: ${mend}`);
+  const was = c.base ? atBase(c, f) : null, held = was === null ? [] : unnamed(baseEntries(c), f, byKind({ ...c, entries: baseEntries(c), read: (p) => atBase(c, p), fail() {}, reports: [] }, f, was));
+  const fresh = takeEach(found, held).left, mend = auditMend(c.entries, f);
+  if (fresh.length) c.fail(`${f}: ${shown(fresh[0])} fetches what no entry audits. Mend: ${mend}`);
+  else c.reports.push(`${f}: ${shown(found[0])} fetches what no entry audits; it stood so at the pull request's base, so it passes: ${mend}`);
 }
 
 // What is no program a download could fetch: the owner's own work, data, an asset, a font, a service of GitHub's.
 const NO_PROGRAM = new Set(["own", "data", "asset", "font", "github-service"]);
+// A package of the machine's distribution, which its package manager installs: a program, whose version is the
+// distribution's, so its entry is asked none, only where a command of the file (a line, or a part of one after `&&` or
+// `;`, as a shell, a Dockerfile's RUN or a workflow's one-line run gives it, by sudo or not) is one of these package managers' installs naming a
+// package of its name (#1361, point 11); an entry of that kind for anything else is asked its version.
+const DISTRIBUTION = "distribution";
+const INSTALL = /^(?:RUN[ \t]+|(?:-[ \t]+)?run:[ \t]+)?(?:sudo(?:[ \t]+-\S+)*[ \t]+)?(?:(?:apt-get|apt|dnf|yum|zypper|brew|choco|winget)(?:[ \t]+-\S+)*[ \t]+install|zypper(?:[ \t]+-\S+)*[ \t]+in|apk(?:[ \t]+-\S+)*[ \t]+add|pacman(?:[ \t]+-\S+)*[ \t]+-S[a-z]*)((?:[ \t]+[^ \t;&|]+)+)$/u;
+const installs = (code, name) => typeof name === "string" && /^[\w.+-]+$/u.test(name)
+  && String(code).split(/\r?\n|&&|;/u).some((part) => INSTALL.exec(part.trim())?.[1].trim().split(/[ \t]+/u).includes(name));
 // A checksum written out: SHA-256 or SHA-512 as hex, or an integrity value as npm writes one; and the commands that
 // check a file against one, an allow-list: sha256sum, sha512sum and shasum, PowerShell's Get-FileHash, certutil's
 // -hashfile and Node's createHash.
@@ -172,17 +190,18 @@ const CHECKSUM = /(?<![0-9a-f])(?:[0-9a-f]{64}){1,2}(?![0-9a-f])|sha(?:256|384|5
 const VERIFIER = /(?<![\w-])(?:sha(?:256|512)sum|shasum|Get-FileHash|certutil(?:\.exe)?\s+-hashfile|createHash)(?![\w-])/giu;
 
 /** What the code `code` of the file `f` (codeOf) lacks for the programs it downloads by address to be pinned, or
- *  null: of the audit's `entries` covering `f` that audit what may be a program, each names its version (`bare`, those
- *  that do not), and for each download the file holds a checksum of its own and a check by a command of VERIFIER
- *  (`deficit`, the downloads short of one). The scan and the sync's step (steps.mjs) read it alike. */
+ *  null: of the audit's `entries` auditing `f` (audits) that audit what may be a program, each names its version (`bare`, those
+ *  that do not), but one of kind "distribution" whose package a line of `f` installs (installs), and for each download
+ *  the file holds a checksum of its own and a check by a
+ *  command of VERIFIER (`deficit`, the downloads short of one). The scan and the sync's step (steps.mjs) read it alike. */
 export function pinFault(entries, auditPath, f, code) {
-  const tools = entries.filter((e) => e && typeof e === "object" && covers(e, f) && !NO_PROGRAM.has(e.kind)), count = downloads(code).length;
+  const tools = entries.filter((e) => e && typeof e === "object" && audits(e, f) && !NO_PROGRAM.has(e.kind)), count = downloads(code).length;
   if (!tools.length || !count) return null;
-  const bare = tools.filter((e) => typeof e.version !== "string" || !e.version.trim()).map((e) => e.name);
+  const bare = tools.filter((e) => !(e.kind === DISTRIBUTION && installs(code, e.name)) && (typeof e.version !== "string" || !e.version.trim())).map((e) => e.name);
   // (which check a download meets is left to the review, since reading that needs a reader of the shell's data flow)
   const sums = new Set([...code.matchAll(new RegExp(CHECKSUM.source, "giu"))].map((m) => m[0].toLowerCase()));
   const checks = [...code.matchAll(VERIFIER)].length, deficit = Math.max(0, count - Math.min(sums.size, checks));
-  if (bare.length) return { bare, deficit, what: `${bare.join(", ")}, in ${auditPath}, names no version`, mend: `write the exact version ${f} downloads as "version" on ${bare.length === 1 ? "that entry" : "those entries"}` };
+  if (bare.length) return { bare, deficit, what: `${bare.join(", ")}, in ${auditPath}, names no version`, mend: `write the exact version ${f} downloads as "version" on ${bare.length === 1 ? "that entry" : "those entries"}, or, for a package of the machine's distribution that a line of ${f} installs by its package manager (apt-get, dnf, apk, brew and the like), which has no exact version, write "kind": "${DISTRIBUTION}" there` };
   if (!deficit) return null;
   return { bare, deficit, what: !sums.size ? `${f} holds no checksum to check it by` : !checks ? `${f} holds a checksum and no command that checks a file by it` : `${f} holds ${sums.size} checksum${sums.size === 1 ? "" : "s"} and ${checks} check${checks === 1 ? "" : "s"} for ${count} downloads, so one is checked by none`, mend: `write the download's SHA-256 in ${f} and check the file against it before it runs, refusing one that differs, as the core's scripts/node.sh does (sha256sum -c, or Get-FileHash in PowerShell)` };
 }
@@ -191,16 +210,18 @@ export function pinFault(entries, auditPath, f, code) {
  *  code that runs, a script in a language it cannot read, and JSON but the audit and a lock file. */
 export const pinRead = (f, text, auditPath) => { const as = readAs({ binary: new Set() }, f, text); return as.runs || as.other || (/\.json[c5]?$/u.test(f) && f !== auditPath && !LOCKFILE.test(f)); };
 
-// A download's pin, in every file read for its commands that an entry audits by hand.
+// A download's pin, in every file read for its commands that an entry audits by hand or names a fetch of.
 function pinnedIfRead(c, f, text) {
-  if (!c.binary.has(f) && byHand(c, f) && pinRead(f, text, c.auditPath)) pinned(c, f, codeOf(f, text));
+  if (!c.binary.has(f) && (byHand(c, f) || namesFetches(c.entries, f)) && pinRead(f, text, c.auditPath)) pinned(c, f, codeOf(f, text));
 }
 
 /** A program the file `f` downloads by its address is pinned by version and checksum (floor rule 7, as the core pins
  *  Node): where it is not, a pull request that adds the download, or that makes the file lose its pin, fails; a file the
- *  base held unpinned with no download fewer is reported, as is every one with no base (AGENTS.md, "Nothing locks a
+ *  base held unpinned with no download fewer is reported, as is every one with no base (core-changes/projects.md, "Nothing locks a
  *  project"). Read from the scan's own readers of fetches: what a package manager fetches by name is not read here. */
 // A file of the base, as text, or null where the base held none.
+/** Whether `file` is a file (not a folder) at commit `rev` of the repository at `root`. */
+export const blobAt = (root, rev, file) => { try { return execFileSync("git", ["cat-file", "-t", `${rev}:${file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "blob"; } catch { return false; } };
 const atBase = (c, path) => { try { return execFileSync("git", ["show", `${c.base}:${path}`], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); } catch { return null; } };
 // The audit's entries as the base held them, at the path the base's own config named it (a pull request may move it),
 // read once for the scan.
@@ -227,12 +248,27 @@ function pinned(c, f, text) {
   else c.fail(`${said}. Mend: ${fault.mend}`);
 }
 
+/** What the file `f`, holding `text`, fetches, held (scanned, below), and where its readers cannot follow it, a
+ *  failure: strings and templates nested some thousands deep run them out of stack, so the file fails, named, with its
+ *  mend, where the check stopped with the bare error (#1496). */
+function fetchesRead(c, f, text) {
+  try { unaudited(c, f, byKind(c, f, text)); pinnedIfRead(c, f, text); }
+  catch (e) {
+    if (!(e instanceof RangeError && /call stack/u.test(e.message))) throw e;
+    c.fail(`${f} nests its strings, templates or brackets too deep for the scan to read, so what it fetches cannot be read. Mend: write ${f} with them nested less deep, each one it opens closed`);
+  }
+}
+
 /** The scan of one tracked file `f` (scan, above): by what it is, and for a licence notice it carries. */
 function scanned(c, f) {
-  if (LOCKFILE.test(f) && !c.lockfiles.includes(f)) c.fail(`${f} installs packages the config's "lockfiles" does not name, so nothing checks their licences. Mend: name ${f} in the config's "lockfiles"`);
+  if (LOCKFILE.test(f) && !c.lockfiles.includes(f)) {
+    const said = `${f} installs packages the config's "lockfiles" does not name, so nothing checks their licences. Mend: name ${f} in the config's "lockfiles"`;
+    // (a name of another case than npm's own is read only since #1349: where the base held that file unnamed, it passes, reported)
+    if (!EXACT_CASE.test(f) && c.base && blobAt(c.root, c.base, f) && !c.baseLockfiles.includes(f)) c.reports.push(`${said}; it stood so at the pull request's base, so it passes`);
+    else c.fail(said);
+  }
   const text = c.binary.has(f) ? "" : trackedText(c.root, f, c.fail);
-  unaudited(c, f, byKind(c, f, text));
-  pinnedIfRead(c, f, text);
+  fetchesRead(c, f, text);
   // (a notice in any file but prose, the notices a project writes itself among them: code copied in, in any language)
   if (!c.binary.has(f) && !PROSE_FILE.test(f) && NOTICE.test(text)) needFile(c, f, "a file carrying a licence notice", { own: false });
   if (ASSET.test(f) || c.binary.has(f)) needFile(c, f, c.binary.has(f) && !ASSET.test(f) ? "a binary file" : "a font, image, sound, video, model or data file");
@@ -249,9 +285,10 @@ function byKind(c, f, text) {
   return c.others;
 }
 /** What the scan reads in the file `f`, holding `text`, as fetched by another fetcher that no entry of `entries` audits
- *  by hand, and nothing else it says of it: the step that lists what stood so reads it (step-checks-packages.mjs). */
-export const unauditedIn = (settings, entries, auditPath, f, text) =>
-  byKind({ settings, entries, auditPath, binary: new Set(), locks: [], fail() {}, reports: [] }, f, text);
+ *  by hand, and nothing else it says of it, `read` giving the text of a file of the project's it imports, or null: the
+ *  step that lists what stood so reads it (step-checks-packages.mjs). */
+export const unauditedIn = (settings, entries, auditPath, f, text, read = () => null) =>
+  unnamed(entries, f, byKind({ settings, entries, auditPath, binary: new Set(), locks: [], read, fail() {}, reports: [] }, f, text));
 
 /** How the scan reads the file `f` holding `text` (scanned, above): `other`, in a language it cannot read; `runs`, as
  *  shell, JavaScript or a page. */

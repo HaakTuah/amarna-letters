@@ -1,4 +1,4 @@
-// The sync notes, read whole (AGENTS.md, "A record pull requests add to is a folder of one file per entry"; #750, point
+// The sync notes, read whole (core-changes/holders.md, "A record pull requests add to is a folder of one file per entry"; #750, point
 // 1): setup/sync-notes.md holds what it says of itself and a line naming the folder its entries stand in, a file an
 // entry (setup/sync-notes/NNN-<name>.md), read in the order of their names, each with its step of the same name in
 // scripts/steps/ (steps.mjs, beside this file). A copy from before the folder holds its entries in the file itself,
@@ -35,6 +35,9 @@ export const notes = (root = ".") => notesFrom(
 export const notesAt = (rev, run) => notesFrom(
   f => { try { return run(["cat-file", "blob", `${rev}:${f}`]); } catch { return null; } },
   dir => { try { return run(["ls-tree", "--name-only", `${rev}:${dir}`]).split("\n").filter(Boolean); } catch { return []; } });
+
+// The entries' leads in a text of the notes, in the order it holds them: "12 November 2026, builders named by role".
+export const leads = text => [...String(text).matchAll(/^- \*\*([^*]+?)\.\*\*/gm)].map(m => m[1]);
 
 // The entries of notes read whole: each line that opens an item of the list.
 export const entries = text => String(text ?? "").split("\n").map(l => l.replace(/\r$/u, "")).filter(l => l.startsWith("- "));

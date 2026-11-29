@@ -6,9 +6,9 @@ Read at the start of every task.
    - When the work is done, read the task's spec again: build what changed, or queue it if large.
    - Ask its reviews and mark it ready in `tasks/reviews.md`'s order (point 10). Fix all findings together.
    - Once every review the order names has answered on the head commit with no finding open, turn on auto-merge
-     (`tasks/github-calls.md`; a sync PR is merged by hand: floor rule 8) and go on: GitHub merges when the checks are
-     green and, where asked, the branch is up to date. Where it refuses, the PR already `clean` or `unstable`, merge it
-     yourself as floor rule 12 says. A check that then fails on `main` is yours while you run (`tasks/tests.md`).
+     (a sync PR is merged by hand: floor rule 8) and go on: GitHub merges when the checks are green and, where asked,
+     the branch is up to date. Where it refuses, the PR already `clean` or `unstable`, merge it yourself as floor rule
+     12 says. A check that then fails on `main` is yours while you run (`tasks/tests.md`).
    - A push after that turns auto-merge off first; bringing the branch up to date with `main` keeps it on.
    - **Ready pull requests merge in a line** (#702). By default only the first whose reviews answered with no
      finding open is brought up to date; one in a round of fixes keeps its place and lets the next go first. The
@@ -19,7 +19,7 @@ Read at the start of every task.
      front stands still while it is fixed. Held by the state report's measure (`scripts/merge-line.mjs`).
 2. **The next task** goes on while this one is reviewed, save under an orchestrator; no lane is stacked on another's.
 3. **Lanes beside the main lane:** independent work in different files from every open lane, with no
-   shared measurement and no waiting on another's result; never what the project runs *one at a time*.
+   shared measurement and no waiting on another's result; save *one at a time*, merged in order (`tasks/planning.md`).
    - Claim a lane with a draft PR from a fresh branch off `main`, after checking the open PRs.
 4. **The polish lane,** where people use the project through a screen: what makes it feel finished
    without changing what it does (glitches, layout, tap targets, contrast, reduced motion, wording, console errors, slow
@@ -44,13 +44,14 @@ owner creates from any device to stop its agents and deletes to let them go on.
 - A session runs the *quick check* before its first change; a failure there is a bug outside its task ("Bugs don't
   wait"), and the task goes on with what does not hang on it. It does not mean the whole suite. Reason: one that
   starts on a broken `main` cannot tell its own faults from those it inherited.
-- **A builder hands over by its context** (#750, point 7). By default a builder carries its task to its merge in one
-  session; once its context passes about 250,000 tokens (a first guess), as `core/scripts/session-cost.mjs --context`
-  prints it, it stops at its next passed gate (checks green, a review answered) with its hand-off note in its pull
-  request's description, as any session that stops mid-task commits and writes it (`tasks/tools.md`), and the
-  orchestrator starts a fresh one from that note. It does not mean it stops mid-step, nor where the script prints
-  nothing, nor that one no orchestrator started stops. Reason: each step costs more as a context grows; one builder
-  ran to 553,000. Held by no check; that reading shows it.
+- **A builder hands over by its context** (#750, point 7; #1505, point 2). By default a builder carries its task to its
+  merge in one session; once its context passes the mark `core/scripts/session-cost.mjs --context` prints, given
+  `--condenses` where its own session's record shows it condenses, it commits and stops at its next passed gate (checks
+  green, a review answered), its hand-off note in its pull request's description, kept current at each gate
+  (`tasks/tools.md`), and the orchestrator starts a fresh one from that note. It does not mean it stops mid-step, nor
+  where the script prints nothing, nor that one no orchestrator started stops. Reason: each step costs more as a
+  context grows (one builder ran to 553,000), and a mark above condensing (224,000) never fired. Held by no check; that
+  reading shows it.
 - A builder session that no orchestrator started, and the orchestrator on every wake, first checks whether the core
   has moved (`core/scripts/core-moved.mjs --dry`) and syncs it if so (`core/scripts/sync.mjs`, then each step and
   difference it reports), between tasks, a floor change at once (`tasks/planning.md`); where checks cost money, not on a day a sync PR was already opened. Then both read what reviews left after a merge (`tasks/reviews.md`, point 2), and take up a check failed on `main`'s newest commit that no running session owns (`tasks/tests.md`).
@@ -71,12 +72,13 @@ The calls from a cloud session: `tasks/github-calls.md`.
   `needs-owner` on the PR where it is the owner; its builder edits it whenever that changes. Reason: a finished draft stood still and no one was shown it.
 - **A description is written in as few edits as the work allows** (#829). By default a builder opens its draft
   pull request with a short description (its first line and the line `Waits on:`), writes the full description in one
-  edit after its last push and before it marks the pull request ready, and after that edits it only where what it says
-  changes (a review's fix, what it waits on), gathering the changes that come together into one edit. It does not mean
-  that a description is left untrue to save an edit. Reason: each edit of a description starts the checks that read it
-  (two jobs in the core, about 76 an hour on 19 November 2026, #820), which hold runner slots and, on a private
-  repository's free plan, bill a whole minute each. Held by nothing yet.
-- **Push after every commit,** even before the PR opens (a draft if not ready).
-  - Before pushing to a branch whose PR you opened earlier, check whether it merged; if it did, start a new branch and
+  edit after its last push, once `core/scripts/before-ready.mjs` passes on it, before it marks the pull request ready,
+  and after that edits it only where what it says changes (a review's fix, what it waits on), gathering changes that
+  come together into one edit. It does not mean that a description is left untrue to save an edit. Reason: each edit
+  of a description starts the checks that read it (two jobs in the core, about 76 an hour on 19 November 2026, #820),
+  which hold runner slots and, on a private repository's free plan, bill a whole minute each, and a failure sends the
+  work back. Held by nothing yet.
+- **Push after every commit,** its message's line `Next:` naming the next step (`tasks/tools.md`), even before the PR opens.
+  - Before pushing to a branch whose PR you opened earlier, check whether it merged; if so, start a new branch and
     PR.
 - **Updates, Dependabot and CodeQL:** `tasks/updates.md`.

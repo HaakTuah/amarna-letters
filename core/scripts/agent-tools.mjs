@@ -34,18 +34,18 @@
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
-import { readCore, atCopy, hooksAt, manifestText } from "./core-path.mjs";
+import { readCore, atCopy, hooksAt, manifestText, copyHeld } from "./core-path.mjs";
 import { waysOf } from "./ways.mjs";
 import { baseOf } from "./licences.mjs";
 import { forget, textAt } from "./git-objects.mjs";
-import { parseBounded, logged } from "./guards.mjs";
+import { logged, loggedCause, opener, parseBounded } from "./guards.mjs";
 import { notInstalled, unreached } from "./packages.mjs";
-import { started } from "./started.mjs";
 import { configured } from "./agent-tools-configured.mjs";
 import { describe, show, MAIN, listed } from "./agent-tools-entries.mjs";
 import { listings, shown, modules, notFile, listing, shownNotBlob } from "./agent-tools-listing.mjs";
 import { readProject } from "./agent-tools-project.mjs";
 import { configAtBase, mendedBase, heldBy, heldBefore, sortPins, sortSources, sortBehind, sortUnlisted } from "./agent-tools-base.mjs";
+import { guard } from "./mend.mjs";
 
 const KITS = { ".claude/settings.json": "claude-settings.json.tmpl", ".kiro/hooks/work-saved.json": "kiro-hook.json.tmpl", ".codex/hooks.json": "codex-hooks.json.tmpl" };
 const KIT_DIR = fileURLToPath(new URL("../setup/template/", import.meta.url));
@@ -56,6 +56,9 @@ const kitTemplate = name => { try { return fs.readFileSync(path.join(KIT_DIR, na
 // core/, and a project whose manifest names another path holds the commands `core-path.mjs --hooks` gives for it, never the
 // kit's own with the path written in (#628).
 export const coreOf = text => { const core = text === null || text === undefined ? null : readCore(text); return core && !core.wrong ? core : null; };
+// The copy's "Core:" line, as coreOf reads it, where the repository at `root` holds a copy; null in the core's own
+// repository, whatever manifest stands at its root (core-path.mjs's copyHeld), and with no manifest.
+const placeOf = root => copyHeld(root) === null ? null : coreOf(manifestText(path.join(root, "core-manifest.md")));
 export function kitHooks(template = kitTemplate, core = null) {
   const copy = core?.path ?? "core/";
   const read = f => { const text = Object.hasOwn(KITS, f) ? template(KITS[f]) : null; return text === null ? text : atCopy(text, copy); };
@@ -131,21 +134,24 @@ function sourcesOf(head, list, file, problems) {
   }
   return { sources, marked };
 }
-// The whole check, from the project's root: { fail, notes }.
-function run(root, file, { core = false, base = baseOf(root), ways = installedBy() } = {}) {
-  // (each run reads the commits as they stand when it starts: what an earlier run in the same process listed of "HEAD"
-  // may be another commit's)
+// What git was asked of the commits in this process, forgotten, so a reading sees them as they stand when it starts:
+// what an earlier reading listed of "HEAD" may be another commit's, which a file committed since reads as no plain file.
+export function afresh() {
   listings.clear();
   shown.clear();
   modules.clear();
   forget();
+}
+// The whole check, from the project's root: { fail, notes }.
+function run(root, file, { core = false, base = baseOf(root), ways = installedBy() } = {}) {
+  afresh();
   let config;
   try { config = parseBounded(fs.readFileSync(path.resolve(root, file), "utf8")); } catch (e) {
-    return { fail: [`${file} cannot be read (${logged(e.message)}). Mend: name the licence check's config, written as JSON`], notes: [] };
+    return { fail: [`${file} cannot be read (${loggedCause(e.message)}). Mend: name the licence check's config, written as JSON`], notes: [] };
   }
   const head = readProject(root, null, base ? at => notFile(listing(root, base), at) || shownNotBlob(root, base, at) : undefined, undefined, base);
   const atBase = name => textAt(root, base, path.relative(root, path.join(KIT_DIR, name)).split(path.sep).join("/"));
-  const place = coreOf(manifestText(path.join(root, "core-manifest.md"))), kit = [...kitHooks(undefined, place), ...(base ? kitHooks(atBase, place) : [])];
+  const place = placeOf(root), kit = [...kitHooks(undefined, place), ...(base ? kitHooks(atBase, place) : [])];
   let list = listed(config, file);
   const baseConfig = configAtBase(root, base, file);
   // (a list the base held is no longer missing: taking it out does not bring back the time before it was written)
@@ -188,11 +194,11 @@ export function printed(root, file, opts) {
   // (the base read once a run, for both)
   const base = opts?.base === undefined ? baseOf(root) : opts.base;
   const { fail, notes } = run(root, file, { ...opts, base }), partly = partlyUnread(root, base);
-  const lines = [...(partly ? [["out", `::warning::${partly}`]] : []), ...notes.map(n => ["out", `note ${logged(n)}`]), ...fail.map(f => ["err", `FAIL: ${logged(f)}`]),
+  const lines = [...(partly ? [["out", `${opener("warning")}${partly}`]] : []), ...notes.map(n => ["out", `note ${logged(n)}`]), ...fail.map(f => ["err", `FAIL: ${logged(f)}`]),
     ["out", fail.length ? `${fail.length} of the agent's own tools not as floor topic 15 asks` : "ok   every tool the project configures for its agents is listed"]];
   return { lines, status: fail.length ? 1 : 0 };
 }
-if (started(import.meta.url)) {
+if (guard(import.meta.url)) {
   const args = process.argv.slice(2), file = args.find(a => !a.startsWith("--"));
   if (!file) { console.error("usage: node core/scripts/agent-tools.mjs <the licence check's config> [--core]"); process.exit(2); }
   const { lines, status } = printed(process.cwd(), file, { core: args.includes("--core") });

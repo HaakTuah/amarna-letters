@@ -13,7 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MODULES } from "./reading.mjs";
-import { started } from "./started.mjs";
+import { asText } from "./guards.mjs";
+import { guard } from "./mend.mjs";
 
 export const SECTION = "## The core this repository takes";
 const NOT_TAKEN = /^Not taken\b/u;
@@ -96,9 +97,9 @@ export function report(root = path.resolve(path.dirname(fileURLToPath(import.met
 
 function main() {
   const { status, out, err } = report();
-  for (const line of err) console.error(line);
-  for (const line of out) console.log(line);
+  for (const line of err) console.error(asText(line));
+  for (const line of out) console.log(asText(line));
   return status;
 }
 
-if (started(import.meta.url)) process.exitCode = main();
+if (guard(import.meta.url)) process.exitCode = main();

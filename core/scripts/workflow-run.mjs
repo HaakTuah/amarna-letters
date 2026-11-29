@@ -167,9 +167,12 @@ function shellOf(step, job, defaults, id) {
 // it, as GitHub sets it; the file is emptied for the next step.
 function carryEnv(file, env, id) {
   if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/u).filter(Boolean)) {
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/u);
+  for (const [i, line] of lines.entries()) {
+    if (!line) continue;
     const at = line.indexOf("=");
-    if (at <= 0) throw new Error(`a line of GITHUB_ENV in a form this runner does not read: ${line.slice(0, 80)} (in ${id})`);
+    // (where, never what: a line of GITHUB_ENV may hold any value a step set; guards.mjs, parseFault)
+    if (at <= 0) throw new Error(`a line of GITHUB_ENV in a form this runner does not read, no NAME= before its value, at line ${i + 1} (in ${id})`);
     env[line.slice(0, at)] = line.slice(at + 1);
   }
   fs.rmSync(file);
@@ -324,6 +327,14 @@ export function withAbsolutePath(env) {
   return key === undefined ? { ...env } : { ...env, [key]: absolutePath(env[key]) };
 }
 
+// This process kept, with each it starts, from looking for a program in the folder it starts in, which a change under
+// check or a project fills (#513): on Windows not by default, and on any system not by way of a relative entry on the
+// PATH, "." or an empty one among them. Each caller says why it sets it.
+export function lookOnlyOnPath() {
+  if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1";
+  for (const [key, value] of Object.entries(withAbsolutePath({ ...process.env }))) if (/^path$/iu.test(key)) process.env[key] = value;
+}
+
 // The program a name stands for, by its full path from the PATH's own folders, never from the folder it would start in:
 // on Windows a program started by its bare name is looked for there first, by Node and by cmd.exe alike, and a step's
 // folder holds the change under check (#513). As the system looks, the name as it is, and on Windows with .com and
@@ -361,7 +372,7 @@ const readIf = file => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""
 function replay(jr, step, name, seen) {
   const { rt, ctx, state, result, tmp, id } = jr;
   if (seen.env) { fs.writeFileSync(path.join(tmp, "env"), seen.env); carryEnv(path.join(tmp, "env"), ctx.env, id); }
-  result.steps.push({ name, ran: true, passed: seen.passed, out: seen.out });
+  result.steps.push({ name, ran: true, passed: seen.passed, out: seen.out, ...seen.missing && { missing: seen.missing } });
   outcome(ctx, step, seen.passed, seen.outputs);
   if (!seen.passed) failed(state, result, rt.stop, name);
 }
@@ -390,15 +401,20 @@ function runScript(jr, step, name, env) {
     GITHUB_WORKSPACE: dir, GITHUB_REPOSITORY: str(rt.github.repository), GITHUB_EVENT_NAME: str(rt.github.event_name), RUNNER_TEMP: kept ? rt.once.temp : tmp, RUNNER_OS: ctx.runner.os } });
   const passed = r.status === 0;
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`, outputs = outputsOf(output);
-  if (kept) rt.once.store.set(kept, { passed, out, outputs, env: readIf(path.join(tmp, "env")) });
+  // (a program this machine lacks, as bash says it, or as Node says it of one a script of the core's could not start,
+  // which then exits 127 as bash does, kept with a result replayed: #1245, point 9; #1361, point 19)
+  const missing = r.status === 127 ? lacks(out) : undefined;
+  if (kept) rt.once.store.set(kept, { passed, out, outputs, missing, env: readIf(path.join(tmp, "env")) });
   keepInstall(rt, install, { passed, out, outputs, env: readIf(path.join(tmp, "env")) });
   carryEnv(path.join(tmp, "env"), ctx.env, id);
-  // (a program this machine lacks, as bash says it: #1245, point 9)
-  const missing = r.status === 127 ? /: ([^\s:]+): (?:command )?not found/u.exec(out)?.[1] : undefined;
   result.steps.push({ name, ran: true, passed, out, ...missing && { missing } });
   outcome(ctx, step, passed, outputs);
   if (!passed) failed(state, result, rt.stop, name);
 }
+
+// The programs a step's output says are not on this machine: each command bash found not, and each Node could not spawn
+// (ENOENT), joined; undefined where it names none.
+const lacks = out => [...new Set([...out.matchAll(/: ([^\s:]+): (?:command )?not found|\bspawn(?:Sync)? ([^\s()]+) ENOENT\b/gu)].map(m => m[1] ?? m[2]))].join(", ") || undefined;
 
 // A step that failed: its job fails, and, where `stop` holds for its name, the rest of the job is cancelled.
 function failed(state, result, stop, name) {

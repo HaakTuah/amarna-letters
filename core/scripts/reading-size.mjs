@@ -5,13 +5,15 @@
 //     own, its size: when the file shrinks, the mark comes down with it), or the project's own among them total past
 //     "total" (the core's copy under core/, which the core's check holds to the core's tree, is left out: the core's
 //     own cap, scripts/size.mjs there, holds what of it every session reads, so that no sync fails a project over what
-//     the core grew, the core's AGENTS.md, "Nothing locks a project"; where "total" leaves room above the
+//     the core grew, the core's core-changes/projects.md, "Nothing locks a project"; where "total" leaves room above the
 //     project's own files for more than half that copy, a note gives the mark to set);
-//   - when the PR changes a file past "split" (about 50 KB), unless "past" lists it, as { "mark", "why" }: a mark it has
-//     not grown a quarter past, and why it stays whole or the issue of its split (tasks/cleaning.md, "Size asks"; #469).
-//     A line of a mark alone that stood on the base fails, as before, only where the file grew past it, and is noted. The copy of the core
-//     (core/, changed only by a sync PR), the paths under "skip" (such as the archive: dated records, added to by every
-//     merge) and binary files are not counted.
+//   - when "past" lists a file no longer past "split" (about 50 KB).
+// A file past "split" that the PR changes asks how a split lets someone read less (tasks/cleaning.md, "Size asks"; #469),
+// noted and never failed (#1413, point 6), unless "past" answers it, as { "mark", "why" }: a mark it has not grown a
+// quarter past, and why it stays whole or the issue of its split (a line of a mark alone that stood on the base answers
+// it until the file grows past it); the scheduled look keeps each such question as a task (look-split.mjs, beside this
+// file; the judgement, split-mark.mjs). The copy of the core (core/, changed only by a sync PR), the paths under
+// "skip" (such as the archive: dated records, added to by every merge) and binary files are not counted.
 // A PR that crosses a mark moves the mark in the config only as roles/shared/review-guidelines.md says ("A mark on what
 // every session reads", and "What blocks"). The PR's changes are those against SIZES_BASE (set by the copies workflow,
 // .github/workflows/copies.yml, which runs this), else where HEAD left origin/main; in CI that is HEAD^1, the first
@@ -27,16 +29,21 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { corePath, floorCopy, projectAt } from "./core-path.mjs";
+import { corePath, floorCopy, projectAt, regularText } from "./core-path.mjs";
 import { sizeOf as size } from "./file-size.mjs";
-import { leadsOut, logged } from "./guards.mjs";
+import { asText, firstLink, leadsOut, linkedOut, logged, parseBounded } from "./guards.mjs";
+import { guard } from "./mend.mjs";
+import { ASK, entryFor, markOf, unanswered } from "./split-mark.mjs";
+
+guard(import.meta.url); // (an error it does not catch fails with its mend: mend.mjs)
 
 // (a listing of the tracked paths grows with the project: 256 MB, not Node's default 1 MB; #1204)
 const git = args => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
 const MARKS = process.argv[2];
 if (!MARKS) { console.error("FAIL: no config was named. Mend: name it: node <the core's path, core/ as a rule>scripts/reading-size.mjs <config>"); process.exit(1); }
 let marks;
-try { marks = JSON.parse(fs.readFileSync(MARKS, "utf8")); } catch (e) { console.error(`FAIL: ${MARKS} could not be read as JSON (${String(e.message).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/gu, "?")}). Mend: name the config the copies workflow is given, and write it as JSON`); process.exit(1); }
+if (linkedOut(MARKS)) { console.error(asText(`FAIL: ${MARKS} leads out of the project, or nowhere${firstLink(MARKS) ? `, through the link ${firstLink(MARKS)}` : ""}, so it is not read. Mend: make ${MARKS} a regular file of the project's own, reached through no link that leads out of it`)); process.exit(1); }
+try { marks = parseBounded(regularText(MARKS, { bound: 1 << 26 }) ?? ""); } catch (e) { console.error(`FAIL: ${MARKS} could not be read as JSON (${String(e.message).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/gu, "?")}). Mend: name the config the copies workflow is given, and write it as JSON`); process.exit(1); }
 if (!marks || typeof marks !== "object" || Array.isArray(marks)) marks = {}; // (JSON's null, a list or a value alone: the form below refuses it)
 const num = v => Number.isInteger(v) && v > 0, obj = o => o && typeof o === "object" && !Array.isArray(o), nums = o => obj(o) && Object.values(o).every(num);
 // (a line of "past": a mark alone, as written before it took a why, or { "mark", "why" })
@@ -62,7 +69,7 @@ const kb = n => (n / 1024).toFixed(1);
 // tasks/repositories.md; core-path.mjs)
 const at = corePath(".") || "core/", ofCore = [at, ...[floorCopy(".")].filter(Boolean)];
 const skip = [...ofCore, ...(marks.skip ?? [])];
-const fail = [], notes = [];
+const fail = [], notes = [], asked = [];
 
 // the files every session reads; their total, the project's own alone (the core's copy left out)
 let total = 0, core = 0;
@@ -88,9 +95,25 @@ if (total > marks.total) fail.push(`the project's own files every session reads 
 
 // Step 0: files past the split mark that the PR changes
 // (a file is read to be counted only where its bytes on disk are past the mark: counted, it is never larger)
-// (a link that leads out of the project is none of its own, and is never read: #446)
-const big = [...tracked].filter(f => !skip.some(s => f.startsWith(s)) && fs.existsSync(f) && !leadsOut(".", f) && fs.statSync(f).size > marks.split
-  && !fs.readFileSync(f).subarray(0, 8000).includes(0) && size(f) > marks.split);
+// At most the first `n` bytes of the regular file at `file`, a link not followed, read through one descriptor opened
+// without waiting; null where it is no regular file or cannot be read.
+function startOf(file, n) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  if (O_NOFOLLOW === undefined && fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() !== false) return null;
+  let fd;
+  try { fd = fs.openSync(file, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0)); } catch { return null; }
+  try {
+    if (!fs.fstatSync(fd).isFile()) return null;
+    const chunk = Buffer.alloc(n);
+    return chunk.subarray(0, fs.readSync(fd, chunk, 0, n, 0));
+  } catch { return null; } finally { fs.closeSync(fd); }
+}
+// (a link that leads out of the project is none of its own, and is never read: #446; nor is any link, a folder, a device
+// or a pipe, as lstat finds them, a link's file being counted as itself where it is tracked; of a regular file only
+// the first 8,000 bytes are read to tell whether it is binary)
+const regularOwn = f => { try { const st = fs.lstatSync(f); return st.isFile() && !leadsOut(".", f) ? st : null; } catch { return null; } };
+const big = [...tracked].filter(f => !skip.some(s => f.startsWith(s)) && regularOwn(f)?.size > marks.split
+  && startOf(f, 8000)?.includes(0) === false && size(f) > marks.split);
 let base = process.env.SIZES_BASE;
 if (!base) try { base = git(["merge-base", "origin/main", "HEAD"]).trim(); } catch { base = ""; }
 if (base) {
@@ -101,24 +124,20 @@ if (base) {
   // (the base's own lines of "past", where its config can be read there: a line the base did not hold is this PR's)
   let basePast = {};
   try { const was = JSON.parse(git(["show", `${base}:${path.relative(real(process.cwd()), MARKS_AT).split(path.sep).join("/")}`])); if (was?.past && typeof was.past === "object") basePast = was.past; } catch { /* (no config on the base: every line is this PR's) */ }
-  const ask = `ask in what ways it could be split so that someone reads less (core/tasks/cleaning.md, "Size asks"): split it along one first, in a pull request of its own that proves its behaviour unchanged, and change it after; or, where there is none, list it under "past" in ${MARKS} as`;
+  // (each changed file whose question stands is noted, never failed: the scheduled look keeps it as a task, as it keeps
+  // a cap the default branch stands past; #1413, point 6)
   for (const f of big.filter(f => changed.has(f))) {
-    const at = marks.past[f], mark = num(at) ? at : at?.mark, why = String(at?.why ?? "").trim(), n = size(f), entry = `{ "mark": ${n}, "why": "<why no split lets anyone read less, or the split's issue>" }`;
-    // (a line of a mark alone that stood on the base stands as it did, failing only where its file grew past it; a line
-    // this pull request writes says why, a word or the split's issue)
-    const stood = num(at) && basePast[f] === at, was = num(basePast[f]) ? basePast[f] : basePast[f]?.mark;
-    if (mark === undefined) fail.push(`${f} is ${n} bytes, past the ${marks.split}-byte mark, and this PR changes it. Mend: ${ask} ${entry}`);
-    else if (stood && n > mark) fail.push(`${f} is ${n} bytes, past its mark of ${mark} under "past" in ${MARKS}, and this PR changes it. Mend: ${ask} ${entry}`);
-    else if (stood) notes.push(`${f} is listed under "past" in ${MARKS} with a mark alone: when next you change its line, write it as ${entry} (core/tasks/cleaning.md, "Size asks")`);
-    else if (!/\p{L}|#\d/u.test(why)) fail.push(`${f} is listed under "past" in ${MARKS} with no reason it stays whole, a line this PR writes. Mend: write its line as ${entry}, having asked in what ways it could be split so that someone reads less (core/tasks/cleaning.md, "Size asks")`);
-    else if (n > mark * 1.25) fail.push(`${f} is ${n} bytes, grown more than a quarter past its mark of ${mark} under "past" in ${MARKS}, and this PR changes it. Mend: ${ask} ${entry}, its why one that still holds`);
-    else if (num(was) && mark > was) notes.push(`${f}: this PR raises its mark under "past" in ${MARKS} from ${was} to ${mark}, so the question is asked again: the reviews read that its why still holds (core/tasks/cleaning.md, "Size asks")`);
+    const at = marks.past[f], n = size(f), was = markOf(basePast[f]), why = unanswered(n, at, basePast[f] === at);
+    if (why) { asked.push(f); notes.push(`${f} is ${n} bytes, past the ${marks.split}-byte mark, and this PR changes it, which fails nothing: ${why}. Mend: ${ASK} ${entryFor(n)}, here or later; until then the scheduled look keeps it as a task`); }
+    else if (Number.isInteger(at)) notes.push(`${f} is listed under "past" in ${MARKS} with a mark alone: when next you change its line, write it as ${entryFor(n)} (core/tasks/cleaning.md, "Size asks")`);
+    else if (Number.isInteger(was) && markOf(at) > was) notes.push(`${f}: this PR raises its mark under "past" in ${MARKS} from ${was} to ${markOf(at)}, so the question is asked again: the reviews read that its why still holds (core/tasks/cleaning.md, "Size asks")`);
   }
 } else notes.push("no base to compare with (set SIZES_BASE), so the files past the split mark were not checked for changes");
 for (const f of Object.keys(marks.past)) if (!big.includes(f)) fail.push(`${MARKS} lists ${f} under "past", but it is not past ${marks.split} bytes now. Mend: take it out of "past"`);
 
-for (const n of notes) console.log(`note ${n}`);
-for (const x of fail) console.error(`FAIL: ${x}`);
+// (each line as text alone: a file's name in it is the pull request's; #1348)
+for (const n of notes) console.log(asText(`note ${n}`));
+for (const x of fail) console.error(asText(`FAIL: ${x}`));
 if (fail.length) process.exit(1);
-console.log(`ok   read by every session: ${Object.keys(marks.read).map(f => `${f} ${kb(size(f))} KB`).join(", ")}; the project's own ${kb(total)} of ${kb(marks.total)} KB. `
-  + `Past ${kb(marks.split)} KB: ${big.join(", ") || "none"}${base ? ", none changed here" : ""}`);
+console.log(asText(`ok   read by every session: ${Object.keys(marks.read).map(f => `${f} ${kb(size(f))} KB`).join(", ")}; the project's own ${kb(total)} of ${kb(marks.total)} KB. `
+  + `Past ${kb(marks.split)} KB: ${big.join(", ") || "none"}${base ? asked.length ? `, ${asked.length} changed here asked above` : ", none changed here unasked" : ""}`));

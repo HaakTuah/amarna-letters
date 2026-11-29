@@ -11,12 +11,12 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
    shape and refuse where it fails, as floor topic 5 asks, its hostile tests trying each case. Each answers in 5 s at
    most, as its hostile tests time it (`scripts/hostile.mjs`), and each JSON it parses is nested 200 deep at most
    (`scripts/guards.mjs`); its limits name what it reads beyond that.
-   - a pull request's description: read by the description checks (`scripts/pr-description.mjs`, and the lines it asks in `scripts/pr-waits.mjs`, `scripts/pr-cost.mjs`, `scripts/pr-number.mjs` and `scripts/pr-reasons.mjs`, and the line
+   - a pull request's description: read by the description checks (`scripts/pr-description.mjs`, and the lines it asks in `pr-waits.mjs`, `pr-cost.mjs`, `pr-number.mjs`, `pr-reasons.mjs`, `pr-head.mjs` and `pr-obvious.mjs`, which reads the line "Taken as obvious:", beside it, and the line
      "Read for it:" by `scripts/reading.mjs`, and the line "Never needed:" by `scripts/read-total.mjs`, line by line);
      limits: none of its own on the text, which GitHub holds to 65,536 characters; 100 commits, one page; 8 s for the
      reading list's calls; hostile tests: `tests/hostile-pr-text-test.mjs`.
    - the comments and reviews on a pull request, their bodies and authors: read by the security-review check and the
-     code-review wait (`scripts/security-review.mjs`, `scripts/code-review-wait.mjs`) and the size check's reader of a
+     code-review wait (`scripts/security-review.mjs`, with the five parts beside it that one who changes one reads alone, `scripts/review-codex.mjs`, `scripts/review-writers.mjs`, `scripts/review-stands.mjs`, `scripts/review-two.mjs` and `scripts/review-status.mjs`, and `scripts/code-review-wait.mjs`) and the size check's reader of a
      "Leanness check:" answer (`scripts/size.mjs`), with the descriptions of merged pull requests by the tools reader
      (`scripts/tools-read.mjs`) and the order of checks and reviews through it (`scripts/stage-order.mjs`), and, of any
      pull request's, by the scheduled look's reader of late review findings (`scripts/look.mjs`, its reader
@@ -27,17 +27,22 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
      line, `tests/tools-read-test.mjs`; and for the order's own reading of names and asks, `tests/stage-order-test.mjs`.
    - what a pull request changes, its files' paths and content and its commits, a fork's among them: read by the
      proofs of a pure sync and of a change of comments alone (`scripts/pure-sync.mjs`, `scripts/comment-only.mjs`),
-     the selection of tests (`scripts/select.mjs`), the tree a copy must be (`scripts/copy-tree.mjs`) and the lines
-     a pull request adds under its manifest's "Differences" (`scripts/pr-reasons.mjs`), the rule files a checkout
-     holds, the manifest too (`scripts/reading.mjs`, and `scripts/rules.mjs` for the rules in them, which read only
-     regular files in real folders of the checkout's own, a pipe or device as no file and a link at any depth refused
-     with its mend, and the first tries the changed paths on the path patterns within 16 million steps for each
+     the selection of tests (`scripts/select.mjs`, its reader of the folders a file lists `scripts/select-folders.mjs`), the tree a copy must be (`scripts/copy-tree.mjs`) and the lines
+     a pull request adds under its manifest's "Differences" (`scripts/pr-reasons.mjs`), the numbers of the entries of
+     `scripts/holders/` it adds or changes (`scripts/pr-number.mjs`, which reads a tree's regular files alone in four
+     calls of git whatever their count, a link or a submodule refused with its mend), the rule files a checkout
+     holds, the manifest too (`scripts/reading.mjs`, whose readers `scripts/pr-head.mjs` takes for the archive the keys
+     of a description are read against, noting each link met and passing, and `scripts/rules.mjs` for the rules in
+     them, which read only regular files in real folders of the checkout's own, a pipe or device as no file and a link
+     at any depth refused with its mend, and the first tries the changed paths on the path patterns within 16 million steps for each
      reading, a run of it or a pull request's description, each with a budget of its own, past which every pattern
      left matches), and the rule
-     files the total read sums and reads for a cut or a join (`scripts/read-total.mjs`, which prints each name with its
-     control characters written out, and reads a link, what is no regular file of the checkout's own, and a name a rule
+     files the total read sums and reads for a cut or a join (`scripts/read-total.mjs`, which prints each name, as
+     `scripts/reading.mjs` prints a changed path, with its control and bidirectional formatting characters written out
+     as `\uXXXX`, and reads a link, what is no regular file of the checkout's own, and a name a rule
      file gives that is absolute or holds a ".." segment as no file); limits: 64 MB of git's answer (256 MB for the
-     comments proof, the selection and the total read, 16 MB for the manifest, past which it is reported unread), and
+     comments proof, the selection and the total read, 16 MB for the manifest and for the entries of `scripts/holders/`, a tree's list or all their text, past which it is
+     reported unread), and
      none in count, since every changed path is read, save the total read's 1 MB of a file's text, past which its size
      alone is counted, and 8 MB of all their text, 200 rule files, 100 kinds of task, 300 names they give and 16
      million steps of each tree's tries, past which it fails with its mend; and of each file of Python or C# the
@@ -47,23 +52,52 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
      (`scripts/tree-walk.mjs`), while of JavaScript and TypeScript it gives the parser nothing, reading their imports
      without it; and of all the files a pull request changes together, 4,000,000 characters and 1.5 s of reading, of any
      one file of JavaScript, TypeScript or Python it leaves as it was, 4,000,000 characters, 1.5 s to link the files and follow
-     the links from each test, and 3 s for the whole of it, the project's own files read too, past which the selection
-     reads no more and runs the whole suite (`scripts/hurry.mjs`); hostile tests: `tests/hostile-pr-changes-test.mjs`.
+     the links from each test, a string a file that lists a folder holds past twice the longest path and 64 more read as naming none, and 3 s for the whole of it, the project's own files read too, past which the selection
+     reads no more and runs the whole suite (`scripts/hurry.mjs`); and of the selection's rules file (the manifest, or `AGENTS.md`), 1,048,576 bytes of
+     a regular file, read by the manifest's reader (`scripts/core-path.mjs`), which here refuses a link where the
+     manifest's other readers follow one, past which, or where it is a link, it is read as no rules file; and of the
+     shape check's config it names, 1,048,576 bytes of a regular file reached through no link, past which, or where it is no
+     such file, the whole suite runs; and of the files of a ready pull request of the repository's own branches and of the open one ahead of it on its line, as GitHub lists them, which the look's reader
+     of two that change one file (`scripts/look-order.mjs`, which reads too the description of each open pull request of the repository's own branches, for the three issues it names at most, and the name of the branch each merges into, quoted and made plain too and never read, run or followed, and the default branch's, which it compares) takes as names alone, quoted and made plain and never read, run or followed, 256 MB of an
+     answer, and a list of 3,000 files or more, which GitHub may cut, not read, the reading said unread; hostile tests: a file for each reader, `tests/hostile-pr-changes-pure-sync-test.mjs`, `tests/hostile-pr-changes-comment-only-test.mjs`, `tests/hostile-pr-changes-select-test.mjs`, `tests/hostile-pr-changes-copy-tree-test.mjs`, `tests/hostile-pr-changes-manifest-differences-test.mjs`, `tests/hostile-pr-changes-read-total-test.mjs` and `tests/hostile-pr-changes-reading-test.mjs`, for the
+     rules file and the config `tests/select-test.mjs`, for the entries' numbers, `tests/pr-description-entries-test.mjs`, and for the look's reader
+     `tests/look-order-test.mjs`.
    - a *progress file* as a pull request changes it, a fork's among them, the path a project's manifest gives it, and
      GitHub's list of open issues: read by the queue's reader (`scripts/queue.mjs`), and by the scheduled look's reader
-     of the work standing still (`scripts/look.mjs`, its reader `scripts/look-pulls.mjs`, through `queue.mjs`'s
-     placing and reading), with the open issues
-     titled as the orchestrator's notice and their authors' rights; limits: 1 MB of the file, past which it is refused
-     unread; 64 MB of an answer (256 MB to the look) and 100 pages of 100 for the open issues, past which it stops; for
-     the look, the search's first page and five authors' rights; hostile tests: `tests/queue-test.mjs`, and for the
-     look `tests/look-test.mjs`.
+     of the work standing still (`scripts/look.mjs`, its reader `scripts/look-pulls.mjs`, through `queue.mjs`'s placing
+     and reading), with the open issues titled as the orchestrator's notice and their authors' rights, and of the pull requests that would merge out of order (`scripts/look-order.mjs`, which takes the file through `look-pulls.mjs`'s `progressRead` and reads its lines with `queue.mjs`'s `linesOf`), and, with the file
+     as each commit since the newest release holds it, GitHub's list of the issues closed since it, and for each line
+     closed its issue, its closer's right and, where that closer is no writer, its events and the pull requests of the
+     commit that closed it, by the reader of
+     whether a release's trial is due (`scripts/release-due.mjs`, which the look runs); limits: 1 MB of the file, past
+     which it is refused unread; 64 MB of an answer (256 MB to the look) and 100 pages of 100 for the open issues (30
+     for the closed), past which it stops; 10 pages of an issue's events back from the newest and 100 closes a
+     reading, past which a close is unread; for the look, the search's first page and five authors' rights; hostile
+     tests: `tests/queue-test.mjs`, `tests/queue-form-test.mjs`, `tests/look-test.mjs`, `tests/look-order-test.mjs`, `tests/release-due-test.mjs`.
    - issues, their comments and labels: read by the labels check (`scripts/labels.mjs`), the stand-in's and the reviews'
      records (`scripts/stand-in-record.mjs`, `scripts/review-record.mjs`), the scheduled look (`scripts/look.mjs`,
      with `scripts/look-keep.mjs` and `scripts/look-pulls.mjs`), the
-     inbox (`scripts/inbox.mjs`) and the personal terms' take-out (`scripts/issue-terms.mjs`, which edits only an
-     insider's text); limits: 256 MB of an answer (16 MB for the inbox's own), 500 pages of 100, and for the take-out
-     1,048,576 characters of a text, past which it is left unread, and the first 100 edits of its history; hostile
-     tests: `tests/hostile-issues-test.mjs`, and for the take-out `tests/issue-terms-test.mjs`.
+     inbox (`scripts/inbox.mjs`, which sends GitHub GETs alone, and in a GitHub job reads its token's grant of issues
+     from the workflow that started it, at the commit GitHub names, through `scripts/parse-yaml.mjs`; #1363) and the
+     personal terms' take-out (`scripts/issue-terms.mjs`, which edits only an
+     insider's text), and the orchestrator's lease (`scripts/lease.mjs`, at each wake and in the look); limits: 256 MB
+     of an answer (16 MB for the inbox's own), 500 pages of 100, for the take-out 1,048,576 characters of a text, past
+     which it is left unread, and the first 100 edits of its history, and for the lease 16 MB of an answer, 10 pages of
+     30 comments from the newest, 4,000 characters of a comment's body, past which each is unread, and 60 s a call;
+     with the lease's sessions, the checkout's commits that name one, by the reader of the orchestrator's own commits
+     (`scripts/built-itself.mjs`, in the look): git's list of their hashes and times, each one's message and its
+     changed paths, NUL-separated, none of them printed; limits: 16 MB of git's answer and 60 s a call, past which the
+     reading is said unread, 500 commits of one session over the look's reach, past which none is read and the reading
+     is said unread, a commit dated past the look's own time, which is not read, and 65,536 characters of a message,
+     past which it names no session;
+     hostile tests: `tests/hostile-issues-test.mjs`, for the take-out `tests/issue-terms-test.mjs`, for the lease
+     `tests/lease-test.mjs`, and for the commits `tests/built-itself-test.mjs`.
+   - the open Dependabot alerts' fields (never an advisory's text), the open pull requests' titles, branches, descriptions
+     and authors, and the bug issues' titles and authors: read by the daily reading of the alerts (`scripts/alerts.mjs`),
+     which counts a pull request only of Dependabot's own login and reads its description only ahead of the first
+     `<details>`; limits: 256 MB of an answer, every page of the alerts within it, 500 pages of 100 for the pull
+     requests and the issues, 300 characters of a title and a branch and 65,536 of a description; hostile tests:
+     `tests/alerts-test.mjs`.
    - whether a project's repository is private, read by `scripts/host-private.mjs`:
      - from the event of GitHub's job, for its own repository alone;
      - else from gh;
@@ -71,41 +105,62 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
        through the proxy its environment names;
      - else from `CORE_PRIVATE`, `true` or `false`, which the gate of `pure-sync.mjs` clears;
      - the repository named by the clone's origin, or, where that is a folder that is itself a clone, by that folder's
-       origin, at most four deep;
+       origin, at most four deep, never a folder on another machine: an origin that begins with two slashes or
+       backslashes, as written or once mapped, as a UNC or device path does, is not followed, and names none; the
+       origin read from the clone's own config, no include followed, and git not run where the clone's git folder (a
+       `.git` file's or link's) or the common folder it names lies on another machine, a worktree on this machine read;
+       and no path it probes or reads, nor one git reads, opened where a link on its way, followed link by link without
+       opening it, names a folder on another machine, each file that names a folder read as git reads it, and git given
+       the git folder and work tree so found, so it searches no folder above and takes no work tree from the config;
      - limits: 16 MB of gh's answer; 20 s for the read with no sign-in, and 30 s for its process; of each answer only a
        boolean field `private` is taken, from the read with no sign-in only with status 200, all else reading nothing;
      - hostile tests: `tests/host-private-test.mjs`.
    - what GitHub's API answers, releases and tags, runs and checks, pull requests, whose account holds a repository (the
      workflow's event too) and an account's rights to it: read by `scripts/core-moved.mjs`, `scripts/releases.mjs`,
      `scripts/wait.mjs`, `scripts/stalled.mjs`, `scripts/core-cost.mjs`, `scripts/clean-merges.mjs`,
-     `scripts/security-review.mjs`, `scripts/merge-line.mjs`, `scripts/runners.mjs`, `scripts/stage-order.mjs`,
+     `scripts/security-review.mjs` with the five parts beside it (the entry on comments and reviews above), `scripts/merge-line.mjs` with `scripts/merge-line-measure.mjs`, `scripts/runners.mjs`, `scripts/stage-order.mjs`,
      `scripts/tools-offer.mjs`, the owner's settings (`scripts/owner-settings.mjs`: a repository's settings, its default
      branch's rules and its secrets' names, never a value) and the scheduled look's reader of the default branch's newest commit, read as a time
-     alone (`scripts/look.mjs`, in `scripts/look-pulls.mjs`), and
+     alone (`scripts/look.mjs`, in `scripts/look-pulls.mjs`), the scheduled look's reader of the core's own repository for its secret scanning and its push protection (`scripts/look-host.mjs`'s `scanningOf`, one read of the repository's answer through `ghAsk`, of which it takes the booleans `private` and `permissions.admin` and each scanning state, and nothing else), and
      an account's rights by the code-review wait (`scripts/code-review-wait.mjs`), the scheduled look
      (`scripts/look.mjs`, in `scripts/look-pulls.mjs` and `scripts/look-checks.mjs`) and the size check
-     (`scripts/size.mjs`, from `size.yml`) through `security-review.mjs`'s
+     (`scripts/size.mjs`, from `size.yml`) through `review-writers.mjs`'s
      reader, and a pull request's one file and the issues its lines name, by `scripts/queue-only.mjs`; limits: 1 MB of
      an answer to `core-moved.mjs`, `releases.mjs` and `tools-offer.mjs`, 64 MB or 256 MB to the others, 30 commits and
-     30 s each for the green main of `releases.mjs`, 30 merged pull requests for the wait, 50 pages for the stalled
-     look, 200 for the cost, 10 for the merge line, 20 s for the tools' offer, 30 s for the host's account, 16 MB and 30 s
-     each of at most five reads for the owner's settings, a name it prints being text alone of at most 100 characters,
+     30 s each for the green main of `releases.mjs`, 30 merged pull requests for the wait, 50 pages and, a lane, 11 commits for the
+     stalled look, 200 for the cost, 10 for the merge line, 20 s for the tools' offer, 30 s for the host's account, 16 MB and 30 s
+     each of at most five reads for the owner's settings and one for the look's read of the repository, a name it prints being text alone of at most 100 characters,
      and 20 checks named, and for
      `queue-only.mjs` 16 MB of an issue's answer and 3 pages of its notes, 12 issues, the pull request's answer, the
      first page of its files and the comparison that gives them read whole, at GitHub's own size (its count of one
      file read first), 1 MB of the progress file, 240 characters of a line it adds, 90 s and a job of 3 minutes;
-     hostile tests: `tests/hostile-github-test.mjs`, and for the last `tests/queue-only-test.mjs`.
+     hostile tests: `tests/hostile-github-test.mjs`, for the look's read of the repository `tests/look-order-test.mjs`, and for the last `tests/queue-only-test.mjs`.
+   - the repository's open pull requests, each one's number, its head's commit and its head's and base's repositories,
+     a fork's among them: read by the check that a head comes from a branch of the repository itself
+     (`scripts/own-head.mjs`, for `scripts/pure-sync.mjs` and `scripts/attached.mjs`), which compares the repositories
+     by the host's number for each alone, says a pull request's number only where it is a number and no name the answer
+     gives, and shows nothing where a field is missing or of another shape; limits: 64 MB of an answer, the pages none
+     of their own, the 64 MB bounding them all, 60 s; hostile tests: `tests/pure-sync-test.mjs`.
    - a project's configs of the core's checks, its manifest and its `SECURITY.md`: read by the copies, shape, size,
      licence and manifest checks (`scripts/copies.mjs`, `scripts/shape.mjs`, `scripts/size.mjs`,
      `scripts/reading-size.mjs`, `scripts/licences.mjs`, `scripts/manifest-reads.mjs`), the sync and its steps
      (`scripts/sync.mjs`, `scripts/steps.mjs`), the reader of the checks that read nothing (`scripts/read-nothing.mjs`,
      from the steps and the state report, listing files by the shape check's own lister) and the scheduled look
      (`scripts/look.mjs`); limits: 64 MB of a file the steps read, past which it is reported unread, and none of their
-     own in count, since a project's config is its own; hostile tests: `tests/hostile-configs-test.mjs`.
+     own in count, since a project's config is its own; hostile tests: a file for each reader,
+     `tests/hostile-configs-copies-test.mjs`, `tests/hostile-configs-reading-size-test.mjs`,
+     `tests/hostile-configs-shape-test.mjs`, `tests/hostile-configs-size-test.mjs`,
+     `tests/hostile-configs-manifest-reads-test.mjs`, `tests/hostile-configs-manifest-link-test.mjs`,
+     `tests/hostile-configs-licences-test.mjs`, `tests/hostile-configs-steps-test.mjs` and
+     `tests/hostile-configs-read-nothing-test.mjs`.
    - the files an agent tool takes its instructions from (`GEMINI.md`, an entry file, each file of a tool's folders), as
-     the work tree and a pull request's base hold them: read by the copies and pointer checks (`scripts/copies.mjs`,
-     `scripts/pointers.mjs`, through `scripts/rule-files.mjs`); limits: 1 MB of a file, past which it is not read, 40
-     links followed from one path; hostile tests: `tests/copies-tools-test.mjs`.
+     the work tree and a pull request's base hold them: read by the copies, pointer and entry-file checks
+     (`scripts/copies.mjs`, `scripts/pointers.mjs`, through `scripts/rule-files.mjs`, and `scripts/entry-files.mjs`, an
+     entry file's front matter by the YAML reader, `scripts/parse-yaml.mjs`);
+     limits: 1 MB of a file, past which it is not read, 4,096 characters of an entry file's front matter, past which it fails as
+     not read for certain, 40 links followed from one path, and of the copies check's code
+     8 MB of a file, of its prose 1 MB, and 256 MB of each of its two runs, a file counted once however many links lead
+     to it, past which it is not read; hostile tests: `tests/copies-tools-test.mjs`, `tests/entry-files-test.mjs`.
    - the Markdown links in the rule files, and the headings they name, in the head and in its base's tree: read for the
      pointer check by lychee (`scripts/links.mjs`, the tool fetched at set-up by `scripts/lychee.sh`
      and run on the runners alone, offline and from an empty folder, so that no config of the project's is read), the
@@ -156,19 +211,56 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
    - what a package brings, from a registry or installed (its manifest, licence files and content hash), and what its
      registry and GitHub answer of it: read by the licence scan and the installed licences
      (`scripts/licence-scan.mjs`, `scripts/licence-installed.mjs`), the NuGet fetch (`scripts/nuget-fetch.mjs`), the
-     lookup (`scripts/lookup.mjs`) and its lookup again of what a project holds (`scripts/held.mjs`, through the
-     lookup's readers); Node itself is checked against its SHA-256 by `scripts/node.sh`, and the code scan's wheel by
+     lookup (`scripts/lookup.mjs`, with `scripts/lookup-pypi.mjs` for a requirements file in PyPI's lock form, which it
+     fails whole where pip or uv could read it otherwise, and fails a hash a line names, of a new package or on a line the
+     pull request adds or changes, that PyPI lists for none of that release's files) and its lookup again of what a project holds (`scripts/held.mjs`, through the
+     lookup's readers of npm's and NuGet's lock files); Node itself is checked against its SHA-256 by `scripts/node.sh`, and the code scan's wheel by
      its own, which pip checks against `.packages/requirements.txt` (`scripts/install.mjs pypi`); limits: 16 MB of a
      NuGet package's manifest, 100 pages of NuGet's registry, 20 lookups on GitHub in a run, 30 s for an answer (60 s
-     for a NuGet package), 120 s for the whole look again; hostile tests: `tests/hostile-packages-test.mjs`, and for the
-     scan `tests/code-scan-test.mjs`.
+     for a NuGet package), 120 s for the whole look again; hostile tests: `tests/hostile-packages-test.mjs`, for the
+     requirements file `tests/lookup-pypi-test.mjs` and `tests/lookup-pypi-read-test.mjs`, and for the scan `tests/code-scan-test.mjs`.
    - the code a pull request adds or alters, and its description's lines "Scan false alarm:" and "Scan unread:": read
      by the code scan (`scripts/code-scan.mjs`), which hands the files by name to Semgrep's engine, installed from its
      wheel's pinned hash, with no variable that holds a token, fails a file it could not read, and silences no finding a
      comment in the code asks it to; limits: no size of a file, a file the engine did not scan or stopped on failing
      and one it parsed in part passing, said as read in part, 200 files to a run of the engine, 30 s for a rule on a
-     file, 900 s for a run, 256 MB of git's diff of a file, 1 GB of the engine's answer, and the description whole as
+     file, 900 s for a run, 2,000 files a scan with a base reads and 240 s for all its runs together, past either failing,
+     256 MB of git's diff of a file, 1 GB of the engine's answer, and the description whole as
      the host gives it, at most 65,536 characters; hostile tests: `tests/code-scan-test.mjs`.
+   - the `global.json` of a project a release's trial runs on, and the .NET SDK it pins: read by `scripts/toolchain.mjs`,
+     which reads only the file at the project's root, a plain file not reached through a link out of the project,
+     fetches only a build its own list holds the SHA-512 of, checked before the archive is opened, and runs every
+     `dotnet` from the file system's root, so no `global.json` of the project's or of the folder it was started in
+     chooses what runs, and names an `sdk.version` out of form by its JSON type alone, nothing of it printed; a folder
+     it fetched before is trusted as the machine's own SDK is, and run only for a build and machine its list holds; the
+     file carries no version number of its own form, the SDK it names being a build the machine holds already, or one
+     the list holds or refuses; limits: 64 KB of the file, nested no deeper than JSON's bounded reader allows (200), 80
+     characters of the SDK it names, 900 s for the download and for each run, 256 MB of a run's output; and, beside it,
+     the npm the trial's runs are given where the machine's own is older (#1598, point 2): the machine's npm read only
+     as an exact version, and the core's own lock file for npm (`tests/trial-npm/`) read bounded, its package list
+     naming one package, at the version its lock entry holds, at or above the least npm that checks a keyless
+     provenance, from the registry's own address, with a SHA-512 integrity, linking programs of plain names; installed
+     by the machine's npm with `npm ci` from that lock file alone, run from the file system's root, no install script
+     run, and no git, web, file or folder address taken: npm's settings refuse them where the machine's npm reads
+     them, and under an older one, which ignores them, the check of the one entry the root reaches holds it, npm taking
+     the rest from that archive; so npm checks the archive by the lock's integrity; each program
+     it links run to give its version before the folder takes its place; a folder it installed before is trusted as the
+     machine's own npm is, on each of its programs giving the lock's version, with no integrity checked again, and is
+     put first on the PATH for both runs: a project's check run as the same user could rewrite it between the runs,
+     which reaches nothing the threat model protects beyond what the SDK's folder reaches, since a trial's machine runs
+     only the owner's own projects; limits: 256 KB of each of its files, the same nesting, the same 900 s and 256 MB;
+     hostile tests: `tests/toolchain-test.mjs`.
+   - what the daily try of the core reads of the owner's own projects (`scripts/daily-try.mjs`): GitHub's list of the
+     owner's repositories and their manifests, the verdicts the projects' checks write before and after the sync, and
+     the counts line ending each runner's log; a repository is kept only where its owner's login is the owner's, a
+     manifest as text, the verdicts only through the trial's reader (`release-trial.mjs`), a runner's line only as whole
+     numbers, the commit and what its project came to, and only where it gives that runner's own number, `--local` too;
+     the issue filed is built from those numbers alone and names no project; each project runs alone on a fresh runner,
+     its code as a user outside sudo with no environment, key, token or runner's file; limits: 500 pages of 100
+     repositories, 256 MB of an answer, 1 MB of a manifest (past it, no project), 16 MB of verdicts (past it, none
+     written), 16 MB of a runner's log, 4 KB of its line and 10,000 of each count (past them, it said nothing), 256
+     runners, 25 minutes a run of a project's checks or sync, 10 a clone, 120 a runner's job, 10 the list's and
+     filing's; hostile tests: `tests/daily-try-test.mjs`, `tests/daily-try-file-test.mjs`.
 6. **Rules 6, 7, 10 and 15:** the repository holds documents, the scripts projects run from their `core/` copy
    (`scripts/`, Node's and the shell's own tools) and the workflows projects call; it ships nothing. What it takes are
    tools that only run, each with its licence in its audit (`.github/licences-audit.json`). Among them is Node
@@ -178,9 +270,17 @@ This repository takes the floor whole, `floor/security.md` and `floor/topics/`, 
    and checks against its SHA-256 before it runs; and Semgrep's engine (`semgrep-core` from the `semgrep` wheel on PyPI
    at the version and hashes in `.packages/requirements.txt`), which `scripts/install.mjs pypi` installs with pip in the code
    scan's own step for a project the host's CodeQL does not scan, the wheel checked by its SHA-256, no dependency
-   taken and none of its code run, and which the scan runs with no Python.
+   taken and none of its code run, and which the scan runs with no Python; and, for a release's trial alone, the .NET
+   SDK a project's `global.json` pins, which `scripts/toolchain.mjs` fetches by curl from the publisher's own host over
+   HTTPS where its own list holds the SHA-512 of that build for that machine, checked before the archive
+   is opened, to a folder outside every repository (#1361, point 21), and beside it, where the machine's own npm is
+   older, npm at the version the Node of `.node-version` brings, named in a lock file of its own in npm's form
+   (`tests/trial-npm/package-lock.json`, which the licence check reads and Dependabot's alerts watch) and installed
+   from it by the machine's npm with `npm ci`, checked by the lock's integrity, running no install script, to a folder
+   outside every repository (#1598, point 2).
 17. **Dependabot** updates the workflows' GitHub actions and the packages of the core's lock files, `package-lock.json`
-    and `.packages/requirements.txt` (`.github/dependabot.yml`), each a week after its release.
+    and `.packages/requirements.txt` (`.github/dependabot.yml`), each a week after its release; the trial's npm, in
+    `tests/trial-npm/`, it proposes for a security advisory alone, since that moves with `.node-version` (#1598).
 
 The threat model's part: the core has no users of its own; what an attacker would want of it is a rule loosened here
 that every project then takes, so a change reaches a project only through a sync PR there: a pure sync gets no review

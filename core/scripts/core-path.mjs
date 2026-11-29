@@ -8,7 +8,8 @@
 // (a folder of this repository: its files committed, or a submodule), at <path>/ inside it, as that library's own
 // manifest, <library>/core-manifest.md, pins it: one sync, in the library. `core/` is the default and the first form's
 // usual path, so a project in one repository reads as it always did. The core's own repository has no manifest, and its
-// path is "" (its root). Node's own modules only; proven by core-path-test.mjs and core-path-hooks-test.mjs.
+// path is "" (its root). Node's own modules only; proven by core-path-test.mjs, core-path-hooks-test.mjs
+// and core-path-read-test.mjs.
 //
 //   node core/scripts/core-path.mjs           prints the path, from the project's root; a line with its mend where the
 //                                             line is wrong
@@ -18,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CORE, CORE_SOURCE } from "./core-address.mjs";
 import { started } from "./started.mjs";
+import { leadsOut, parseBounded } from "./guards.mjs";
 
 export const MANIFEST = "core-manifest.md", DEFAULT = "core/";
 // (a folder of the repository, from its root: plain names joined by "/", ending in "/"; none is "." or "..", nor .git,
@@ -53,13 +55,67 @@ export function corePath(root = ".") {
   return text === null ? "" : readCore(text).path ?? DEFAULT;
 }
 
-/** The manifest's text at `file`, or null where there is none. One that is no regular file, a link to a device say, or
- *  past a mebibyte reads as empty, its "Core:" line then missing, so that it stops no script that reads it. */
-export function manifestText(file) {
-  let stat;
-  try { stat = fs.statSync(file); } catch { return null; }
-  if (!stat.isFile() || stat.size > 1 << 20) return "";
-  try { return fs.readFileSync(file, "utf8"); } catch { return null; }
+/** The manifest's text at `file`, or null where nothing stands there. One that is no regular file, a link to a device
+ *  say, or past a mebibyte, a link that leads nowhere or out of the folder that holds it, or that stands there but cannot
+ *  be read, reads as empty, its "Core:" line then missing, so that it stops no script that only places the core by it,
+ *  as the workflows' step "The manifest is a file of the checkout's own" reads it; a check that reads the manifest's
+ *  slots reads it by manifestRead, and fails where it was not read, rather than read it as none (save the suites'
+ *  selection, which runs the whole suite then, and the AGENTS.md that dose.mjs and shape.mjs read in the core's own
+ *  repository, which holds no manifest). Given `{ linked: false }`, as the suites' selection reads its rules file, a
+ *  link itself is no regular file, whatever it leads to; the manifest's other readers follow one (SECURITY.md, rule 5). */
+export const manifestText = (file, options) => manifestRead(file, options).text;
+/** The manifest at `file` as manifestText reads it, `{ text, unread }`: `unread`, where it stands but was not read, the
+ *  failure with its mend, else null. */
+export function manifestRead(file, { linked = true } = {}) {
+  // (a link is followed only to a file inside the folder that holds the manifest, the project's root)
+  const text = linked && leadsOut(path.dirname(file), file) ? null : regularText(file, { linked });
+  if (text !== null) return { text, unread: null };
+  // (none read: null where nothing stands there, else empty, a link that leads nowhere among what stands)
+  try { fs.lstatSync(file); } catch { return { text: null, unread: null }; }
+  return { text: "", unread: `${path.basename(file)} stands but is no regular file of the project's own of at most a mebibyte (a link that leads nowhere or out of the project, a device, a folder, a pipe, a file too large), or could not be read, so its slots cannot be read. Mend: make it the project's own manifest, a regular file, as the starter kit writes it` };
+}
+const isLink = file => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+/** The text of the regular file at `file`, read through one descriptor so that what is checked is what is read: opened
+ *  once, without following a link where `linked` is false and without waiting (a pipe swapped in stops nothing), where
+ *  the platform gives those flags, then checked open, and at most `bound` bytes of it read. Null where it is not there,
+ *  is no regular file (a link, where `linked` is false), is past the bound or cannot be read. */
+export function regularText(file, { linked = true, bound = 1 << 20 } = {}) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  // (where the platform gives no flag that refuses a link as it opens, as Windows, the link is refused before it)
+  if (!linked && O_NOFOLLOW === undefined && isLink(file)) return null;
+  // (where it follows a link, what the link leads to is looked at first, and opened only where it is a regular file; the
+  // file opened must then be the one looked at, else nothing of it is read)
+  const seen = linked ? lookedAt(file, bound) : undefined;
+  if (seen === null) return null;
+  let fd;
+  try { fd = fs.openSync(file, O_RDONLY | (linked ? 0 : O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0)); } catch { return null; }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > bound || (seen !== undefined && (stat.dev !== seen.dev || stat.ino !== seen.ino))) return null;
+    return readAtMost(fd, bound);
+  } catch { return null; } finally { fs.closeSync(fd); }
+}
+/** The text of a file of the project's own at `file`, as regularText reads it within `bound` bytes (a mebibyte where
+ *  none is given), where `file`, every link on its way followed, lies inside the folder `root` (guards.mjs,
+ *  leadsOut); else null. So a link inside the project reads as the file it leads to, and one that leads out of it, or
+ *  to a device, a pipe or a folder, reads as none. */
+export const ownText = (file, { root = ".", bound } = {}) => (leadsOut(root, file) ? null : regularText(file, { bound }));
+// What the path leads to, where it is a regular file within `bound` bytes; else null.
+function lookedAt(file, bound) {
+  try { const seen = fs.statSync(file); return seen.isFile() && seen.size <= bound ? seen : null; } catch { return null; }
+}
+// The text an open descriptor holds, or null past `bound` bytes: one byte past it is asked, so that a file grown since
+// it was checked is read as past it.
+function readAtMost(fd, bound) {
+  const chunks = [];
+  let total = 0;
+  while (total <= bound) {
+    const chunk = Buffer.alloc(Math.min(1 << 16, bound + 1 - total)), n = fs.readSync(fd, chunk, 0, chunk.length, null);
+    if (n === 0) break;
+    chunks.push(chunk.subarray(0, n)); total += n;
+  }
+  return total > bound ? null : Buffer.concat(chunks).toString("utf8");
 }
 
 /** A text of the starter kit's or of the sync notes' as the project holds it, whose copy of the core stands at `copy`
@@ -98,6 +154,34 @@ export const copyOf = (root = ".") => {
   if (!copies.has(root)) copies.set(root, corePath(root) || DEFAULT);
   return copies.get(root);
 };
+
+// (this script, which the core's own repository alone tracks at its root)
+export const OWN = "scripts/core-path.mjs";
+/** The folder of the core's copy a check leaves out of a project's own files, given the tracked files of the repository at
+ *  `root`: null in the core's own repository, which holds no copy whatever a core-manifest.md at its root says (its
+ *  scripts/core-path.mjs is tracked at the root), and in a repository with no manifest; else copyOf(root) (#1350). */
+export const copyAmong = (tracked, root = ".") =>
+  tracked.includes(MANIFEST) && !tracked.includes(OWN) ? copyOf(root) : null;
+
+/** Of the two files copyAmong reads, those git tracks at `root`, a checkout's root, the settings by which git runs a
+ *  command of the checkout's own turned off; where git cannot list them there (no repository), those that stand on disk.
+ *  A folder inside another repository that it does not track lists none: no copy is read there, which counts more as the
+ *  project's own, never less. */
+export function trackedOf(root = ".") {
+  try {
+    return execFileSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "-z", "--", MANIFEST, OWN], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+  } catch { return [MANIFEST, OWN].filter(f => fs.existsSync(path.join(root, f))); }
+}
+/** The copy's folder, or null, at the checkout `root`, for the scripts that read what runs with power or gate a merge
+ *  (from the default branch's checkout) and for the suites' selection (from a pull request's own): copyAmong on what
+ *  trackedOf finds there, so the core's own repository holds no copy. */
+export const copyHeld = (root = ".") => copyAmong(trackedOf(root), root);
+/** Whether the checkout at `root` is the core's own repository, as trackedOf finds it, whatever manifest stands at its
+ *  root: the one that reads its rules from AGENTS.md, never from a core-manifest.md. */
+export const coreItself = (root = ".") => trackedOf(root).includes(OWN);
+/** The same for a check that leaves a copy out of a project's own files even where no manifest names it: null in the
+ *  core's own repository, which leaves nothing out; else copyOf(root), core/ where no manifest names a path. */
+export const copyAside = (root = ".") => coreItself(root) ? null : copyOf(root);
 
 /** The folder of the floor's own copy the manifest names on its line "Floor copy: <folder>/", which a repository whose
  *  core a library carries keeps until every agent tool has passed the staged cases carried and no-floor; null where it
@@ -141,7 +225,7 @@ export function projectAt(from) {
 }
 
 /** The commands of Claude Code's hooks (.claude/settings.json) for a core at another path than core/, as the starter
- *  kit writes them for core/ (setup/template/claude-settings.json.tmpl): { start, helper, stop }. Each reads its script
+ *  kit writes them for core/ (setup/template/claude-settings.json.tmpl): { start, helper, stop, report }. Each reads its script
  *  from main's own tree, never the working tree's (floor rule 3); where a submodule carries the core, from the library's
  *  commit main pins, read in the superproject's own module repository (`git rev-parse --git-path modules/<library>`),
  *  never in the library's folder, which a branch can commit as it likes (#930). The start first stops a session whose floor cannot be read at the path (tasks/repositories.md, "A
@@ -159,19 +243,22 @@ export function hookCommands(core) {
     start: `bash -c '[ -f ${dir}/${core.path}floor/security.md ] || { ${stop}; exit 0; }; f=$(${read("work-saved.sh")}) || { echo "Not run: the work-saved hook runs only its copy merged into main, and refs/remotes/origin/main has none. Fetch main (git fetch origin main), and it runs from the next reply on."; exit 0; }; bash -c "$f" work-saved start'`,
     helper: `bash -c 'f=$(${read("helper-call.mjs")}) || exit 0; node --input-type=module -e "$f"'`,
     stop: `bash -c 'f=$(${read("work-saved.sh")}) || exit 0; bash -c "$f" work-saved stop'`,
+    report: `bash -c 'f=$(${read("merge-report.mjs")}) || exit 0; node --input-type=module -e "$f"'`,
   };
 }
 
-/** The text of Claude Code's settings as the starter kit writes it (core/), with its three hooks' commands those for the
+/** The text of Claude Code's settings as the starter kit writes it (core/), with its four hooks' commands those for the
  *  copy at `core.path` (hookCommands), as a project whose manifest names another path holds them; unchanged where the
  *  path is core/, where `core` is null, or where the text has no such hook (an older kit's keeps its own). */
 export function hooksAt(text, core) {
   if (!core || core.path === "core/") return text;
-  const settings = JSON.parse(text), commands = hookCommands(core);
+  const settings = parseBounded(text), commands = hookCommands(core);
   for (const [event, command] of [["SessionStart", commands.start], ["PreToolUse", commands.helper], ["Stop", commands.stop]]) {
     const hook = settings.hooks?.[event]?.[0]?.hooks?.[0];
     if (hook) hook.command = command;
   }
+  const report = settings.hooks?.Stop?.[0]?.hooks?.[1]; // (the merge-report hook, beside the work-saved one)
+  if (report) report.command = commands.report;
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
