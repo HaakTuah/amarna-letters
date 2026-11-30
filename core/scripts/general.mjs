@@ -5,6 +5,9 @@
 // of the account the core is under (core-address.mjs), which the rules name only as the *owner's account*.
 // A word may name folders it is not read in ("outside"), and be matched in its own case ("case"), as a model's name
 // is, which stands in a tool's part alone (tasks/roles.md, "The rules name tiers, never a model"; #467).
+// A model is named by its family alone, in a tool's part too: its version or id fails in each file the words are read in
+// ("paths" below, so not AGENTS.md, core-changes/ or the starter kit's templates; tools/claude.md,
+// "Name models by family alone"; core archive 81), which its entry's "why" says in place of the words' own reason.
 // A word may also name folders ("added") whose dated records it reads only where a change adds a line, against the
 // commit --base names: there the owner is never "he" or "his" in new text, while older records stay as they were
 // (core archive 201). A line quoted with ">", the owner's own words, is not read. Without
@@ -23,19 +26,34 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { OWNER } from "./core-address.mjs";
+import { regularText } from "./core-path.mjs";
+import { asText, parseBounded } from "./guards.mjs";
+import { guard } from "./mend.mjs";
+import { real, regular } from "./reading.mjs";
+
+guard(import.meta.url); // (an error it does not catch fails with its mend: mend.mjs)
 
 const args = process.argv.slice(2);
 const at = args.indexOf("--base");
 const baseRev = at >= 0 ? args[at + 1] : null;
 // (a commit, never an option: git is asked whether it is one, and it stands after --end-of-options)
 if (at >= 0 && (!/^[\w^~./][\w^~./-]*$/.test(baseRev ?? "") || (() => { try { execFileSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${baseRev}^{commit}`], { stdio: "ignore" }); return false; } catch { return true; } })())) { console.log(`FAIL --base needs a commit of this repository, and "${baseRev ?? ""}" is none. Mend: fetch the base (git fetch origin main) and name its commit after --base`); process.exit(1); }
-const config = JSON.parse(fs.readFileSync(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--base") ?? "scripts/general.json", "utf8"));
+const configFile = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--base") ?? "scripts/general.json";
+const configText = regularText(configFile, { linked: false });
+if (configText === null) { console.log(asText(`FAIL the config ${configFile} is not here as a regular file. Mend: name the config's own file, scripts/general.json in the core`)); process.exit(1); }
+const config = parseBounded(configText);
+// (each file and folder read only where it is a real one of the checkout's own, no link on its way, and each link met
+// where the rules stand fails: reading.mjs)
+const links = new Set();
+const kindOf = p => { const kind = real(".", p); if (kind === "link") links.add(p); return kind; };
+const filesIn = (dir, kinds) => kindOf(dir) !== "folder" ? [] : fs.readdirSync(dir).filter(f => kinds.test(f)).map(f => path.posix.join(dir, f)).filter(f => kindOf(f) === "file");
+const linesOf = file => (regular(".", file) ?? "").split("\n");
 const account = { pattern: OWNER.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), say: "the *owner's account*, or the repository's own address" };
-const words = [...config.words, account].map(w => ({ re: new RegExp(w.pattern, w.case ? "u" : "iu"), say: w.say, outside: w.outside ?? [] }));
+const words = [...config.words, account].map(w => ({ re: new RegExp(w.pattern, w.case ? "u" : "iu"), say: w.say, why: w.why ?? "fits only some projects", outside: w.outside ?? [] }));
 const exempt = new Set(config.exempt);
 if (!config.words.length) { console.log("FAIL the config's list \"words\" is empty, so the check would pass anything. Mend: put its words back in scripts/general.json"); process.exit(1); }
 const files = config.paths
-  .flatMap(dir => fs.readdirSync(dir).filter(f => f.endsWith(".md")).map(f => path.posix.join(dir, f)))
+  .flatMap(dir => filesIn(dir, /\.md$/u))
   .filter(f => !exempt.has(f))
   .sort();
 if (!files.length) { console.log(`FAIL no file of the floor or the modules was read (${config.paths.join(", ")}), so the check would pass anything. Mend: run it from the core's root, or name in the config's "paths" the folders that hold them`); process.exit(1); }
@@ -64,11 +82,11 @@ const quoted = text => /^\s*>/.test(text);
 
 let found = 0;
 for (const file of files) {
-  fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-    for (const { re, say, outside } of words) {
+  linesOf(file).forEach((line, i) => {
+    for (const { re, say, why, outside } of words) {
       if (outside.some(dir => file.startsWith(`${dir}/`))) continue;
       const hit = line.match(re);
-      if (hit) { found++; console.log(`FAIL ${file}:${i + 1}: "${hit[0]}" fits only some projects. Mend: say ${say}`); }
+      if (hit) { found++; console.log(asText(`FAIL ${file}:${i + 1}: "${hit[0]}" ${why}. Mend: say ${say}`)); }
     }
   });
 }
@@ -80,7 +98,7 @@ for (const w of config.words.filter(w => w.added?.length)) {
   const added = addedLines(w.added);
   for (const a of added) {
     const hit = quoted(a.text) ? null : a.text.match(re);
-    if (hit) { found++; console.log(`FAIL ${a.file}:${a.line}: "${hit[0]}" in a line this change adds. Mend: say ${w.say}`); }
+    if (hit) { found++; console.log(asText(`FAIL ${a.file}:${a.line}: "${hit[0]}" in a line this change adds. Mend: say ${w.say}`)); }
   }
   console.log(`${added.length} lines added under ${w.added.join(", ")} since ${baseRev} read for "${w.pattern}"`);
 }
@@ -90,9 +108,9 @@ const { paths: phrasePaths = [], list: phraseList = [] } = config.phrases ?? {};
 if (!phraseList.length) { console.log("FAIL the config's list of phrases a rule may not use is empty, so the check would pass anything. Mend: put its phrases back in scripts/general.json"); process.exit(1); }
 const phrases = phraseList.map(p => ({ re: new RegExp(p.pattern, "iu"), say: p.say }));
 const used = text => quoted(text) ? [] : phrases.map(p => ({ ...p, hit: text.replace(/`[^`]*`/gu, "").match(p.re) })).filter(p => p.hit);
-const absent = phrasePaths.filter(p => !fs.existsSync(p));
+const absent = phrasePaths.filter(p => kindOf(p) === null);
 if (absent.length) { console.log(`FAIL the files and folders read for the phrases are not there: ${absent.join(", ")}. Mend: run it from the core's root, or name in the config's "phrases" the files that stand`); process.exit(1); }
-const ruleFiles = phrasePaths.flatMap(p => fs.statSync(p).isDirectory() ? fs.readdirSync(p).filter(f => /\.md(\.tmpl)?$/u.test(f)).map(f => path.posix.join(p, f)) : [p]).sort();
+const ruleFiles = phrasePaths.flatMap(p => kindOf(p) === "file" ? [p] : filesIn(p, /\.md(\.tmpl)?$/u)).sort();
 if (!ruleFiles.length) { console.log("FAIL no rule file was read for the phrases, so the check would pass anything. Mend: run it from the core's root, or name in the config's \"phrases\" the folders that hold the rules"); process.exit(1); }
 const fresh = new Set();
 let failedPhrases = 0, reported = 0;
@@ -102,15 +120,16 @@ if (baseRev) {
   const other = file => /\.tmpl$/u.test(file) && !/\.md\.tmpl$/u.test(file) && kits.some(k => file.startsWith(`${k}/`));
   for (const a of addedLines(phrasePaths).filter(a => !other(a.file))) {
     fresh.add(`${a.file}:${a.line}`);
-    for (const { hit, say } of used(a.text)) { failedPhrases++; console.log(`FAIL ${a.file}:${a.line}: "${hit[0]}" in a rule or brief this change writes. Mend: ${say}`); }
+    for (const { hit, say } of used(a.text)) { failedPhrases++; console.log(asText(`FAIL ${a.file}:${a.line}: "${hit[0]}" in a rule or brief this change writes. Mend: ${say}`)); }
   }
 } else console.log("no --base given: the phrases are only reported, none failed");
 for (const file of ruleFiles) {
-  fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+  linesOf(file).forEach((line, i) => {
     if (fresh.has(`${file}:${i + 1}`)) return;
-    for (const { hit, say } of used(line)) { reported++; console.log(`${file}:${i + 1}: "${hit[0]}" reported, standing before this change; ${say} (the audit brings it to the pattern, #259)`); }
+    for (const { hit, say } of used(line)) { reported++; console.log(asText(`${file}:${i + 1}: "${hit[0]}" reported, standing before this change; ${say} (the audit brings it to the pattern, #259)`)); }
   });
 }
 console.log(`${ruleFiles.length} rule and brief files read for ${phrases.length} phrases neither may use: ${failedPhrases} in what this change writes, ${reported} standing`);
 found += failedPhrases;
+for (const l of [...links].sort()) { found++; console.log(asText(`FAIL ${l} is a symbolic link where the rules stand, and is read as nothing. Mend: put the file or folder itself in its place, or take the link out`)); }
 process.exit(found ? 1 : 0);

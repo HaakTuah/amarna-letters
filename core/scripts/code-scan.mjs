@@ -3,13 +3,13 @@
 // workflow calls the core's codeql.yml, Semgrep's engine reads the files a pull request changes with the core's own
 // rules (code-scan.yml beside this file) and fails a finding the pull request's base did not hold, saying its mend: the
 // base's own versions of those files are scanned too, so input the change brings to a sink whose line it leaves as it
-// was counts as the change's. A finding the base held is reported and passes (the core's AGENTS.md, "Nothing locks a
+// was counts as the change's. A finding the base held is reported and passes (the core's core-changes/projects.md, "Nothing locks a
 // project"). Whether a workflow calls codeql.yml is read from the base's workflows, parsed, so a change cannot switch
 // the scan off. A finding the pull request's description lists on a line "Scan false alarm: `<path>:<line>`, <why>"
 // passes, said so, for its security review to confirm, as floor rule 9 says of CodeQL's false alarms. With no base, as
 // on a push to main, it reads every tracked file of the kinds it reads and reports what it finds.
 //   The engine is a tool that only runs, installed before the check and never while it runs (#534, point 5; #654):
-// `--install` runs `install.mjs pypi`, which installs the wheel of Semgrep 1.185.0 for this system from the core's
+// `--install` runs `install.mjs pypi`, which installs Semgrep's wheel for this system, at the version named in the core's
 // `.packages/requirements.txt`, PyPI's own lock form, by its SHA-256, into the core's `.packages/pypi/` folder, with pip and no package
 // code run; it does so only where the host's CodeQL does not scan the project and, with a base, the change adds or
 // alters a file of the kinds the scan reads. The scan runs `semgrep-core` from there under the name `osemgrep`, by which
@@ -20,7 +20,8 @@
 // silence a finding (`nosemgrep`) silences none, and the files are named to it, so no ignore file of the project's
 // leaves one out. Each file is handed to the engine past its own limits of size and place, and one it
 // did not read whole fails as a finding does, unless the description lists it on a line "Scan unread: `<path>`", which
-// excuses only a file the engine did not read, or one with which it gives no answer at all. It
+// excuses only a file the engine did not read, or one with which it gives no answer at all. A scan with a base reads at
+// most MOST_FILES files, and all its runs of the engine take MOST_TIME together; past either it fails, saying its mend. It
 // reads JavaScript and TypeScript, C# and Python; a file that is a link, or leads out of the
 // project, is not read, nor the core's copy, whose code the host's CodeQL scans in the core's own public repository.
 // Node's own modules, git, and the engine.
@@ -34,10 +35,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
-import { copyOf } from "./core-path.mjs";
-import { leadsOut, logged } from "./guards.mjs";
-import { MEND } from "./mend.mjs";
-import { started } from "./started.mjs";
+import { copyAside } from "./core-path.mjs";
+import { leadsOut, logged, opener } from "./guards.mjs";
+import { MEND, guard } from "./mend.mjs";
 import { pypiFile, pypiNotInstalled, pypiUnreached } from "./packages.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
 
@@ -84,8 +84,8 @@ export function hostScans(root, base = null) {
 export function targets(root, base) {
   const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
   const listed = base ? git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", base, "HEAD") : git("ls-files", "-z");
-  const copy = copyOf(root);
-  return listed.filter(f => KINDS.test(f) && !f.startsWith(copy) && !leadsOut(root, path.join(root, f)) && fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile());
+  const copy = copyAside(root); // (none in the core's own repository: core-path.mjs)
+  return listed.filter(f => KINDS.test(f) && !(copy && f.startsWith(copy)) && !leadsOut(root, path.join(root, f)) && fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile());
 }
 
 /** The lines the change adds to each file, from git's diff of that file alone with no context, its name taken
@@ -111,16 +111,25 @@ export function falseAlarms(text) {
   return out;
 }
 
-/** Runs the engine on the files, a batch at a time: { findings: [{ file, line, rule, message }], errors }, or
- *  { failed } where it did not run. */
-export function runEngine(dir, root, files) {
+// The most files a scan with a base reads, and the most time all the engine's runs of one scan take together, the base's
+// with the head's, so that no change holds the job to its step's limit: past either, the scan fails closed, with its
+// mend. A batch is given at most BATCH_TIME.
+export const MOST_FILES = 2000, MOST_TIME = 240000, BATCH_TIME = 900000;
+const LATE = { failed: `the engine ran past the ${MOST_TIME / 1000} s its runs have together`, late: true };
+
+/** Runs the engine on the files, a batch at a time, until the time `until` (Date.now()'s): { findings: [{ file, line,
+ *  rule, message }], errors }, or { failed } where it did not run, with `late` where the time ran out. */
+export function runEngine(dir, root, files, until = Infinity) {
   const bin = path.join(dir, `semgrep-core${exe()}`);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "code-scan-"));
   const findings = [], errors = [], scanned = new Set();
   try {
     for (let i = 0; i < files.length; i += 200) {
+      const left = until - Date.now();
+      if (left <= 0) return LATE;
       const r = spawnSync(bin, ["scan", "--experimental", "--metrics=off", "--disable-version-check", "--disable-nosem", "--max-target-bytes=0", "--timeout", "30", "--json", "-q", "--config", RULES, "--", ...files.slice(i, i + 200)],
-        { cwd: root, encoding: "utf8", env: engineEnv(home), maxBuffer: 1 << 30, timeout: 900000, argv0: `osemgrep${exe()}` });
+        { cwd: root, encoding: "utf8", env: engineEnv(home), maxBuffer: 1 << 30, timeout: Math.min(BATCH_TIME, left), argv0: `osemgrep${exe()}` });
+      if (r.error?.code === "ETIMEDOUT" && left < BATCH_TIME) return LATE;
       let out;
       try { out = JSON.parse(r.stdout); } catch { return { failed: `the engine gave no answer it could read (exit ${r.status ?? r.signal ?? r.error?.code}): ${logged(String(r.stderr ?? "").trim().split("\n").pop() ?? "")}` }; }
       readAnswer(out, { findings, errors, scanned });
@@ -176,8 +185,8 @@ export function renamedFrom(root, base) {
 
 /** What stood at the base: of the files given that the base held, by their name there where the change renames them,
  *  the engine's findings, each placed under its name at the head, a count for each key; null where the engine could
- *  not read them. Each is read from git's object, never from the work tree. */
-function stoodAt(dir, root, base, files) {
+ *  not read them, and its run, `late`, where that ran past the scan's time. Each is read from git's object, never from the work tree. */
+function stoodAt(dir, root, base, files, until) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "code-scan-base-"));
   const was = renamedFrom(root, base);
   try {
@@ -188,7 +197,8 @@ function stoodAt(dir, root, base, files) {
       fs.writeFileSync(path.join(tmp, f), bytes);
       return true;
     });
-    const got = held.length ? runEngine(dir, tmp, held) : { findings: [] };
+    const got = held.length ? runEngine(dir, tmp, held, until) : { findings: [] };
+    if (got.late) return got;
     if (got.failed) return null;
     const counts = new Map(), texts = new Map();
     for (const f of got.findings) { const k = keyOf(tmp, f, texts); counts.set(k, (counts.get(k) ?? 0) + 1); }
@@ -207,7 +217,7 @@ export function verdicts(findings, { root, base, stood, added, explained }) {
     if (!base) { lines.push(`- reported: ${at}: ${what}, with no base to read a change against`); continue; }
     if ((left.get(key) ?? 0) > 0) { left.set(key, left.get(key) - 1); lines.push(`- reported, not failed: ${at}: ${what}, which stood before this change`); continue; }
     if (explained.has(`${f.file}:${f.line}`)) { lines.push(`- passed: ${at}: ${what}, listed in the description as a false alarm, for the security review to confirm`); continue; }
-    fails.push(`FAIL: ${at}: ${what}, which this change brings (the base held no such finding). ${MEND}change the code so that no input reaches it (a fixed command or its arguments as a list, SQL with parameters, a path checked to stay inside its folder, no eval, no BinaryFormatter or pickle on what comes in); or, where it is a false alarm, add to the pull request's description a line "Scan false alarm: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`);
+    fails.push(`FAIL: ${at}: ${what}, which this change brings (the base held no such finding). ${MEND}change the code so that no input reaches it (a fixed command or its arguments as a list, SQL with parameters, a path checked to stay inside its folder, no BinaryFormatter or pickle on what comes in), and so that no text is run as code (a function called, never eval, new Function or a timer given a string); or, where it is a false alarm, add to the pull request's description a line "Scan false alarm: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`);
   }
   return { lines, fails };
 }
@@ -233,13 +243,19 @@ export function unreadLines(files, got, { base, listed, held }) {
 
 /** The engine's answer on the files: every one handed to it; where it gives none and the description lists files as
  *  unread, each listed file is tried alone, and only one with which it still gives no answer is held back, the rest run
- *  again together, a listed one it reads judged as any other. { got, held, read }. `run` is the engine's run. */
-export function answer(dir, root, files, listed, run = runEngine) {
-  const got = run(dir, root, files);
-  if (!got.failed || !listed.size) return { got, held: [], read: files };
-  const held = files.filter(f => listed.has(f) && run(dir, root, [f]).failed);
+ *  again together, a listed one it reads judged as any other. { got, held, read }. `run` is the engine's run, given
+ *  the time `until`; a run past it holds nothing back, and is the answer. */
+export function answer(dir, root, files, listed, run = runEngine, until = Infinity) {
+  const got = run(dir, root, files, until);
+  if (got.late || !got.failed || !listed.size) return { got, held: [], read: files };
+  const held = [];
+  for (const f of files.filter(f => listed.has(f))) {
+    const alone = run(dir, root, [f], until);
+    if (alone.late) return { got: alone, held: [], read: files };
+    if (alone.failed) held.push(f);
+  }
   const read = files.filter(f => !held.includes(f));
-  return { got: read.length ? run(dir, root, read) : { findings: [], errors: [], scanned: new Set() }, held, read };
+  return { got: read.length ? run(dir, root, read, until) : { findings: [], errors: [], scanned: new Set() }, held, read };
 }
 
 /** Why the engine is not installed for this change, or null where it is: the host's CodeQL scans the project, or the
@@ -260,19 +276,36 @@ function engineDir() {
   return pypiUnreached(engine()) ? null : path.dirname(pypiFile(engine()));
 }
 
-/** The scan: { lines, failed }, each line to print. */
-export function scan(root, { base = null, description = "", dir = null } = {}) {
-  if (hostScans(root, base)) return { lines: ["code scan: not run: a workflow calls the core's codeql.yml, so the host's CodeQL scans this project"], failed: false };
-  const files = targets(root, base);
+/** What the scan says where it reads none of the files it found (none there, or with a base past the most it reads),
+ *  { lines, failed }; null where it reads them. */
+function readsNone(files, base, most) {
   if (!files.length) return { lines: [`code scan: no file of the kinds it reads ${base ? "changed" : "tracked"}`], failed: false };
+  if (base && files.length > most.files) return { lines: [`FAIL: code scan: the change adds or alters ${files.length} files of the kinds it reads, past the ${most.files} one scan reads, so it read none of them. ${MEND}split the pull request so that each adds or alters at most ${most.files} such files, and run it again`], failed: true };
+  return null;
+}
+
+/** What the scan says where the engine gave no answer it could read: with a base, a failure with its mend (past the
+ *  scan's time, or on a file it stops on); with none, a line that decides nothing. */
+function unanswered(got, base) {
+  if (!base) return { lines: [`code scan: did not run: ${got.failed}; it decides nothing`], failed: false };
+  const mend = got.late ? `${MEND}split the pull request so that each scan reads fewer files, or split the files it stops on, and run it again` : `${UNREAD_MEND("<path>")}, naming the file it stops on (run the scan on each)`;
+  return { lines: [`FAIL: code scan: ${got.failed}, on the files this change adds or alters. ${mend}`], failed: true };
+}
+
+/** The scan: { lines, failed }, each line to print; `most` the most files it reads with a base and the time its runs
+ *  have together then, in ms. */
+export function scan(root, { base = null, description = "", dir = null, most = { files: MOST_FILES, time: MOST_TIME } } = {}) {
+  if (hostScans(root, base)) return { lines: ["code scan: not run: a workflow calls the core's codeql.yml, so the host's CodeQL scans this project"], failed: false };
+  const files = targets(root, base), until = base ? Date.now() + most.time : Infinity;
+  const none = readsNone(files, base, most);
+  if (none) return none;
   dir ??= engineDir();
-  if (!dir) return { lines: [`::warning::The code scan did not run: ${pypiNotInstalled(engine())}`], failed: false };
+  if (!dir) return { lines: [`${opener("warning")}The code scan did not run: ${pypiNotInstalled(engine())}`], failed: false };
   const listed = base ? unreadListed(description) : new Set();
-  const { got, held, read } = answer(dir, root, files, listed);
-  if (got.failed) return base
-    ? { lines: [`FAIL: code scan: ${got.failed}, on the files this change adds or alters. ${UNREAD_MEND("<path>")}, naming the file it stops on (run the scan on each)`], failed: true }
-    : { lines: [`code scan: did not run: ${got.failed}; it decides nothing`], failed: false };
-  const stoodRead = base ? stoodAt(dir, root, base, read) : null;
+  const { got, held, read } = answer(dir, root, files, listed, runEngine, until);
+  if (got.failed) return unanswered(got, base);
+  const stoodRead = base ? stoodAt(dir, root, base, read, until) : null;
+  if (stoodRead?.late) return unanswered(stoodRead, base);
   const stood = base ? stoodRead ?? new Map() : null;
   const { lines, fails } = verdicts(got.findings, { root, base, stood, added: base ? addedLines(root, base, read) : new Map(), explained: falseAlarms(description) });
   if (base && !stoodRead) lines.push("- the engine could not read the base's files, so every finding is counted as this change's own");
@@ -283,7 +316,7 @@ export function scan(root, { base = null, description = "", dir = null } = {}) {
   return { lines: [...lines, ...failing], failed: failing.length > 0 };
 }
 
-if (started(import.meta.url)) {
+if (guard(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
   const base = opt("--base") || null;

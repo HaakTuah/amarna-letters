@@ -1,11 +1,11 @@
-// What the reviews find, beside what the core costs (AGENTS.md of the core, "The core is measured as a feature is"):
+// What the reviews find, beside what the core costs (core-changes/releases.md of the core, "The core is measured as a feature is"):
 // run in a project's clone, it reads the pull requests merged into the default branch as core-cost.mjs does (sync,
 // upkeep, update, own) and, from GitHub (gh, page by page), every comment on the repository's issues and pull requests
 // and the issues labelled `bug`, and counts for each kind of pull request, in five reviews, which got the review, in how
 // many it blocked, how many blocking points it raised and how many other points:
 //   Codex's code review      its own account (`chatgpt-codex-connector[bot]`, a Bot): a top-level inline comment with a
 //                            P-badge and no security marker is a find; P0 and P1 block (roles/shared/review-guidelines.md),
-//                            P2 and P3 count as other points; it ran where its summary (scripts/security-review.mjs
+//                            P2 and P3 count as other points; it ran where its summary (scripts/review-codex.mjs
 //                            `codexState`; perPull, review-comments.mjs) says completed, or a receipt or a find of it is there
 //   Codex's security review  the same, for the finds that open with its security marker
 //   posted reviews           comments of the owner's account (--owner, else the repository's account: floor rule 4)
@@ -40,11 +40,12 @@ import { broughtBy, perPull, reviewEvents, ruleOf, rulesNamed } from "./review-c
 import { checksLines, checksRead, runsReader } from "./review-checks.mjs";
 import { roundsLines, roundsOf, wanted } from "./review-rounds.mjs";
 import { started } from "./started.mjs";
+import { HERE, realFiles, regular } from "./reading.mjs";
 import { ROOT, rules, rulesOf } from "./rules.mjs";
 import { pages } from "./stand-in-record.mjs";
 
 // (how a comment is read as a review stands in review-comments.mjs; the names stay importable from here)
-export { blockingOf, broughtBy, codexFind, otherOf, perPull, postedKind, reviewEvents, ruleOf, rulesIn, rulesNamed, scoreOf, stanceOf } from "./review-comments.mjs";
+export { blockingOf, broughtBy, codexFind, firstLine, otherOf, perPull, postedKind, reviewEvents, ruleOf, rulesIn, rulesNamed, scoreOf, stanceOf } from "./review-comments.mjs";
 
 export const REVIEWS = [
   ["codexCode", "Codex's code review"], ["postedCode", "Code review posted (the next reviewer's or the fallback's)"],
@@ -66,12 +67,14 @@ export function foundTwice(pulls, since = null) {
 }
 
 // The rules that stand, keyed as ruleOf keys a finding's line: those of the floor, the roles and the modules of the core
-// at `core` (rules.mjs), and those of the AGENTS.md and SECURITY.md at the root of the project at `project`, its own;
-// null where they cannot be read.
+// at `core` (rules.mjs), and those of the AGENTS.md and SECURITY.md at the root of the project at `project`, its own,
+// with, in the core's own repository, the files of core-changes/ beside its AGENTS.md (#1202), read as rules.mjs reads
+// them; null where they cannot be read.
 export function standing(core = ROOT, project = process.cwd()) {
   try {
     const own = ["AGENTS.md", "SECURITY.md"].filter(f => fs.existsSync(path.join(project, f)))
-      .flatMap(f => rulesOf(f, fs.readFileSync(path.join(project, f), "utf8")));
+      .flatMap(f => rulesOf(f, fs.readFileSync(path.join(project, f), "utf8")))
+      .concat(realFiles(project, HERE, new Set()).flatMap(f => rulesOf(`${HERE}/${f}`, regular(project, `${HERE}/${f}`) ?? "")));
     return new Set([...rules(core), ...own].map(r => ruleOf(r.key)));
   } catch { return null; }
 }

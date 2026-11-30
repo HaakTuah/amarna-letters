@@ -20,8 +20,9 @@
 //   node core/scripts/copies.mjs <config> --write    lower the baseline to what still stands (it never adds a copy)
 //   node core/scripts/copies.mjs <config> --tools    list in the baseline the copies in an agent tool's files, and
 //                                                    lower the rest as --write does
-//   node core/scripts/copies.mjs <config> --first    write the first baseline, the copies that stand when a project
-//                                                    takes the check; only where no baseline exists yet
+//   node core/scripts/copies.mjs <config> --first    write the first baseline, the copies and the values written twice
+//                                                    that stand when a project takes the check; only where no baseline
+//                                                    exists yet, or, where one holds no "values" yet, that list alone
 //
 // The config, a JSON file the project keeps (its *copies check* slot names it), says what is checked: "baseline", the
 // baseline's path; "code" and "prose", lists of git pathspecs (":!" leaves a path out); and "proseFromSecurity": true
@@ -36,15 +37,19 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { inProject, leadsOut, logged, unrooted } from "./guards.mjs";
-import { readAt, ruleFiles, toolFiles } from "./rule-files.mjs";
+import { firstLink, inProject, leadsOut, linkedOut, logged, parseBounded, unrooted } from "./guards.mjs";
+import { placeAt, readAt, ruleFiles, toolFiles } from "./rule-files.mjs";
 import { whole } from "./core-owned.mjs";
 import { readBlobs } from "./blobs.mjs";
-import { projectAt } from "./core-path.mjs";
+import { ownText, projectAt, regularText } from "./core-path.mjs";
 import { keysOf, shapeFaults } from "./schemas.mjs";
 import { didNotRun } from "./packages.mjs";
 import { uncommented } from "./yaml-keys.mjs";
-import { valuesTwice } from "./copies-values.mjs";
+import { listForm, listNow, valuesTwice } from "./copies-values.mjs";
+import { guard } from "./mend.mjs";
+
+guard(import.meta.url); // (an error it does not catch fails with its mend: mend.mjs)
+
 // Where the core stands from the root, so a mend names the path a session types: "core/" in a project, nothing in the
 // core's own repository, which runs the check on itself (AGENTS.md of the core, "The core abides by its own rules").
 // (git says it, as the path from the root to this folder, so no spelling of a path, such as Windows' short names,
@@ -67,12 +72,13 @@ const real = p => { try { return fs.realpathSync.native(p); } catch { return p; 
 let CONFIG_AT;
 try { CONFIG_AT = git(["ls-files", "-z", "--full-name", "--error-unmatch", "--", configPath]).split("\0")[0]; } catch { CONFIG_AT = path.relative(real(ROOT), path.join(real(path.dirname(path.resolve(configPath))), path.basename(configPath))).split(path.sep).join("/"); }
 let config;
-try { config = JSON.parse(fs.readFileSync(configPath, "utf8")); } catch { fail(`cannot read the config ${configPath} as JSON. Mend: write the config as the starter kit does (${TEMPLATE}): a JSON object with "baseline", the baseline's path, "code" and "prose", lists of git pathspecs, and "proseFromSecurity": true or false`); }
+if (linkedOut(configPath)) fail(`the config ${configPath} leads out of the project, or nowhere${firstLink(configPath) ? `, through the link ${firstLink(configPath)}` : ""}, so it is not read. Mend: make ${configPath} a regular file of the project's own, reached through no link that leads out of it`);
+try { config = JSON.parse(regularText(configPath, { bound: 1 << 26 }) ?? ""); } catch { fail(`cannot read the config ${configPath} as JSON. Mend: write the config as the starter kit does (${TEMPLATE}): a JSON object with "baseline", the baseline's path, "code" and "prose", lists of git pathspecs, and "proseFromSecurity": true or false`); }
 process.chdir(ROOT);
 // A key it does not know, or one of the wrong shape, would check less without a word, so it fails: its schema holds
 // the config's shape (scripts/schemas/copies.json, schemas.mjs). Where the core's packages are not installed, they are
 // installed first (packages.mjs; #1093, point 1); where they cannot be, the shape is not checked, said as a warning,
-// and the check goes on (AGENTS.md of the core, "Nothing locks a project").
+// and the check goes on (core-changes/projects.md of the core, "Nothing locks a project").
 const KEYS = keysOf("copies"), faults = shapeFaults("copies", config, CORE);
 if (faults === null) console.log(didNotRun("The config's shape was not checked", "ajv"));
 for (const f of faults ?? []) console.error(`FAIL: ${logged(f)}`);
@@ -171,7 +177,7 @@ function describeCopy(places, len, size, joiner, perFile, u, i) {
 }
 // Every run of `size` units found in two places that do not overlap; overlapping finds of one copy merge into one,
 // keyed by a hash of its first run, so its key stays the same while the copy stands.
-function find(files, units, size, joiner, minChars, read = f => fs.readFileSync(f, "utf8")) {
+function find(files, units, size, joiner, minChars, read = f => ownText(f, { bound: CODE }) ?? "") {
   const { perFile, seen } = indexWindows(files, units, size, joiner, minChars, read);
   const dup = apartPlaces(seen, size);
   const copies = [], used = new Set();
@@ -190,6 +196,39 @@ function find(files, units, size, joiner, minChars, read = f => fs.readFileSync(
   return { copies, dup };
 }
 
+// The files git lists, each read once (floor rule 5, in floor/topics/input.md): `placeOf` gives where each leads, as
+// a path from the root, or null where it is unread, and those that lead to the same file are read as one, under the
+// name of the one that is that file itself, else the first's, so that a link inside the project and the file it
+// leads to are no copy of each other.
+function once(files, placeOf) {
+  const by = new Map();
+  for (const f of files) { const at = placeOf(f); if (at !== null && (!by.has(at) || f === at)) by.set(at, f); }
+  const kept = new Set(by.values());
+  return files.filter(f => kept.has(f));
+}
+// Where a file of the work tree leads, as once() reads it: a regular file of the project's own of at most `bound` bytes
+// (CODE of code, PROSE of prose, the bound SECURITY.md gives an agent tool's files), and at most TOTAL bytes of them in
+// each run, each file counted once however many links lead to it; one that leads out of the project, to a folder, a
+// device or a pipe, or past a bound, is unread, and counted in `unread`, which the check notes.
+const CODE = 1 << 23, PROSE = 1 << 20, TOTAL = 1 << 28, unread = new Set();
+const placeHere = bound => {
+  const counted = new Set();
+  let readSoFar = 0;
+  return f => {
+    let at = null;
+    try {
+      if (!leadsOut(ROOT, f)) {
+        const real = fs.realpathSync.native(f), st = fs.statSync(real);
+        if (st.isFile() && st.size <= bound && (counted.has(real) || readSoFar + st.size <= TOTAL)) {
+          if (!counted.has(real)) { counted.add(real); readSoFar += st.size; }
+          at = path.relative(fs.realpathSync.native("."), real).split(path.sep).join("/");
+        }
+      }
+    } catch { at = null; }
+    if (at === null) unread.add(f);
+    return at;
+  };
+};
 // An empty list checks nothing: git ls-files would list every file. `env` names another index (lsAt, below).
 const ls = (specs, env = process.env) => {
   if (!specs.length) return [];
@@ -320,7 +359,7 @@ const TOOL_ONLY = toolsOnly(null, null, ls);
 // What a commit held of the copies in those files: each prose window that stood there with one of its places in such a
 // file, by its hash, and in how many places. Read only where a copy or the baseline asks it.
 function toolCopiesAt(commit) {
-  const show = readAt(commit), list = dir => lsAt(commit, [dir]), there = specs => lsAt(commit, specs);
+  const place = placeAt(commit), show = readAt(commit, place), list = dir => lsAt(commit, [`:(literal)${dir}`]), there = specs => once(lsAt(commit, specs), place);
   const tools = toolsOnly(show, list, there);
   if (!tools.size) return new Map();
   let rules;
@@ -330,16 +369,28 @@ function toolCopiesAt(commit) {
 }
 let atBase = null;
 const stood = (h, n) => !!process.env.COPIES_BASE && TOOL_ONLY.size > 0 && ((atBase ??= toolCopiesAt(process.env.COPIES_BASE)).get(h) ?? 0) >= n;
-const runs = [find(ls(CODE_SPECS), codeUnits, LINES, "\n", MIN_CHARS), find(ls(proseSpecs), proseUnits, WORDS, " ", 0)];
+const CODE_FILES = once(ls(CODE_SPECS), placeHere(CODE));
+const runs = [find(CODE_FILES, codeUnits, LINES, "\n", MIN_CHARS), find(once(ls(proseSpecs), placeHere(PROSE)), proseUnits, WORDS, " ", 0)];
+if (unread.size) console.log(`note ${unread.size} of the files the config names ${unread.size === 1 ? "is" : "are"} not read: a link that leads out of the project or to no regular file, a file of code past ${CODE >> 20} MiB or of prose past ${PROSE >> 20} MiB, or past the ${TOTAL >> 20} MiB a run reads (${logged([...unread].slice(0, 5).join(", "))}${unread.size > 5 ? ", and more" : ""})`);
 const found = runs.flatMap(r => r.copies);
 const places = new Map(runs.flatMap(r => [...r.dup].map(([h, list]) => [h, list.length])));
 // (the copies that stand in an agent tool's file, and their windows)
 const inTools = c => c.files.some(f => TOOL_ONLY.has(f));
 const toolWindows = new Set(found.filter(inTools).flatMap(c => c.windows));
+// (the values written twice as the baseline's "values" lists them: copies-values.mjs)
+const RUN = { core: CORE, config, configPath, configAt: CONFIG_AT, ls, baseline: BASELINE, self: SELF };
 if (process.argv.includes("--first")) {
-  if (fs.existsSync(BASELINE)) fail(`${BASELINE} exists, and --first writes only a project's first baseline. Mend: run the check without --first, or --write to lower the baseline`);
-  fs.writeFileSync(BASELINE, JSON.stringify({ windows: Object.fromEntries([...places].sort()) }, null, 2) + "\n");
-  console.log(`${BASELINE}: the first baseline, ${found.length} old copies in ${places.size} windows, to be removed over time`);
+  let had = null;
+  if (fs.existsSync(BASELINE)) try { had = JSON.parse(fs.readFileSync(BASELINE, "utf8")); } catch { /* (said below) */ }
+  if (fs.existsSync(BASELINE) && !(had && typeof had === "object" && !Array.isArray(had) && !("values" in had))) fail(`${BASELINE} exists${had && "values" in had ? ` and lists its "values"` : ""}, and --first writes only a project's first baseline, or the first list of values where one holds none yet. Mend: run the check without --first, or --write to lower the baseline`);
+  const list = listNow(RUN);
+  if (had) {
+    fs.writeFileSync(BASELINE, JSON.stringify({ ...had, values: list }, null, 2) + "\n");
+    console.log(`${BASELINE}: the first list of values, ${Object.keys(list).length} written twice, to be read from one file over time`);
+  } else {
+    fs.writeFileSync(BASELINE, JSON.stringify({ windows: Object.fromEntries([...places].sort()), values: list }, null, 2) + "\n");
+    console.log(`${BASELINE}: the first baseline, ${found.length} old copies in ${places.size} windows and ${Object.keys(list).length} values written twice, to be removed over time`);
+  }
   process.exit(0);
 }
 if (!fs.existsSync(BASELINE)) fail(`no baseline at ${BASELINE}. Mend: write the project's first with ${SELF} ${configPath} --first, and commit it`);
@@ -349,10 +400,18 @@ if (!base || typeof base.windows !== "object" || base.windows === null || Array.
 // A count is a whole number of places, at least two; anything else would let a copy through, so it fails.
 const counted = (w, where) => {
   const bad = Object.entries(w || {}).filter(([h, n]) => !/^[0-9a-f]{12}$/.test(h) || !Number.isInteger(n) || n < 2);
-  if (bad.length) { console.error(`FAIL: ${logged(where)} holds ${bad.length} windows without a whole count of two or more. Mend: take the baseline back as main holds it (git checkout origin/main -- ${BASELINE}), then run --write to lower it`); process.exit(1); }
+  if (bad.length) { console.error(`FAIL: ${logged(where)} holds ${bad.length} windows without a whole count of two or more. Mend: take the baseline back as main holds it (git checkout origin/main -- ${logged(BASELINE)}), then run --write to lower it`); process.exit(1); }
   return w;
 };
 counted(base.windows, BASELINE);
+// (a list of values, where it stands, holds keys of a value each to a whole count of one or more: copies-values.mjs)
+const valuesOf = (b, where) => {
+  if (!b || !("values" in b)) return undefined;
+  if (!listForm(b.values)) { console.error(`FAIL: ${logged(where)}'s "values" is no object of keys of 12 hexadecimal characters, each to a whole count of one or more. Mend: take the baseline back as main holds it (git checkout origin/main -- ${logged(BASELINE)}), then run --write to lower it`); process.exit(1); }
+  return b.values;
+};
+const listed = valuesOf(base, BASELINE);
+let listedBase;
 // The baseline holds the old copies window by window: each run of lines or words that is copied, by its hash, and how
 // many places it stands in. Every copied window must be listed with at least as many places, so a copy that is new,
 // spreads to another place, grows, or is copied in part fails.
@@ -386,17 +445,19 @@ if (from) {
     };
     // (the base's rule files as its own SECURITY.md lists them, so a file taken off that list is no narrowing unseen)
     let wasRules = [];
-    if (held.some(h => h.config.proseFromSecurity === true)) try { wasRules = withTools(readAt(from), dir => lsAt(from, [dir])); } catch { /* the base read none */ }
+    if (held.some(h => h.config.proseFromSecurity === true)) try { wasRules = withTools(readAt(from), dir => lsAt(from, [`:(literal)${dir}`])); } catch { /* the base read none */ }
     const less = [...new Set(held.flatMap(h => lost("code", specs(h, "code"), CODE_SPECS).concat(lost("prose", specs(h, "prose").concat(h.config.proseFromSecurity === true ? wasRules : []), proseSpecs))))];
     if (less.length) fail(`${who} reads ${less.length} files fewer than ${from}'s config read: ${less.slice(0, 5).join(", ")}${less.length > 5 ? ", and more" : ""}. ${back}`);
   }
   let there = true;
   try { git(["cat-file", "-e", `${from}:${BASELINE}`]); } catch { there = false; } // no baseline on that branch yet
-  const old = there ? counted(JSON.parse(git(["show", `${from}:${BASELINE}`])).windows, `${from}:${BASELINE}`) || null : null;
+  const atBaseline = there ? parseBounded(git(["show", `${from}:${BASELINE}`])) : null;
+  const old = there ? counted(atBaseline.windows, `${from}:${BASELINE}`) || null : null;
+  listedBase = there ? valuesOf(atBaseline, `${from}:${BASELINE}`) : undefined;
   // (save a window of a copy that stands in an agent tool's file and that the base held there in as many places:
   // listing what stood is what --tools does, and the base is the list until it is written; #405)
   const raised = old ? Object.entries(base.windows).filter(([h, n]) => (!(h in old) || n > old[h]) && !(toolWindows.has(h) && stood(h, n))) : [];
-  if (raised.length) { console.error(`FAIL: ${logged(BASELINE)} adds or raises ${raised.length} windows against ${from}, and the baseline only shrinks. Mend: take it back as ${from} holds it (git checkout ${from} -- ${BASELINE}), point the new copy to one place, and run --write`); process.exit(1); }
+  if (raised.length) { console.error(`FAIL: ${logged(BASELINE)} adds or raises ${raised.length} windows against ${logged(from)}, and the baseline only shrinks. Mend: take it back as ${logged(from)} holds it (git checkout ${logged(from)} -- ${logged(BASELINE)}), point the new copy to one place, and run --write`); process.exit(1); }
 }
 // Near-copies (tasks/code-shape.md, "Near-copies are reported"; #246): the runs of code that match once names and
 // numbers are set aside, and are no exact copy. Reported, never failed: code that only looks alike is no second copy
@@ -409,10 +470,10 @@ function nearCopies() {
   const lines = new Map();
   const exact = place => {
     const [, file, from, to] = /^(.*):(\d+)-(\d+)$/.exec(place);
-    if (!lines.has(file)) lines.set(file, fs.readFileSync(file, "utf8").split("\n"));
+    if (!lines.has(file)) lines.set(file, (ownText(file, { bound: CODE }) ?? "").split("\n"));
     return codeUnits(lines.get(file).slice(from - 1, to).join("\n")).map(u => u.t).join("\n");
   };
-  return find(ls(CODE_SPECS), text => codeUnits(text).map(u => ({ ...u, t: skeleton(u.t) })), LINES, "\n", NEAR_CHARS).copies.filter(c => new Set(c.places.map(exact)).size > 1);
+  return find(CODE_FILES, text => codeUnits(text).map(u => ({ ...u, t: skeleton(u.t) })), LINES, "\n", NEAR_CHARS).copies.filter(c => new Set(c.places.map(exact)).size > 1);
 }
 if (!WRITE) {
   const near = nearCopies();
@@ -436,6 +497,8 @@ for (const c of unlisted) console.log(`note ${logged(`an old copy in an agent to
 for (const c of fresh) console.error(`FAIL: ${logged(`a new copy: ${c.places.join(' and ')} (it starts "${c.starts}")`)}. Mend: keep it in the one place it belongs and point there from the others`);
 if (WRITE) {
   base.windows = Object.fromEntries(Object.entries(base.windows).filter(([h]) => places.has(h)).map(([h, n]) => [h, Math.min(n, places.get(h))]));
+  // (the list of values lowered the same way, never added to: one that holds none yet is written by --first)
+  if (listed) { const now = listNow(RUN); base.values = Object.fromEntries(Object.entries(listed).filter(([h]) => h in now).map(([h, n]) => [h, Math.min(n, now[h])])); }
   fs.writeFileSync(BASELINE, JSON.stringify(base, null, 2) + '\n');
   console.log(`${logged(BASELINE)}: ${Object.keys(base.windows).length} windows kept, ${shrunk.length} lowered or dropped${TOOLS ? `, the copies in an agent tool's files listed` : ""}`);
   if (fresh.length) process.exit(1);
@@ -443,6 +506,6 @@ if (WRITE) {
   if (shrunk.length) console.error(`FAIL: ${logged(BASELINE)} lists ${shrunk.length} windows that are gone or in fewer places now. Mend: run ${SELF} ${logged(configPath)} --write and commit the baseline it lowers`);
   if (!fresh.length && !shrunk.length) console.log(`ok   no new copies (${found.length - unlisted.length} old ones, listed in ${logged(BASELINE)}, to be removed${unlisted.length ? `; ${unlisted.length} in an agent tool's files, noted above` : ""})`);
   // (a value written out in two files, a pin or a pattern, too short for the runs above: copies-values.mjs)
-  const values = valuesTwice({ core: CORE, config, configPath, configAt: CONFIG_AT, base: process.env.COPIES_BASE || "", ls });
+  const values = valuesTwice({ ...RUN, base: process.env.COPIES_BASE || "", listed, listedBase });
   if (fresh.length || shrunk.length || values) process.exit(1);
 }

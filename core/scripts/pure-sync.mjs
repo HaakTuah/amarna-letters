@@ -17,9 +17,14 @@
 // of the core (any other sync is reviewed like any PR, and merges after it); the copy is a folder, and the core's tree at
 // that pin, compared as copy-tree.mjs compares (and says why), without the folder the core keeps to itself; and every
 // call to a core workflow is pinned to a commit of the core's main.
-// It prints the head it checked, for the merge call's `sha` (`tasks/github-calls.md`), so nothing pushed after the
-// check can merge. Git and Node's own modules only, and gh where no workflow's event says whose account holds the
-// repository (releases.mjs, hostAccount); it changes nothing.
+// It first asks the host whether the head is that of a pull request opened from a branch of the project's own
+// repository, as a sync's always is (own-head.mjs), and proves nothing, reading nothing of the head, where that is not
+// shown. It prints the head it checked, for the merge call's `sha` (`tasks/github-calls.md`), so nothing pushed after the
+// check can merge.
+// With `--trial <full SHA>`, a release's trial asks it against that commit before it is a release (#1261): the pin must
+// be that commit, read as the release it is to be. A reading, no proof: it never exits 0 nor names a head to merge, and
+// ends with `trial answer: ` and JSON, for release-trial.mjs. The merge's gate gives no argument. Git and Node's own modules only, and gh for the head's pull requests and where no workflow's event says whose
+// account holds the repository (releases.mjs, hostAccount); it changes nothing.
 import "./whole-output.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -34,9 +39,20 @@ import { BLOCKS, CORE_YML, whole } from "./core-owned.mjs";
 import { WORKFLOW } from "./power.mjs";
 import { fresh, kind } from "./fresh.mjs";
 import { privateOf } from "./host-private.mjs";
+import { headFrom } from "./own-head.mjs";
 import { project } from "./steps.mjs";
+import { lookOnlyOnPath } from "./workflow-run.mjs";
+
+// (git and gh, started here in a clone whose head may be another's, are looked for on the PATH alone, before
+// anything runs: workflow-run.mjs)
+lookOnlyOnPath();
 
 const CORE = `https://github.com/${ADDRESS}.git`;
+const [mode, asked, ...more] = process.argv.slice(2), tried = mode === "--trial" && !more.length && /^[0-9a-f]{40}$/u.test(asked ?? "") ? asked : null;
+if (mode !== undefined && !tried) {
+  console.log("not a pure sync: give no argument, or `--trial <the full SHA of the commit tried>` in a release's trial");
+  process.exit(2);
+}
 const raw = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
 const git = (args, cwd) => raw(args, cwd).trim();
 // the only SHAs a sync may move: the manifest's pin, and a call's to a core workflow (any case, as GitHub reads it)
@@ -45,13 +61,28 @@ const CALL = new RegExp(`(?<![\\w./-])(${A}\\/\\.github\\/workflows\\/[\\w.-]+@)
 const fail = [];
 
 const head = git(["rev-parse", "HEAD"]);
-git(["fetch", "-q", "--no-tags", "origin", "refs/heads/main"]);
-const base = git(["merge-base", "FETCH_HEAD", head]);
+// (the merge's gate: a head from the repository itself first, before anything of it is read; own-head.mjs)
+const seen = tried ? null : headFrom(head, process.cwd());
+if (seen && !seen.own) { fail.push(seen.why); done("unknown"); }
+// (the project's main, fetched from its origin; a release's trial on a clone that has no origin reads the clone's own
+// main instead, its reading proving no merge, while the merge's gate, which waives the reviews, takes main from the
+// origin alone, and where the clone names none stopped above, the head not shown to be the project's; #1361, point 15)
+const hasOrigin = (() => { try { raw(["remote", "get-url", "origin"]); return true; } catch { return false; } })();
+let mainRef = "FETCH_HEAD", givenPrivate = false;
+if (hasOrigin) git(["fetch", "-q", "--no-tags", "origin", "refs/heads/main"]);
+else mainRef = "refs/heads/main";
+const base = (() => { try { return git(["merge-base", mainRef, head]); } catch { return null; } })();
+if (!base) {
+  const why = `the project's main (${mainRef === "FETCH_HEAD" ? "fetched from the origin" : "the clone's own branch main, as the clone has no origin"}) shares no commit with the sync's branch, so the sync is not proved against it. Mend: run it in a clone that holds the project's main${mainRef === "FETCH_HEAD" ? "" : " as its branch main"}, with the sync's branch made from it checked out`;
+  fail.push(why);
+  done("unknown");
+}
 const show = (rev, file) => { try { return git(["show", `${rev}:${file}`]); } catch { return ""; } };
 // (the copy's path as main's manifest names it: a sync moves the pin, never the path; a core a library carries is
 // synced in the library's repository, so a change here is no sync of it)
 const was = readCore(show(base, "core-manifest.md")), now = readCore(show(head, "core-manifest.md"));
 const oldPin = was.pin, pin = now.pin, at = was.path ?? "core/";
+if (tried && pin && pin !== tried) fail.push(`the sync moves the copy to ${pin}, not to the commit tried, ${tried}`);
 if (!oldPin || !pin) fail.push(`core-manifest.md has no one "Core: ${ADDRESS} at <full SHA>, copied whole under <path>/" line on both sides${was.form === "carried" || now.form === "carried" ? ": a core a library carries is synced in the library's own repository" : ""}`);
 else if (now.path !== at) fail.push(`the copy's path moves from ${at} to ${now.path}: a sync moves the pin alone`);
 
@@ -111,6 +142,17 @@ function tracked(sha, to) {
   }
 }
 
+// Whether the project is private, as the host says it of the checkout's repository, from GitHub's event, gh or a read
+// with no sign-in alone (host-private.mjs); never from a test's stand-in, nor in the merge's gate, that waives the
+// reviews, from an answer given as CORE_PRIVATE. A trial's reading, which proves no merge, takes that answer where the
+// host gave none, as a trial holding no sign-in on a private project must, and says so (#1361, point 16).
+function heldPrivate() {
+  const held = privateOf(process.cwd(), { env: { ...process.env, CORE_HOST_ANSWERS: "", CORE_PRIVATE: "" } });
+  if (!tried || !held.unread || !/^(true|false)$/u.test(process.env.CORE_PRIVATE ?? "")) return held;
+  givenPrivate = true;
+  return { private: process.env.CORE_PRIVATE === "true" };
+}
+
 // The core's own files and parts the sync changed, each proved equal, byte for byte, to what the one process writes
 // (converge.mjs, as this checkout of the core's main holds it) from the kit at the new pin, with the project as main
 // holds it and the new pin, every byte outside the core's part kept. Only the core's own: a whole file of the core's
@@ -134,10 +176,7 @@ function provedOwned(dir) {
     execFileSync("git", ["init", "-q"], { cwd: base_ });
     tracked(base, base_);
     writeFileSync(join(base_, "core-manifest.md"), raw(["show", `${head}:core-manifest.md`]));
-    // (whether it is private, as the host says it of the checkout's repository, from GitHub's event, gh or a read with
-    // no sign-in alone: host-private.mjs; never from a test's stand-in or an answer given as CORE_PRIVATE, which this
-    // gate, that waives the reviews, does not honour)
-    const p = project(base_), k = kind(p, privateOf(process.cwd(), { env: { ...process.env, CORE_HOST_ANSWERS: "", CORE_PRIVATE: "" } })), bad = unformed(p, k);
+    const p = project(base_), k = kind(p, heldPrivate()), bad = unformed(p, k);
     if (bad.length) { unproved(`the project's kind or values cannot be read in their forms, so it is not proved what the core's process writes: ${bad.join("; ")}`); return; }
     const kit = fresh(p, join(kits, "now", "setup", "template"), { kitOnly: true, k });
     if (!kit.length) { unproved(`the kit at ${pin} gives no file this checkout of the core can render`); return; }
@@ -189,6 +228,7 @@ for (const f of git(["ls-tree", "--name-only", head, "--", ".github/workflows/"]
 }
 // (the core's main, fetched into a bare repository of its own, which every call names outright: releases.mjs)
 const dir = mkdtempSync(join(tmpdir(), "core-main-"));
+let from = "unknown";
 const inCore = (args) => { try { inBare(dir, args); return true; } catch { return false; } };
 try {
   inBare(dir, ["init", "-q", "--bare", dir]);
@@ -198,13 +238,15 @@ try {
   // (a project that follows the core's releases takes, unreviewed, only what the core's owner chose to hand on: a sync
   // to any other commit of main is reviewed like any PR, and merges after its review; core archive 201)
   const follows = followsOf(show(head, "core-manifest.md"), hostSaid(console.error));
-  if (pin && follows !== "main" && !releasesIn(dir).some((r) => r.sha === pin)) {
+  if (pin && follows !== "main" && pin !== tried && !releasesIn(dir).some((r) => r.sha === pin)) {
     // (and how to take a release instead: a copy older than release-1 lands here, its own sync script taking main; #365)
     const [newest] = releasesIn(dir);
-    fail.push(`the project ${follows === "releases" ? "follows the core's releases" : "does not say what it follows"}, and ${pin} is no release of the core: the sync is reviewed like any PR${newest ? `, or made again from the project's main to a release with its full SHA, \`node ${at}scripts/sync.mjs ${newest.sha}\` (${newest.name}, the newest), as a copy older than release-1, whose sync script takes the core's main, must` : ""}${newest && inCore(["merge-base", "--is-ancestor", newest.sha, pin]) ? `; in a release's trial on a copy of a project (the core's AGENTS.md, "Each release is tried on a real project first"), ${pin} is a commit of main past the newest release, not yet a release, and nothing is to be done (#1245, point 12)` : ""}`);
+    fail.push(`the project ${follows === "releases" ? "follows the core's releases" : "does not say what it follows"}, and ${pin} is no release of the core: the sync is reviewed like any PR${newest ? `, or made again from the project's main to a release with its full SHA, \`node ${at}scripts/sync.mjs ${newest.sha}\` (${newest.name}, the newest), as a copy older than release-1, whose sync script takes the core's main, must` : ""}${newest && inCore(["merge-base", "--is-ancestor", newest.sha, pin]) ? `; in a release's trial on a copy of a project (the core's core-changes/releases.md, "Each release is tried on a real project first"), ${pin} is a commit of main past the newest release, not yet a release: ask the trial's reading instead, \`--trial ${pin}\`, which proves no merge: outside a trial, this pull request gets its reviews (#1261)` : ""}`);
   }
   if (pin && oldPin && inCore(["merge-base", "--is-ancestor", pin, "refs/heads/main"])) provedOwned(dir);
   else if (later.length || gone.length) fail.push(`${[...later, ...gone].join(", ")}: no file outside the copy is proved where the pin is not a commit of the core's main`);
+  // (the copy main held, by the release at its pin, `main` for no release, for the trial's record)
+  if (tried) from = releasesIn(dir).find((r) => r.sha === oldPin)?.name ?? (oldPin && inCore(["merge-base", "--is-ancestor", oldPin, "refs/heads/main"]) ? "main" : "unknown");
   const own = git(["rev-parse", "--absolute-git-dir"]); // (the project's clone, named outright as copy-tree.mjs asks)
   if (pin && inCore(["cat-file", "-e", `${pin}^{commit}`])) {
     const theirs = copyTree(pin, dir), ours = `${head}:${at.slice(0, -1)}`;
@@ -216,10 +258,23 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-if (fail.length) {
+done(from);
+
+// The reading, `from` the copy main held, for the trial's record; it ends the run.
+function done(from) {
   for (const f of fail) console.log(`  NOT PURE ${f.replace(/[\u0000-\u001f\u007f]/gu, "?")}`);
-  console.log("not a pure sync: it gets its reviews as any PR (floor rule 8)");
-  process.exit(1);
+  if (tried) {
+    console.log(`${fail.length ? "not a pure sync" : "a pure sync"} against the commit tried, ${tried}: a trial's reading, which proves no merge (floor rule 8)`);
+    // (where the clone has no origin, which main it was read against, so a record of a main behind the project's is seen)
+    if (mainRef === "refs/heads/main") console.log("read against the clone's own branch main, as the clone has no origin: where that main is behind the project's, take the reading again in a clone whose origin is the project's address");
+    if (givenPrivate) console.log(`read as ${process.env.CORE_PRIVATE === "true" ? "private" : "public"} from CORE_PRIVATE, as the host gave this machine no answer`);
+    console.log(`trial answer: ${JSON.stringify({ commit: tried, pure: !fail.length, from, main: mainRef === "FETCH_HEAD" ? "origin" : "clone" })}`);
+    process.exit(1);
+  }
+  if (fail.length) {
+    console.log("not a pure sync: it gets its reviews as any PR (floor rule 8)");
+    process.exit(1);
+  }
+  console.log(`a pure sync: core ${oldPin.slice(0, 7)} -> ${pin.slice(0, 7)}, ${files.length} files, ${pins.size} pins on the core's main`);
+  console.log(`merge it with sha=${head}, the head of an open pull request of ${seen.repo} from a branch of it`);
 }
-console.log(`a pure sync: core ${oldPin.slice(0, 7)} -> ${pin.slice(0, 7)}, ${files.length} files, ${pins.size} pins on the core's main`);
-console.log(`merge it with sha=${head}`);

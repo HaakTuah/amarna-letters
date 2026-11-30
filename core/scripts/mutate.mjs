@@ -27,7 +27,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { tokens } from "./code-shape.mjs";
-import { links, reached } from "./select.mjs";
+import { links, reached } from "./select-reach.mjs";
 import { notLinked, parseConfig, standing, survey, where } from "./shape.mjs";
 import { started } from "./started.mjs";
 
@@ -116,7 +116,7 @@ export function testsOf(file, tests) {
 }
 
 // For --every: each file's tests that reach it, through a barrel or a wrapper too, as the selection maps them
-// (select.mjs), so that every test that would catch a fault runs against it.
+// (select-reach.mjs), so that every test that would catch a fault runs against it.
 function reachersOf(texts, tests, config) {
   const out = new Map();
   for (const [t, files] of reached(tests, links(texts, tests, survey(texts, config, tests).reach))) for (const f of files) if (f !== t) out.set(f, [...(out.get(f) ?? []), t]);
@@ -207,10 +207,10 @@ export function copyOf(dir) {
 // package, leads to the same place in the copy, so that its faults are the copy's; one that leads into a node_modules
 // (pnpm's store) or outside, to where it led; a dangling one is left out.
 function linkInstalled(installed, to, dir) {
-  const root = fs.realpathSync("."), inCopy = from => {
+  const root = fs.realpathSync.native("."), inCopy = from => {
     try {
-      const inside = path.relative(root, fs.realpathSync(from));
-      return inside && !inside.startsWith("..") && !path.isAbsolute(inside) && !inside.split(path.sep).includes("node_modules") ? path.join(path.resolve(dir), inside) : null;
+      const inside = path.relative(root, fs.realpathSync.native(from));
+      return inside && inside !== ".." && !inside.startsWith(".." + path.sep) && !path.isAbsolute(inside) && !inside.split(path.sep).includes("node_modules") ? path.join(path.resolve(dir), inside) : null;
     } catch { return null; }
   }, entries = []; // each entry of the folder, and of a @scope folder in it, with its place in the copy
   for (const entry of fs.readdirSync(installed, { withFileTypes: true })) {
@@ -226,7 +226,7 @@ function linkInstalled(installed, to, dir) {
   for (const [from, at] of entries) {
     let target = path.resolve(from);
     if (fs.lstatSync(from).isSymbolicLink()) {
-      try { target = fs.realpathSync(from); } catch { continue; }
+      try { target = fs.realpathSync.native(from); } catch { continue; }
       target = inCopy(from) ?? target;
     }
     fs.mkdirSync(path.dirname(at), { recursive: true });

@@ -54,14 +54,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { logged } from "./guards.mjs";
-import { started } from "./started.mjs";
+import { logged, opener } from "./guards.mjs";
 import { DEEPEST, LONGEST, pruned, twice } from "./yaml-keys.mjs";
 import { didNotRun, installed, loadSync, unreached } from "./packages.mjs";
-import { copyOf, projectAt } from "./core-path.mjs";
+import { copyAside, projectAt } from "./core-path.mjs";
 import { CORE } from "./core-address.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
 import { compared, run } from "./workflow-tools.mjs";
+import { guard } from "./mend.mjs";
 
 const WORD = "pull_request_target";
 const BREAK = "\\r\\n|[\\r\\n\\u0085\\u2028\\u2029]"; // every line break YAML 1.1 or 1.2 knows
@@ -222,8 +222,8 @@ export function foreignBroken(files, before) {
 }
 
 // The files the check reads, of those git tracks: the project's own, the copy of the core aside, where its manifest names
-// it (`copy`, core-path.mjs's copyOf; core/ where it names none).
-export const reads = (files, copy = "core/") => files.filter(f => !f.startsWith(copy) && !f.split("/").includes("node_modules") &&
+// it (`copy`, core-path.mjs's copyAside; core/ where it names none, null in the core's own repository).
+export const reads = (files, copy = "core/") => files.filter(f => !(copy && f.startsWith(copy)) && !f.split("/").includes("node_modules") &&
   (/^\.github\/(workflows\/[^/]+|actions\/.+)\.ya?ml$/iu.test(f) || /(^|\/)action\.ya?ml$/iu.test(f)));
 // What may be no link, of those git tracks: what the check reads, and .github itself with everything in it.
 export const unlinked = (files, copy) => { const read = new Set(reads(files, copy)); return files.filter(f => read.has(f) || /^\.github(\/|$)/iu.test(f)); };
@@ -377,20 +377,22 @@ export function baseFolder(under) {
   return dir;
 }
 
-if (started(import.meta.url)) {
+if (guard(import.meta.url)) {
   const git = args => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
   process.chdir(fileURLToPath(new URL(".", import.meta.url)));
   process.chdir(projectAt(process.cwd()).root || git(["rev-parse", "--show-toplevel"]).trim()); // (a carried core's project too: core-path.mjs)
-  const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean), copy = copyOf("."), files = reads(tracked, copy);
+  const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean), copy = copyAside("."), files = reads(tracked, copy);
   const core = process.argv.includes("--core"), base = core ? "" : process.env.WORKFLOWS_BASE ?? "";
   // (both texts with their line ends as "\n": git may convert them on checkout, so the working tree's file and the base's
   // blob of one text must read as equal and as one length, #752)
   const plain = text => text.replace(/\r\n?/gu, "\n");
   const show = file => { try { return plain(git(["show", `${base}:${file}`])); } catch { return null; } };
-  const links = new Set(unlinked(tracked, copy).filter(f => fs.lstatSync(f, { throwIfNoEntry: false })?.isSymbolicLink()));
+  // (each that stands as no regular file, a link or a folder as a submodule's is, read as none and failed)
+  const kinds = new Map(unlinked(tracked, copy).map(f => [f, fs.lstatSync(f, { throwIfNoEntry: false })]).filter(([, s]) => s && !s.isFile()));
+  const links = new Set(kinds.keys());
   let failed = links.size;
   const texts = [];
-  for (const file of links) console.log(`FAIL ${logged(file)}: a link, not a file, and the check reads the project's own text only. Mend: put the file itself there in place of the link`);
+  for (const [file, s] of kinds) console.log(`FAIL ${logged(file)}: ${s.isSymbolicLink() ? "a link" : "a folder or submodule"}, not a file, and the check reads the project's own text only. Mend: put the file itself there in its place`);
   for (const file of files) {
     if (links.has(file)) continue;
     const raw = fs.readFileSync(file, "utf8"), found = lines(raw);
@@ -423,7 +425,7 @@ if (started(import.meta.url)) {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
   const found = compared(head.found, held), twice = core && !skipped && head.unrun.includes("actionlint") ? twiceUnfetched(texts) : { fails: [] };
-  for (const name of head.unrun) console.log(`::warning::The workflow check did not run ${name}: it was not fetched here, which only the job's set-up step does (core/scripts/workflow-tools.sh), so its findings decide nothing in this run. Mend: none in a session; the pull request's checks run it`);
+  for (const name of head.unrun) console.log(`${opener("warning")}The workflow check did not run ${name}: it was not fetched here, which only the job's set-up step does (core/scripts/workflow-tools.sh), so its findings decide nothing in this run. Mend: none in a session; the pull request's checks run it`);
   for (const line of [...ready.notes, ...odd.notes, ...found.notes, ...bad.fails, ...ready.fails, ...odd.fails, ...found.fails, ...twice.fails]) console.log(logged(line));
   failed += bad.fails.length + ready.fails.length + odd.fails.length + found.fails.length + twice.fails.length;
   const noted = ready.notes.length + odd.notes.length + found.notes.length;

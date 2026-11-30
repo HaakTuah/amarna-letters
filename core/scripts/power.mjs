@@ -6,7 +6,7 @@
 //     letters), a secret (by its name, by an index, or the secrets whole, in any letters), or no top-level
 //     `permissions:`, where the host's default token, which may write, is what it gets;
 //   - an action (an action.yml or action.yaml in any folder);
-//   - .claude/, and what comment-only.mjs, beside this file, reads as running by itself beyond .github/ (RUNS_TOO: an
+//   - .claude/, and what runs-by-itself.mjs, beside this file, reads as running by itself beyond .github/ (RUNS_TOO: an
 //     agent tool's own folder, hooks, the files that say what installs or builds);
 //   - a script whose own text calls GitHub, the network or `git push` (CALLS), or loads a module by a plain name that is
 //     no path and none of Node's own modules that reach nothing beyond the machine (LOCAL): a package (axios), or
@@ -38,7 +38,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { RUNS_TOO } from "./comment-only.mjs";
+import { RUNS_TOO } from "./runs-by-itself.mjs";
 import { started } from "./started.mjs";
 
 const SHA = /^[0-9a-f]{40}$/u;
@@ -95,7 +95,7 @@ const unextended = (name) => path.posix.extname(name) === "";
 const placed = (name) => ACTION.test(name) || name.startsWith(".claude/") || RUNS_TOO.test(name);
 // whether a path is one that may run: any but text, data and pictures
 export const runnable = (name) => ACTION.test(name) || !INERT.test(name);
-// whether a path may run with power, read by its name alone: where the set could not be read (security-review.mjs)
+// whether a path may run with power, read by its name alone: where the set could not be read (review-two.mjs)
 export const mayRun = (name) => placed(name) || runnable(name);
 
 // The set of a tree: `paths`, every file's path; `read(path)`, its text, or null where it cannot be read or is too large;
@@ -198,7 +198,7 @@ if (started(import.meta.url)) {
   if (args[0] === "--list") {
     const root = args[1] ?? ".";
     if (!existsSync(root)) fail(`found no folder ${root}`, "give the folder of a repository's checkout, or none for the one you stand in");
-    const copy = existsSync(path.join(root, "core-manifest.md")) ? (await import("./core-path.mjs")).copyOf(root) : undefined;
+    const copy = (await import("./core-path.mjs")).copyHeld(root) ?? undefined; // (none in the core's own repository: core-path.mjs)
     const why = new Map();
     for (const name of [...setOf({ ...diskTree(root), copy }, why)].sort()) console.log(`${name}\t${why.get(name)}`);
     process.exit(0);
@@ -215,7 +215,7 @@ if (started(import.meta.url)) {
   const pull = read(pullFile), commits = read(commitsFile), files = read(filesFile);
   const head = pull?.head?.sha;
   if (typeof head !== "string" || !SHA.test(head)) fail("was given a pull request with no head commit", "give it the pull request as GitHub's API gives it");
-  const copy = existsSync(path.join(baseDir, "core-manifest.md")) ? (await import("./core-path.mjs")).copyOf(baseDir) : undefined;
+  const copy = (await import("./core-path.mjs")).copyHeld(baseDir) ?? undefined;
   const sets = new Map();
   const setAt = (commit) => { if (!sets.has(commit)) sets.set(commit, setOf({ ...gitTree(commit, "."), copy })); return sets.get(commit); };
   const changed = (parent, commit) => git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", parent, commit], ".").split("\0").filter(Boolean);

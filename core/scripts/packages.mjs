@@ -22,6 +22,13 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
+// (guards.mjs's mark and opener, written here again, since scripts/work-saved.sh runs this file alone, with none of the
+// core's beside it; tests/printer-test.mjs holds the two alike)
+const MARK_FORM = "[0-9a-f]{32}";
+/** The opener of one of the core's own workflow commands, behind this process's mark, as guards.mjs's opener. */
+export const opener = kind => `${new RegExp(`^${MARK_FORM}$`, "u").test(process.env.CORE_PRINTER_MARK ?? "") ? process.env.CORE_PRINTER_MARK : ""}::${kind}::`;
+/** A line of a script's output with the printer's mark taken off an opener at its start, where one stands. */
+export const unmarked = line => line.replace(new RegExp(`^${MARK_FORM}(?=::)`, "u"), "");
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // (the core's own repository, which holds its tests: a copy holds none, .gitattributes keeping them out)
@@ -138,20 +145,25 @@ const LIST_FIELDS = ["name", "private", "description", "license", "dependencies"
 const SPEC_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 // (a range or tag of the registry: no ".tgz" or ".tar" anywhere, which some npm reads as a file however it ends)
 const registrySpec = v => typeof v === "string" && /^[\w.^~<>=|*+ -]*$/u.test(v) && !/^\./u.test(v) && !/\.t(?:gz|ar)/iu.test(v);
+// (a spec as a fault quotes it: one of npm's registry as it stands, which names no address; any other never)
+const quoted = v => (registrySpec(v) ? JSON.stringify(v) : "a spec not of npm's registry");
 const KEY = /^(?:node_modules\/(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*\/)*node_modules\/(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/u;
 const plainAddress = r => { try { return /^https:\/\/registry\.npmjs\.org\//u.test(r) && new URL(r).href === r; } catch { return false; } };
+// A spec not of npm's registry is never quoted, since it may name an address with a sign-in in it (floor rule 1): its
+// field and package say where it stands; a name or key, quoted as it stands, is cut of any sign-in where it is printed
+// (install.mjs, by guards.mjs's noSignInWhole, which this file does not import: it is copied alone; work-saved.sh).
 // `overrides` lets the package list hold npm's field of that name, each at one exact version of npm's registry: given
 // for the core's own mutation tool's install alone (install.mjs, #581), never for an install a copy carries, since npm
 // acts on it in place of what the packages ask.
 export function lockFaults(list, lock, { overrides = false } = {}) {
-  const out = [], specs = (where, o) => { for (const [n, v] of Object.entries(o ?? {})) if (!registrySpec(v)) out.push(`${where}: the spec ${JSON.stringify(n)}: ${JSON.stringify(v)} names no version, range or tag of npm's registry`); };
+  const out = [], specs = (where, o) => { for (const [n, v] of Object.entries(o ?? {})) if (!registrySpec(v)) out.push(`${where}: the spec of ${JSON.stringify(n)} is not of npm's registry: it names no version, range or tag there`); };
   if (!plainObject(list)) return ["package.json: not an object of fields"];
   if (!plainObject(lock)) return ["package-lock.json: not an object of fields"];
   const own = overrides ? ["overrides"] : [];
   for (const k of Object.keys(list ?? {})) if (![...LIST_FIELDS, ...own].includes(k)) out.push(`package.json: the field ${JSON.stringify(k)}, which the core's package list does not hold`);
   for (const f of [...SPEC_FIELDS, ...own]) specs(`package.json ${f}`, list?.[f]);
   // (the package list's own packages at one exact version each: floor rule 7)
-  for (const f of ["dependencies", "devDependencies", ...own]) for (const [n, v] of Object.entries(list?.[f] ?? {})) if (!/^\d+\.\d+\.\d+$/u.test(String(v))) out.push(`package.json ${f}: ${JSON.stringify(n)} at ${JSON.stringify(v)}, not one exact version`);
+  for (const f of ["dependencies", "devDependencies", ...own]) for (const [n, v] of Object.entries(list?.[f] ?? {})) if (!/^\d+\.\d+\.\d+$/u.test(String(v))) out.push(`package.json ${f}: ${JSON.stringify(n)} at ${quoted(v)}, not one exact version`);
   out.push(...formFaults(lock));
   for (const [k, e] of Object.entries(lock?.packages ?? {})) out.push(...(k ? entryFaults(k, e ?? {}, specs) : rootFaults(e, list)));
   return out;
@@ -229,7 +241,7 @@ function selfInstall(install, done) {
 // What the installer said last, where it did not install: its failure, or its warning that the registry did not answer,
 // without the mark a job reads.
 function lastWords(r) {
-  const lines = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").map(l => l.trim()).filter(Boolean);
+  const lines = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").map(l => unmarked(l.trim())).filter(Boolean);
   const said = lines.filter(l => /^(?:FAIL: |::warning::)/u.test(l)).pop() ?? `the installer ended with ${r.status ?? r.signal ?? "no status"}, printing no failure line; to read its words, run \`node ${shownPath(INSTALLER)}\``;
   return said.replace(/^(?:FAIL: |::warning::)/u, "").replace(/^the core's packages were not installed: /u, "");
 }
@@ -267,7 +279,7 @@ export function notInstalled(name, rel) {
 /** The warning that `what` did not run for want of the package `name`, with why and the mend (notInstalled()). A
  *  warning only: what reads it decides nothing ("Nothing locks a project" in the core's AGENTS.md). */
 export function didNotRun(what, name) {
-  return `::warning::${what}: ${notInstalled(name)}`;
+  return `${opener("warning")}${what}: ${notInstalled(name)}`;
 }
 
 // The failure where no package list of the core's names the package: no install puts it there, so the mend is the core's
@@ -324,7 +336,7 @@ function found(name) {
 // core, whose jobs name what they install, a failure, never a pass. On stderr, which a job reads for its marks as it
 // reads stdout, so that a script whose output a job writes to a file of its own writes no warning there.
 function stopped(why) {
-  console.error(`${own ? "FAIL: " : "::warning::"}the check did not run: ${why}`);
+  console.error(`${own ? "FAIL: " : opener("warning")}the check did not run: ${why}`);
   process.exit(own ? 1 : 0);
 }
 

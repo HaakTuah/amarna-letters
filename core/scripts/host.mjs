@@ -1,4 +1,4 @@
-// The part of the core that reads and writes the host for the steps (#1092; AGENTS.md, "The host is read and written by
+// The part of the core that reads and writes the host for the steps (#1092; core-changes/projects.md, "The host is read and written by
 // the look"): what GitHub answers for a project's repository, read once, so that the steps whose state is GitHub's, not
 // a file's, are told done by a check (each step's `host`, step-checks-host.mjs beside this file), and the settings only
 // the owner gives (owner-settings.mjs) are read where the token lets them be. It writes on the host only from the daily
@@ -6,11 +6,11 @@
 // (labels.mjs), the steps' issue and the issue "Settings only the owner gives", which lists each such setting not given,
 // with its link, and each write GitHub refused, so that no session's own sign-in edits the host for a step. Run by
 // itself, from a project's root, as each sync runs it, it reads and writes nothing, and prints the steps read on the
-// host that are not done; it fails nothing (AGENTS.md, "Nothing locks a project"). gh, git and Node's own modules.
+// host that are not done; it fails nothing (core-changes/projects.md, "Nothing locks a project"). gh, git and Node's own modules.
 //
 //   node core/scripts/host.mjs     from a project's root: the steps read on the host that are not done, and those not read
 import { spawnSync } from "node:child_process";
-import { asked, repoOf } from "./inbox.mjs";
+import { asked, namesNoHost, repoOf } from "./inbox.mjs";
 import { RECORD, mine } from "./look-keep.mjs";
 import { SETTINGS, ghAsk, readHost as ownerRead, shown, statesOf } from "./owner-settings.mjs";
 import { ownerOf } from "./releases.mjs";
@@ -38,14 +38,14 @@ const named = p => { try { return [...new Set(reviewersNamed(p).map(n => n.toLow
 
 // What GitHub answers for `repo` ("owner/name"), for the project `p` (steps.mjs's project), asked by `ask` (ghAsk, or a
 // stand-in): owner-settings.mjs's reads, and the repository's labels, whether issues can be read and written (`reach`,
-// inbox.mjs's answer, given by a caller that has it; `post`, its empty write, sends none unless a caller gives one), the look's record (given, or read from its
-// issues), the rights of each account `reviewers` names, the time (`at`), whether the look itself is reading it
-// (`looking`), and whether the secret PERSONAL_TERMS is given, as the look's workflow says it (`env.TERMS_GIVEN`, never
-// its value).
-export function readHost(p, repo, { ask = ghAsk, post = () => ({ status: null, err: "" }), reach, record, at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), looking = false, env = process.env } = {}) {
+// inbox.mjs's answer, given by a caller that has it, else asked by reads alone, `GET user` through `ask`, an app's
+// token read as no answer), the look's record (given, or read from its issues), the rights of each account `reviewers`
+// names, the time (`at`), whether the look itself is reading it (`looking`), and whether the secret PERSONAL_TERMS is
+// given, as the look's workflow says it (`env.TERMS_GIVEN`, never its value).
+export function readHost(p, repo, { ask = ghAsk, reach, record, at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), looking = false, env = process.env } = {}) {
   const h = { ...ownerRead(repo, ask), name: repo, at, looking };
   h.labels = listOf(`repos/${repo}/labels`, ask);
-  h.reach = reach !== undefined ? reach : h.repo.body ? asked(repo, h.repo.body, post) : null;
+  h.reach = reach !== undefined ? reach : h.repo.body ? asked(h.repo.body, { who: () => ask("user").body ? "user" : null }) : null;
   if (record) h.record = record;
   else {
     const kept = listOf(`repos/${repo}/issues?state=all&labels=by%3Alook`, ask);
@@ -93,7 +93,7 @@ export function settingsTask(repo, states, refused = []) {
   const off = SETTINGS.filter(s => states[s.id]?.given === false), unread = SETTINGS.filter(s => states[s.id]?.given === null && !/^does not apply/.test(states[s.id].said));
   if (!off.length && !refused.length) return null;
   return [
-    `What only the owner can give here, as the daily look read it with its job's token (\`core/scripts/host.mjs\`; the core's README, "Setting up (the owner's part)"). Each is the owner's, taken in one sitting: a session the owner starts in person runs \`node core/scripts/owner-settings.mjs\`, applies each setting the owner approves and reads it back. Nothing waits on them (the core's AGENTS.md, "Nothing locks a project"), and no agent is asked to give them.`,
+    `What only the owner can give here, as the daily look read it with its job's token (\`core/scripts/host.mjs\`; the core's README, "Setting up (the owner's part)"). Each is the owner's, taken in one sitting: a session the owner starts in person runs \`node core/scripts/owner-settings.mjs\`, applies each setting the owner approves and reads it back. Nothing waits on them (the core's core-changes/projects.md, "Nothing locks a project"), and no agent is asked to give them.`,
     ...off.map(s => `- ${s.setting}: ${states[s.id].said}. Protects: ${s.protects}. Set at: https://github.com/${repo}/${s.page}`),
     ...refused.map(r => `- ${r}`),
     ...(unread.length ? ["", `Not read with the job's token, which GitHub shows these to its admins alone: ${unread.map(s => shown(s.id)).join(", ")}; the sitting reads them.`] : []),
@@ -109,10 +109,11 @@ export const refusal = (what, e, right) => {
 function main() {
   const below = spawnSync("git", ["rev-parse", "--show-prefix"], { encoding: "utf8" });
   if (below.status !== 0 || below.stdout.trim() !== "") { console.error("FAIL: run it from the root of the project's git repository. Mend: cd to the project's root and run node core/scripts/host.mjs again"); return 1; }
-  const repo = repoOf(spawnSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout);
+  const origin = spawnSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout, repo = repoOf(origin);
+  if (namesNoHost(origin)) { console.log("The host was not read: the origin names no host, being none or a folder on this machine, so the steps read on it are not read here; read them where the origin is set, or with this session's own GitHub tools."); return 0; }
   if (!repo) { console.log("The host was not read: the origin is on no github.com, so the steps read on it are left to the project's own host (core/tasks/hosts.md)."); return 0; }
   const root = process.cwd();
-  // (a sync's run reads only: no empty write is sent to learn whether issues can be written, readHost's default)
+  // (a sync's run reads only: whether issues can be written is learnt by GETs alone, #1363)
   console.log(hostReport(hostSteps(root, readHost(project(root), repo))));
   return 0;
 }

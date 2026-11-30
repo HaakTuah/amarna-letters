@@ -12,6 +12,9 @@
 //     with no push for longer than stalled.mjs's hours: draft or ready, its checks, what its description says it waits
 //     on (pr-description.mjs) and for how long, a draft with green checks first; and one whose line and label
 //     needs-owner disagree.
+//   - Pull requests that would merge out of order (look-order.mjs; #553, point 1): a ready one whose line merges after
+//     a line whose pull request is still open, the two changing a file in common; and, in the same issue, a pull request off
+//     the default branch, one that merges into a branch other than the default one (#1118).
 //   - Checks failed on the default branch's newest commit, as GitHub lists that commit's latest check runs, so that
 //     a failure no session saw is still shown (#542; tasks/tests.md, "A check that fails on the default branch has an
 //     owner").
@@ -22,6 +25,8 @@
 //   - Labels and openers to mend (labels.mjs); in GitHub's job, the labels of the core's list made first (#1092); in
 //     the core, beside them, a question or idea from a project that names a rule of the core and leaves its reasons
 //     unsaid (reasons-said.mjs).
+//   - In the core, secret scanning or its push protection off in its public repository (look-host.mjs; #553, point 2),
+//     labelled needs-owner, where the token reads it, else said as not read.
 //   - In a project, the settings only the owner gives that the job's token reads as not given (host.mjs), with each
 //     write GitHub refused the job, labelled needs-owner; the host is read once, and the steps read on it run with
 //     the rest.
@@ -30,9 +35,13 @@
 //   - What the dose makes due (dose.mjs; tasks/cleaning.md): cleaning, while the codebase is not in standard, and an
 //     audit by a reader, which the look labels needs-owner in place of queued where the project is in debt and its
 //     baseline no smaller than at the last audit; in the core alone, the staged cases due (staged.mjs) and what a
-//     role reads at its start, or the queue, standing past its cap (size.mjs; #750, point 6); and of the
+//     role reads at its start, or the queue, standing past its cap (size.mjs; #750, point 6), and a release's trial due
+//     (release-due.mjs; #1413, point 4); and of the
 //     choices that are hard to undo (choices.mjs), the pass over them twice a year, and a sign written in a measure the
 //     shape check keeps, while it holds.
+//   - The orchestrator's lease (lease.mjs; #1106), where one stands: renewed by two sessions, or its holder's wakes more
+//     than an hour apart while builders ran; and a commit of its holder's session that changes more than the progress
+//     file (built-itself.mjs; #1118).
 //   - Once a month, the state report (state-report.mjs, beside this file), opened once and not touched again; and, in a
 //     project, the packages it holds that have gone stale (held.mjs, beside this file, run as a process of its own, since
 //     it asks the registries over the network): no release within the year, gone from their registry, or their
@@ -47,8 +56,7 @@
 //
 //   node core/scripts/look.mjs            the look (GITHUB_REPOSITORY and GH_TOKEN set by GitHub's job; else the
 //                                         clone's origin and gh's own sign-in)
-//   node core/scripts/look.mjs --dry      what it would open, update, reopen or close; it writes nothing (inbox.mjs's
-//                                         asked() may send an empty body, which creates nothing)
+//   node core/scripts/look.mjs --dry      what it would open, update, reopen or close; it writes nothing
 //   node core/scripts/look.mjs --now      a session's run though the record shows one less than SOON hours before
 //   node core/scripts/look.mjs --inbox    where issues cannot be reached, writes what it would open to inbox/
 
@@ -62,13 +70,17 @@ import { auditIsDue, cleaningDue } from "./dose.mjs";
 import { asked, FOLDER, repoOf } from "./inbox.mjs";
 import { check, gather, ghApi, pagesOf, report as labelsReport, sinceHere } from "./labels.mjs";
 import { settingsOf, settingsTask } from "./host.mjs";
-import { hostOf, recordRead, staleOf } from "./look-host.mjs";
+import { hostOf, recordRead, scanningOf, staleOf } from "./look-host.mjs";
 import { reasonsUnsaid } from "./reasons-said.mjs";
 import { pathIn } from "./reading.mjs";
 import { ownerOf } from "./releases.mjs";
 import { READ_MOST, ownFiles } from "./own-files.mjs";
 import { started } from "./started.mjs";
 import { due as capPassed } from "./size.mjs";
+import { splitAsked } from "./look-split.mjs";
+import { dueIssue as trialDue } from "./release-due.mjs";
+import { dueIssue as leaseDue } from "./lease.mjs";
+import { dueIssue as builtItself } from "./built-itself.mjs";
 import { dueIssue as stagedCases } from "./staged.mjs";
 import { line as blindLine, reader as blindSample, shareNow, TITLE as BLIND } from "./blind-sample.mjs";
 import { ownReport } from "./holders.mjs";
@@ -76,8 +88,10 @@ import { before as monthBefore, copies, monthOf, pushWait, readCounts, shape, bo
 import { STEPS, notDone, report as stepsReport } from "./steps.mjs";
 import { MISSED, TITLES } from "./look-kinds.mjs";
 import { idleFinding } from "./look-pulls.mjs";
+import { orderFinding } from "./look-order.mjs";
 import { lateFinding, redFinding, staleFinding } from "./look-checks.mjs";
 import { keepIssues, lastRun, mine, RECORD, slug, toFolder } from "./look-keep.mjs";
+import { parseBounded } from "./guards.mjs";
 
 // What the look is made of stands in the files beside this one, each read for one thing: look-kinds.mjs (the title of
 // each kind of issue), look-pulls.mjs (the pull requests: idle, and the work standing still), look-checks.mjs (the
@@ -96,14 +110,19 @@ export { MISSED } from "./look-kinds.mjs";
 const ownHeld = scripts => { try { return ownReport(process.cwd(), scripts); } catch { return null; } };
 
 // The readers of what else is due, each (ctx) => { title, body, unread, owner } or null, a body of null closing the
-// issue it keeps and `unread` leaving it as it stands: the staged cases (staged.mjs) and a cap passed (size.mjs), in
-// the core alone; the pass over
+// issue it keeps and `unread` leaving it as it stands: the staged cases (staged.mjs), a cap passed (size.mjs) and a
+// release's trial due (release-due.mjs), in the core alone; the orchestrator's lease (lease.mjs), where one stands, and a commit of its holder's beyond the progress file
+// (built-itself.mjs); a file past the split mark whose question stands
+// (look-split.mjs); the pass over
 // the choices that are hard to undo and a sign of theirs that has tripped (choices.mjs); and the cleaning and the audit
 // the dose makes due (dose.mjs); and the blind sample (blind-sample.mjs), whose draw is laid out on the first run of
 // each month. One that says `owner`, true or false, has its issue's state label kept to it:
 // needs-owner where true, else queued; one that gives `requeue`, the key of a line of its lists, has it put back to
 // queued where an update brings a key the issue did not hold (`updating`).
-export const DUE = [stagedCases, capPassed, choicesDue, signs, cleaningDue, auditIsDue, blindSample];
+export const DUE = [stagedCases, capPassed, trialDue, leaseDue, builtItself, splitAsked, choicesDue, signs, cleaningDue, auditIsDue, blindSample];
+
+// What the look gives each reader of what is due: its repository, manifest, time and the owner's account.
+export const dueContext = ({ repo, manifest, at, owner }) => ({ repo, manifest, at, owner });
 
 export const dueNow = (ctx, readers = DUE) => readers.map(read => read(ctx)).filter(Boolean).map(d => ({ title: d.title, what: d.body, unread: d.unread ?? null, owner: d.owner, ...(typeof d.requeue === "function" ? { requeue: d.requeue } : {}) }));
 
@@ -144,12 +163,13 @@ function settingOf(options, manifest) {
   return { ...options, job, carrier, at, manifest, repo, owner, scripts, say };
 }
 
-// Whether issues can be read and written in `repo`, as inbox.mjs asks it; null where GitHub gave no answer.
+// Whether issues can be read and written in `repo`, as inbox.mjs asks it; null where GitHub gave no answer. An origin
+// that names no host, which inbox.mjs leaves unasked, reads here as no: the look's own job always runs on one.
 function reachOf(repo) {
   if (!repo) return { yes: false, why: "its origin is not on github.com" };
   let got = null, refused = false;
-  try { got = JSON.parse(ghApi(`repos/${repo}`)); } catch (e) { refused = /\bHTTP 404\b/.test(String(e.message)); }
-  return got && typeof got === "object" && got.permissions ? asked(repo, got) : refused ? { yes: false, why: "GitHub finds no such repository for this account" } : null;
+  try { got = parseBounded(ghApi(`repos/${repo}`)); } catch (e) { refused = /\bHTTP 404\b/.test(String(e.message)); }
+  return got && typeof got === "object" && got.permissions ? asked(got) : refused ? { yes: false, why: "GitHub finds no such repository for this account" } : null;
 }
 
 function findingsOf(ctx, reach, last) {
@@ -157,11 +177,13 @@ function findingsOf(ctx, reach, last) {
   const findings = [];
   const add = (title, what, unread = null) => findings.push({ title, what, unread });
   const { host, refused } = hostOf(ctx, reach);
-  // pull requests that stand idle, the work standing still, and late review findings
-  idleFinding(repo, add, manifest, owner);
+  // pull requests that stand idle, the work standing still, those that would merge out of order, and late review findings
+  orderFinding({ repo, manifest, pulls: idleFinding(repo, add, manifest, owner) }, add);
   lateFinding(repo, add, at);
   // checks failed on the default branch
   redFinding(repo, add);
+  // secret scanning off, in the core alone (a project's steps and settings read it from the host)
+  findings.push(...scanningOf(ctx));
   // steps of a release not done, in a project
   let stepsLeft = null;
   if (manifest !== null) {
@@ -186,7 +208,7 @@ function findingsOf(ctx, reach, last) {
   // a missed run
   if (last && hoursBetween(last, at) > MISSED) add(TITLES.missed, `The look before this one ran at ${last}, ${hoursBetween(last, at)} h before this run at ${at}: over ${MISSED} h. Find why and mend it, then close this issue: GitHub switches a scheduled workflow off after 60 days with no activity in the repository (\`gh workflow enable\` turns it back on, as an orchestrator's wake does), a run can fail, and an orchestrator that carries the look may not have woken.`);
   // what else is due, as each rule that sets it comes
-  findings.push(...dueNow({ repo, manifest, at }));
+  findings.push(...dueNow(dueContext(ctx)));
   return { findings, stepsLeft };
 }
 
@@ -222,7 +244,7 @@ function main(args) {
 
   // whether issues can be read and written here, as inbox.mjs asks it: no answer, nothing is done
   const reach = reachOf(repo);
-  if (!reach) { say(`The scheduled look could not ask GitHub here (gh is not installed, answers for no account, or gave no answer): nothing was looked at. Run \`node ${scripts}/look.mjs\` where gh answers.`); return 0; }
+  if (!reach) { say(`The scheduled look could not ask GitHub here (gh is not installed, answers for no account, answers for an app's token, such as a GitHub job's, whose grant of \`issues:\` its workflow does not say, or gave no answer): nothing was looked at. Run \`node ${scripts}/look.mjs\` where gh answers.`); return 0; }
 
   // the record, and whether a session's run is due
   let kept = new Map();

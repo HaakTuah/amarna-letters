@@ -19,7 +19,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { counted } from "./file-size.mjs";
 import { FLOOR, FLOOR_WHEN, STEPS, budget, gather, kindsOf, reading, shown, textOf } from "./reading.mjs";
-import { started } from "./started.mjs";
+import { asText } from "./guards.mjs";
+import { guard } from "./mend.mjs";
 
 const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 // A file opened costs this many bytes beside its own: the call that opens it and the frame its answer comes in, about
@@ -39,7 +40,7 @@ const QUIET = { GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GCM_INTERACTIV
 const git = (args, encoding = "utf8") => execFileSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false", ...args],
   { cwd: ROOT, encoding, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...QUIET } });
 // Each line printed, its control characters written out, so that no name a pull request gives starts a line of its own.
-const safe = s => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const safe = s => asText(String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)); // (as text alone; #1348)
 
 // What the total read reads at most, on either tree: a file of this many bytes (past it, its size alone is counted, and
 // its text is not read), this many bytes of all the files' text together, this many rule files and kinds of task, this
@@ -74,8 +75,8 @@ export function tree(rev = null, root = ROOT) {
   };
   let load, list;
   if (!rev) {
-    const real = fs.realpathSync(root);
-    const own = (f, kind) => { try { const p = path.join(root, f); if (fs.realpathSync(p) !== path.join(real, f)) return null; const st = fs.statSync(p); return st[kind]() ? st : null; } catch { return null; } };
+    const real = fs.realpathSync.native(root);
+    const own = (f, kind) => { try { const p = path.join(root, f); if (fs.realpathSync.native(p) !== path.join(real, f)) return null; const st = fs.statSync(p); return st[kind]() ? st : null; } catch { return null; } };
     load = f => { const st = own(f, "isFile"); if (!st) return null; if (st.size > LIMITS.bytes) return { size: st.size }; try { return { buffer: fs.readFileSync(path.join(root, f)) }; } catch { return null; } };
     list = folder => { if (!inside(folder) || !own(folder, "isDirectory")) return []; try { return fs.readdirSync(path.join(root, folder)).filter(f => f.endsWith(".md")).sort().map(f => `${folder}/${f}`).filter(f => own(f, "isFile")); } catch { return []; } };
   } else {
@@ -210,7 +211,7 @@ function own() {
   try { return fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim()) === fs.realpathSync(ROOT); } catch { return false; }
 }
 
-if (started(import.meta.url)) {
+if (guard(import.meta.url)) {
   const args = process.argv.slice(2), at = flag => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
   const known = ["--compare", "--from", "--candidates", "--line"];
   const bad = args.find((a, i) => a.startsWith("--") ? !known.includes(a) : !["--compare", "--from"].includes(args[i - 1]));

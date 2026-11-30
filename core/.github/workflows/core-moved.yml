@@ -36,6 +36,18 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }} # the project's own state, not a sync branch's
           persist-credentials: false # gh below takes its token from GH_TOKEN, and core-moved.mjs reads the public core with none
+      - name: The manifest is a file of the checkout's own, where one stands
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          # (the steps after it read it whole, so it is read only where it is a regular file inside the checkout, within a
+          # mebibyte, a link to one there too, as the scripts' manifestText follows one: anything else would hold a
+          # runner, or read beyond it. The same step stands in core.yml and in each workflow a project calls)
+          [ -e core-manifest.md ] || [ -L core-manifest.md ] || exit 0
+          real=$(realpath -e -- core-manifest.md 2> /dev/null || true) here=$(realpath -e -- .)
+          if [ ! -f core-manifest.md ] || [[ "$real" != "$here"/* ]] || [ "$(stat -L -c %s -- core-manifest.md)" -gt 1048576 ]; then
+            echo "FAIL core-manifest.md is no regular file of this repository's own within a mebibyte (a folder, a device, a pipe, a file past that bound, or a link that leads out of the checkout). Mend: write the manifest as a plain file at the repository's root, as the sync writes it, in place of anything else there."; exit 1
+          fi
       - name: Where the core's copy stands, for the daily look (core-manifest.md's "Core:" line; the core's tasks/repositories.md)
         id: core-at
         run: |
@@ -45,13 +57,13 @@ jobs:
         with:
           node-version-file: ${{ env.CORE_AT }}.node-version # the one exact Node ("Node" in the core's tasks/updates.md)
       - name: The core's packages, installed from its lock files for the daily look at the core (#654; the parser's too, since the dose reads C#'s functions on it, #719)
-        run: if [ -f "${CORE_AT}scripts/install.mjs" ]; then if [ -f "${CORE_AT}.packages/parser/package.json" ]; then node "${CORE_AT}scripts/install.mjs" all; else node "${CORE_AT}scripts/install.mjs"; fi; fi
+        run: if [ -f "${CORE_AT}scripts/install.mjs" ]; then if [ -f "${CORE_AT}.packages/parser/package.json" ]; then node "${CORE_AT}scripts/printer.mjs" node "${CORE_AT}scripts/install.mjs" all; else node "${CORE_AT}scripts/printer.mjs" node "${CORE_AT}scripts/install.mjs"; fi; fi
       - name: One issue while the core is ahead of the project's copy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "$CORE_AT"scripts/core-moved.mjs
+        run: node "$CORE_AT"scripts/printer.mjs node "$CORE_AT"scripts/core-moved.mjs
       - name: The scheduled look, reading no pull request, check or status here (look.yml grants those reads)
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "$CORE_AT"scripts/look.mjs
+        run: node "$CORE_AT"scripts/printer.mjs node "$CORE_AT"scripts/look.mjs

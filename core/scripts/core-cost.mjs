@@ -1,4 +1,4 @@
-// What the core costs a project and what the project gets done beside it (AGENTS.md of the core, "The core is measured
+// What the core costs a project and what the project gets done beside it (core-changes/releases.md of the core, "The core is measured
 // as a feature is"): run in a project's clone, it reads every pull request merged into the default branch (the merge
 // commits on its first-parent line; a pull request merged any other way is not seen; a shallow clone that cannot show every merge is refused, with its
 // mend, #1027) and sorts each by what it
@@ -10,11 +10,12 @@
 // and prints, week by week, how many of each merged, the share that was the core's upkeep (sync and upkeep together)
 // and the lines of its own work that changed. With --split it prints the same for all before a day and all from it
 // on, as for the day the project took the core. Weeks and days are UTC's. With --cost it also reads each pull request's description (gh, page by
-// page) for the line session-cost.mjs prints, and says what a pull request took: the answers and output tokens a
-// session's line rose by since that session's pull request before it. That line was no steady count before
+// page) for the line session-cost.mjs prints, and says what a pull request took: the answers and output tokens of its
+// own share, where the line gives one (#1051), else what its session's line rose by since that session's pull request
+// before it. That line was no steady count before
 // session-cost.mjs kept a tally of its own (a session's record can lose answers, and the line then dropped), and
-// drops still where a tally is lost, so a pull request is priced only where its session's line rose in every part,
-// the rest are counted as not priced, and what is printed is a floor. It reads; it writes nothing and
+// drops still where a tally is lost, so a pull request with no share of its own is priced only where its session's
+// line rose in every part, the rest are counted as not priced, and what is printed is a floor. It reads; it writes nothing and
 // changes nothing. With --cap it reads the same and says the cap of a move that must happen all at once (core/tasks/
 // choices.md, "A move that pays is built in steps"; #515): what the pull requests merged in the 14 days up to the
 // newest merge took; with --pulls, what the pull requests named took, a move's own. Git, gh for --cost, --cap and
@@ -22,10 +23,11 @@
 //
 //   node core/scripts/core-cost.mjs [--since YYYY-MM-DD] [--split YYYY-MM-DD] [--cost] [--cap] [--pulls <n,n,...>]
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { CORE } from "./core-address.mjs";
 import { ruleFiles } from "./rule-files.mjs";
 import { started } from "./started.mjs";
+import { parseBounded } from "./guards.mjs";
+import { dayOf, shallowGap } from "./shallow.mjs";
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const git = args => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
@@ -45,9 +47,6 @@ export function classify(branch, files, rules, ours = true) {
   return "own";
 }
 
-// The day (UTC) a moment falls on, as YYYY-MM-DD, whatever offset it was written with.
-export const dayOf = iso => new Date(iso).toISOString().slice(0, 10);
-
 // The branch whose merges are read: the default branch as the clone knows its origin's, else origin's main, else its
 // own main (the core's projects all name it so: core.yml), by the first of them `has`; never the branch checked out,
 // which may be a task's. Null where there is none of them.
@@ -60,12 +59,16 @@ export function weekOf(iso) {
   return d.toISOString().slice(0, 10);
 }
 
-// The counts of a session-cost line, or null where the text has none.
+// The counts of a session-cost line, or null where the text has none: the session's whole, and as `own` the pull
+// request's own share where the line gives it (#1051), else null.
+const COUNTS = String.raw`([\d,]+) answers[^;]*; tokens in ([\d,]+), cache written ([\d,]+), cache read ([\d,]+), out ([\d,]+)\.`;
+const LINE = new RegExp(String.raw`^Session so far: ${COUNTS}(?: This pull request: ${COUNTS})?`, "mu");
+const countsOf = found => { const [answers, input, written, read, out] = found.map(n => Number(n.replace(/,/g, "")));
+  return [answers, input, written, read, out].every(Number.isSafeInteger) ? { answers, input, written, read, out } : null; };
 export function reading(body) {
-  const m = /^Session so far: ([\d,]+) answers.*?tokens in ([\d,]+), cache written ([\d,]+), cache read ([\d,]+), out ([\d,]+)\./m.exec(String(body ?? ""));
-  if (!m) return null;
-  const [answers, input, written, read, out] = m.slice(1).map(n => Number(n.replace(/,/g, "")));
-  return [answers, input, written, read, out].every(Number.isSafeInteger) ? { answers, input, written, read, out } : null;
+  const m = LINE.exec(String(body ?? ""));
+  const whole = m && countsOf(m.slice(1, 6));
+  return whole && { ...whole, own: m[6] === undefined ? null : countsOf(m.slice(6, 11)) };
 }
 
 // The session a description names (the link a cloud session ends it with: the last, so a link it quotes of another
@@ -82,22 +85,26 @@ export function readings(rows, repo, oldest) {
     .map(([number, , body]) => ({ number, session: sessionOf(body), reading: reading(body) }));
 }
 
-// What each pull request took: `pulls` are { number, session, reading } in any order. A pull request is priced by how
-// far its session's line rose since that session's pull request before it, and only where every part of the line rose
-// or stood: the first of a session, one with no session or no line, and one whose line dropped are not priced. Nor is
-// the one after a pull request of that session with no line, since what rose since the reading before belongs to both.
-// Each priced one: the answers, output tokens and tokens carried in (input, cache written and read) it rose by.
+// What each pull request took: `pulls` are { number, session, reading } in any order. A line that gives the pull
+// request's own share (#1051) prices it by that share, where it holds an answer, whatever its session. Else a pull
+// request is priced by how far its session's line rose since that session's pull request before it, and only where
+// every part of the line rose or stood: the first of a session, one with no session or no line, and one whose line
+// dropped are not priced. Nor is the one after a pull request of that session with no line, since what rose since the
+// reading before belongs to both. Each priced one: the answers, output tokens and tokens carried in (input, cache
+// written and read) it took.
 export function priced(pulls) {
   const last = new Map(), took = new Map();
+  const read = r => r.input + r.written + r.read; // (what went into the answers, the cache included)
   for (const p of [...pulls].sort((a, b) => a.number - b.number)) {
+    const own = p.reading?.own;
+    if (own?.answers) took.set(p.number, { answers: own.answers, out: own.out, into: read(own) });
     if (!p.session) continue;
     if (!p.reading) { last.delete(p.session); continue; }
     const before = last.get(p.session);
     last.set(p.session, p.reading);
-    if (!before) continue;
-    const rose = Object.keys(p.reading).every(k => p.reading[k] >= before[k]);
+    if (!before || own) continue;
+    const rose = ["answers", "input", "written", "read", "out"].every(k => p.reading[k] >= before[k]);
     if (rose && p.reading.answers > before.answers) {
-      const read = r => r.input + r.written + r.read; // (what went into the answers, the cache included)
       took.set(p.number, { answers: p.reading.answers - before.answers, out: p.reading.out - before.out, into: read(p.reading) - read(before) });
     }
   }
@@ -193,20 +200,6 @@ export function repoOf() {
 export const EVERY = { includes: () => true };
 export const rulesFor = (repo, read = ruleFiles) => (repo === CORE ? EVERY : read());
 
-// Why the merges cannot all be read from this clone, or null where they can: a shallow clone holds no merge older than
-// its boundary, and a count from it would pass a part for the whole (#1027). It is shallow and `since` is no day after
-// its newest boundary commit (the clone then holds every merge from `since` on), or none is given. The mend is the
-// words of the failure; the clone is never deepened here, since a reader changes nothing.
-export function shallowGap(since = null) {
-  if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "true") return null;
-  const file = git(["rev-parse", "--git-path", "shallow"]).trim();
-  const days = (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [])
-    .map(sha => dayOf(git(["log", "-1", "--format=%cI", sha]).trim()));
-  const newest = days.sort().at(-1);
-  if (since && newest && since > newest) return null;
-  return `the clone is shallow, so it holds no merge older than its boundary${newest ? ` (${newest})` : ""}${since ? ` and --since ${since} reaches before it` : ""}, and a count from it would pass a part for the whole. Mend: run git fetch --unshallow in this clone, then run the command again`;
-}
-
 // The pull requests merged into the default branch from `since` (a day, or none), as { number, when, kind, lines },
 // and the repository ({ repo, merged }): read from the clone the process runs in, whose root is its directory. It
 // throws where the clone knows no default branch. Without a repository no branch counts as Dependabot's, which it says.
@@ -249,7 +242,7 @@ function tookFrom(repo, merged) {
   for (let page = 1; page <= 200; page++) {
     const out = execFileSync("gh", ["api", `repos/${repo}/pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}`,
       "--jq", ".[] | [.number, (.head.repo.full_name // \"\"), (.body // \"\")] | @json"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 28 });
-    const rows = out.split("\n").filter(Boolean).map(l => JSON.parse(l));
+    const rows = out.split("\n").filter(Boolean).map(l => parseBounded(l));
     pulls.push(...readings(rows, repo, oldest));
     if (rows.length < 100 || rows.some(([number]) => number < oldest)) break;
   }

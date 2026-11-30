@@ -6,7 +6,7 @@
 // cell or one in no such form, a file a cell names that is not there, a tool of the list with no column, a map of the
 // tiers whose part says no day it was read, a carried cell of the row of a session of its own whose file holds no line
 // *Starts a session:* with its day (#492), and a file of a tool's own that no cell names: each part under tools/, each
-// template of the starter kit (init.mjs, beside this file) written into a tool's folder or as a tool's entry file, each
+// template of the starter kit (kit-files.mjs, beside this file) written into a tool's folder or as a tool's entry file, each
 // hook script (holders.mjs's HOOKS), and each file the core holds in a tool's folder, named by itself or by the template
 // that writes it; and a part a column's heading names that does not say how the tool is asked for a review by each way,
 // in the order of tasks/reviews.md, point 1 (WAYS; #397); and a part of tasks/ways.md, a way of running sessions, out
@@ -20,10 +20,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOKS } from "./holders.mjs";
-import { FILES, TEMPLATES } from "./init.mjs";
+import { FILES, TEMPLATES } from "./kit-files.mjs";
 import { ENTRY_FILES } from "./rule-files.mjs";
-import { started } from "./started.mjs";
 import { MODULE as WAYS_MODULE, readWays } from "./ways.mjs";
+import { asText, parseBounded } from "./guards.mjs";
+import { guard } from "./mend.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TABLE = "tasks/tools.md";
@@ -135,10 +136,10 @@ const gitFiles = root => execFileSync("git", ["-C", root, "ls-files", "-z"], { e
 export const openFrom = answer => { const a = typeof answer === "string" && answer.length <= 20 ? answer.trim() : null; return a === "open" ? true : a === "closed" ? false : null; };
 const ghOpen = n => { try { return openFrom(execFileSync("gh", ["api", `repos/{owner}/{repo}/issues/${n}`, "--jq", ".state"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20000 })); } catch { return null; } };
 
-if (started(import.meta.url)) {
-  const tools = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/staged-tools.json"), "utf8")).tools;
+if (guard(import.meta.url)) {
+  const tools = parseBounded(fs.readFileSync(path.join(ROOT, "scripts/staged-tools.json"), "utf8")).tools;
   const r = wrong({ tools, tracked: gitFiles(ROOT), isOpen: process.argv.includes("--open") ? ghOpen : () => null });
   console.log(`The table of what the core offers each tool: ${tools.length} tools, ${r.wrong.length} wrong${r.unread.length && process.argv.includes("--open") ? `; gh could not say whether ${r.unread.map(n => `#${n}`).join(", ")} ${r.unread.length > 1 ? "are" : "is"} open, so nothing fails for ${r.unread.length > 1 ? "them" : "it"}` : ""}.`);
-  for (const w of r.wrong) console.log(`FAIL ${w}`);
+  for (const w of r.wrong) console.log(asText(`FAIL ${w}`)); // (as text alone: a file's name in it is the pull request's; #1348)
   if (r.wrong.length) process.exitCode = 1;
 }

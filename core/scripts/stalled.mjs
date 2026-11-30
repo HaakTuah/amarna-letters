@@ -3,12 +3,15 @@
 // newest commit, and prints those whose branch has had no push for longer than the given hours (HOURS unless --hours
 // says otherwise), oldest first, so that no session's word that a lane is "running" stands in for the clock, each
 // marked where its description holds no hand-off note (tasks/tools.md, "A change of tool loses nothing"; #306), the
-// line "Hand-off:" the fresh builder reads first. Pull requests from a fork and Dependabot's own are no lanes and are
+// line "Hand-off:" the fresh builder reads first, and where its newest commit that is no merge names no next step (tasks/tools.md, "Each
+// pushed commit names its next step"; #1505, point 1), the line "Next:" of that commit's message. Pull requests from a fork and Dependabot's own are no lanes and are
 // left out. Where the way the sessions run through reports their states (tasks/ways.md, "A session's state is read
 // where the way gives it"; #397), --states names a JSON file of each lane's pull request number or branch to its state,
-// one of STATES: a lane given there is printed by that state and never judged by the clock. It prints one line when
-// none has stalled, reads only, posts nothing and always exits 0 where it could read: what to do with a stalled lane
-// stays the orchestrator's. gh and Node's own modules.
+// one of STATES: a lane given there is printed by that state and never judged by the clock. Then it names each lane at
+// its fourth round of review or past it (tasks/reviews.md, point 6, "Loops end by themselves"; #1182), with the mend
+// and the files a finding of such a round names that are unchanged since an earlier round (review-rounds.mjs, loopOf).
+// It prints one line when none has stalled and one when none is in a loop, reads only, posts nothing and always exits
+// 0 where it could read: what to do with a stalled lane stays the orchestrator's. gh and Node's own modules.
 //
 //   node core/scripts/stalled.mjs [--hours N] [--repo owner/name] [--states <file>]
 import { execFileSync } from "node:child_process";
@@ -16,12 +19,18 @@ import fs from "node:fs";
 import { REPO } from "./core-cost.mjs";
 import { parseBounded } from "./guards.mjs";
 import { read } from "./queue.mjs";
+import { reviewEvents } from "./review-comments.mjs";
+import { LOOP, loopLines, loopOf, roundsOf } from "./review-rounds.mjs";
 import { timeOf } from "./moment.mjs";
 import { started } from "./started.mjs";
 
 // A description's hand-off note: a line that opens "Hand-off:", bare, bold, a heading or an item of a list.
 export const HAND_OFF = /^(?:[-*] |#{1,6} )?(?:\*\*)?Hand-off:/mu;
 export const handedOff = body => HAND_OFF.test(typeof body === "string" ? body : "");
+
+// A commit message's next step: a line that opens "Next:" and names something.
+export const NEXT = /^Next: *\S/mu;
+export const namesNext = message => NEXT.test(typeof message === "string" ? message : "");
 
 // How long a lane may go without a push before it counts as stalled, unless --hours says otherwise.
 export const HOURS = 3;
@@ -81,7 +90,7 @@ export function print(lanes, open, hours, given = []) {
   const said = given.length ? [`As the way reports, not judged by the clock: ${given.length} of ${open} open`, ...given.map(l => `  #${l.number} ${plain(l.ref)}: ${l.state} (${plain(l.title)})`)] : [];
   if (!lanes.length) return [`No lane stalled: ${open} open, none ${given.length ? "of the rest " : ""}without a push for over ${hours} h.`, ...said].join("\n");
   return [`Stalled, no push for over ${hours} h: ${lanes.length} of ${open} open`,
-    ...lanes.map(l => `  #${l.number} ${plain(l.ref)}: ${l.waited.toFixed(1)} h since ${l.at} (${plain(l.title)})${handedOff(l.body) ? "" : "; no hand-off note"}`), ...said].join("\n");
+    ...lanes.map(l => `  #${l.number} ${plain(l.ref)}: ${l.waited.toFixed(1)} h since ${l.at} (${plain(l.title)})${handedOff(l.body) ? "" : "; no hand-off note"}${namesNext(l.message) ? "" : "; its newest commit that is no merge names no next step"}`), ...said].join("\n");
 }
 
 // Whether work went on in the last `hours` (a day by default) at `now`: a push to a pull request of the repository's
@@ -91,7 +100,7 @@ export const goesOn = ({ pulls, latest = null, now, hours = 24 }) =>
 
 // The work standing still (roles/orchestrator.md, "Never held back in silence"; #471): the *progress file*'s next line,
 // as its readers read it (queue.mjs's `read`, given `closed`: a closed issue's line skipped, one held for the owner, or
-// waiting on anything open or on a hold, not taken), where no work went on (goesOn) and no notice is open (`notices`,
+// waiting, outside its `after`, on anything open or on a hold, not taken), where no work went on (goesOn) and no notice is open (`notices`,
 // the titles of the open issues that the orchestrator's account opened; one that opens NOTICE is its word to the owner
 // that it holds builders back). The issue numbers that line names first, or null where the work goes on, a notice says
 // why it does not, or no line could be taken.
@@ -101,20 +110,84 @@ export function standingStill({ queue, closed, pulls, notices, now, latest = nul
   return read(String(queue ?? ""), closed).next?.issues ?? null;
 }
 
+// How many merge commits at a branch's head openPulls steps back over to find a commit's message that is no merge's.
+export const MERGES_SKIPPED = 10;
+
 // The open pull requests of `repo`, through `api` (gh api's route and --jq, as main gives it), page by page, since a
-// cloud session's gh cannot follow pages by itself: each { number, title, ref, sha, own, draft, body, labels, at }, `at`
-// the time of its newest commit where its branch is in this repository. Also read by the scheduled look (look.mjs).
+// cloud session's gh cannot follow pages by itself: each { number, title, ref, sha, own, draft, body, labels, base,
+// trunk, at, message }, `base` the branch it merges into and `trunk` the repository's default branch, `at` the time of its newest commit and `message` the message of its newest commit that is no merge (a merge of
+// the base into the branch carries no next step; the first parent is followed, up to MERGES_SKIPPED merges back), where
+// its branch is in this repository. Also read by the scheduled look (look.mjs).
 export function openPulls(repo, api) {
   const pulls = [];
   for (let page = 1; page <= 50; page++) {
     const rows = api(`repos/${repo}/pulls?state=open&per_page=100&page=${page}`,
-      ".[] | [.number, .title, .head.ref, .head.sha, ((.head.repo.full_name // \"\") | ascii_downcase), .draft, (.body // \"\"), [.labels[].name]] | @json")
-      .split("\n").filter(Boolean).map(l => JSON.parse(l));
-    for (const [number, title, ref, sha, from, draft, body, labels] of rows) pulls.push({ number, title, ref, sha, own: from === repo.toLowerCase(), draft, body, labels });
+      ".[] | [.number, .title, .head.ref, .head.sha, ((.head.repo.full_name // \"\") | ascii_downcase), .draft, (.body // \"\"), [.labels[].name], (.base.ref // \"\"), (.base.repo.default_branch // \"\")] | @json")
+      .split("\n").filter(Boolean).map(l => parseBounded(l));
+    for (const [number, title, ref, sha, from, draft, body, labels, base, trunk] of rows) pulls.push({ number, title, ref, sha, own: from === repo.toLowerCase(), draft, body, labels, base, trunk });
     if (rows.length < 100) break;
   }
-  for (const p of pulls) if (p.own && /^[0-9a-f]{40}$/.test(p.sha)) p.at = api(`repos/${repo}/commits/${p.sha}`, ".commit.committer.date").trim();
+  for (const p of pulls) {
+    if (!p.own || !/^[0-9a-f]{40}$/.test(p.sha)) continue;
+    let sha = p.sha;
+    for (let step = 0; step < MERGES_SKIPPED + 1; step++) {
+      let answer;
+      try { answer = api(`repos/${repo}/commits/${sha}`, '(.commit.committer.date // "") + " " + ((.parents | length) | tostring) + " " + (.parents[0].sha // "") + "\\n" + (.commit.message // "")'); } catch (e) {
+        if (step === 0) throw e;
+        break; // (a parent that cannot be read: the message read so far stands)
+      }
+      const [head, ...message] = answer.split("\n");
+      const [at, parents = "1", first = ""] = head.trim().split(" ");
+      if (step === 0) p.at = at;
+      p.message = message.join("\n");
+      if (!(Number(parents) >= 2) || !/^[0-9a-f]{40}$/.test(first)) break;
+      sha = first;
+    }
+  }
   return pulls;
+}
+
+// The rows of a list GitHub gives a page at a time, through `api` as openPulls takes it, each row a line of JSON that
+// `jq` writes; up to `most` pages.
+export function paged(api, route, jq, most = 30) {
+  const rows = [];
+  for (let page = 1; page <= most; page++) {
+    const got = api(`${route}${route.includes("?") ? "&" : "?"}per_page=100&page=${page}`, jq).split("\n").filter(Boolean).map(l => parseBounded(l));
+    rows.push(...got);
+    if (got.length < 100) break;
+  }
+  return rows;
+}
+
+// The files changed from `sha` to `head` (git diff <sha> <head>), read from GitHub's comparison of the two, or null
+// where it cannot tell: `sha` is not behind `head` alone (a branch rewritten), or the comparison holds GitHub's most,
+// 300 files, or more. A file renamed counts under both its names.
+export function changedSince(repo, api, sha, head) {
+  let got;
+  try { got = parseBounded(api(`repos/${repo}/compare/${sha}...${head}`, '[.status, .behind_by, (.files | length), [.files[] | .filename, (.previous_filename // empty)]] | @json')); } catch { return null; }
+  const [status, behind, count, files] = Array.isArray(got) ? got : [];
+  return ["ahead", "identical"].includes(status) && behind === 0 && count < 300 && Array.isArray(files) ? new Set(files) : null;
+}
+
+// The lanes, as openPulls gives them, at round LOOP of review or past it (tasks/reviews.md, point 6, "Loops end by
+// themselves"; #1182), each with loopOf's answer, or a problem where its comments, commits or files could not be read.
+// The reviews counted are those review-record.mjs counts, posted by `owner`'s account or Codex's. Reads only.
+export function loops(repo, api, pulls, owner) {
+  const out = [];
+  for (const p of pulls.filter(p => p.own && !String(p.ref).startsWith("dependabot/") && /^[0-9a-f]{40}$/.test(p.sha))) {
+    try {
+      const user = '{login: .user.login, type: .user.type}';
+      const comments = paged(api, `repos/${repo}/issues/${p.number}/comments`, `.[] | {at: .created_at, user: ${user}, body} | @json`);
+      const inline = paged(api, `repos/${repo}/pulls/${p.number}/comments`, `.[] | {in_reply_to_id, at: .created_at, commit_id, original_commit_id, path, user: ${user}, body} | @json`);
+      const commits = paged(api, `repos/${repo}/pulls/${p.number}/commits`, ".[] | {sha, at: .commit.committer.date, parents: [.parents[] | {sha}]} | @json", 3);
+      const events = reviewEvents(comments, inline, owner);
+      if (roundsOf(events, commits).rounds < LOOP) continue;
+      const own = new Set(paged(api, `repos/${repo}/pulls/${p.number}/files`, ".[] | .filename | @json"));
+      const kept = events.map(e => ({ ...e, files: (e.files ?? []).filter(f => own.has(f)) }));
+      out.push({ number: p.number, title: p.title, ...loopOf(kept, commits, sha => changedSince(repo, api, sha, p.sha)) });
+    } catch (e) { out.push({ number: p.number, title: p.title, problem: String(e.message ?? e).split("\n")[0].slice(0, 200) }); }
+  }
+  return out;
 }
 
 function main(args) {
@@ -133,6 +206,7 @@ function main(args) {
   const api = (path, jq) => execFileSync("gh", ["api", path, "--jq", jq], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 });
   const pulls = openPulls(repo, api);
   console.log(print(stalled(pulls, Date.now(), hours, states), pulls.length, hours, reported(pulls, states)));
+  console.log(loopLines(loops(repo, api, pulls, repo.split("/")[0]), plain));
 }
 
 if (started(import.meta.url)) main(process.argv.slice(2));

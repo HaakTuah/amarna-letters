@@ -1,4 +1,4 @@
-// The one process that takes the core into a repository (#1083; AGENTS.md, "One process takes the core in"): run from a
+// The one process that takes the core into a repository (#1083; core-changes/projects.md, "One process takes the core in"): run from a
 // project's root, by the starter kit (init.mjs) and by every sync (sync.mjs), it writes what the core owns, from the
 // kit's templates of the copy it lies in and what the project holds (fresh.mjs, `kind`), so that a new project and one
 // at any earlier copy end in the same state, and run again it changes nothing. The core owns three kinds of file:
@@ -40,11 +40,13 @@ import { fileURLToPath } from "node:url";
 import { copyAt } from "./workflow-calls.mjs";
 import { fresh, kind } from "./fresh.mjs";
 import { BLOCKS, CORE_YML, FOLDED, blockOf, converged, dropped, keysMerged, lf, marked, stubOf, whole } from "./core-owned.mjs";
-import { NAME, TEMPLATES, linked, named } from "./init.mjs";
+import { NAME, linked, named } from "./init.mjs";
+import { TEMPLATES } from "./kit-files.mjs";
 import { configs, plain, project } from "./steps.mjs";
 import { where as shapeAt } from "./shape.mjs";
 import { Unwritten, writable } from "./step-writers.mjs";
 import { inside } from "./step-paths.mjs";
+import { asText } from "./guards.mjs";
 import { started } from "./started.mjs";
 import { requiredOf } from "./schemas.mjs";
 
@@ -196,7 +198,7 @@ function applied(root, write, remove) {
 
 // core.yml's check: of the paths the pull request changed against `base`, each the core marks (a whole file whose first
 // line is the core's mark, a rule file holding the core's part) must be as this copy writes it. What the pull request
-// did not change is never read, so nothing that stood fails here (AGENTS.md, "Nothing locks a project").
+// did not change is never read, so nothing that stood fails here (core-changes/projects.md, "Nothing locks a project").
 function check(p, base) {
   if (!base) { console.log("the core's files and parts are read on a pull request alone: nothing to read"); return; }
   const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", `${base}...HEAD`], { cwd: p.root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter(Boolean);
@@ -205,8 +207,9 @@ function check(p, base) {
   const { kit } = kits(p, null, k);
   const read = kit.filter(([to]) => changed.includes(to) && !p.differences.some(l => l.includes(`"${to}"`))).map(([to, want]) => [to, judged(p, base, to, want)]);
   const wrong = read.filter(([, j]) => j === "wrong").map(([to]) => to);
-  for (const [to] of read.filter(([, j]) => j === "stale")) console.log(`${to}: ${BLOCKS.includes(to) ? "the core's part of it" : "the core's file"} stood otherwise than the core writes it before this pull request, which ${BLOCKS.includes(to) ? "left that part as it was" : "did not bring it nearer"}: reported, not failed. Mend, in a task: run \`node ${copyAt(p)}scripts/converge.mjs --write\` and commit what it writes.`);
-  for (const to of wrong) console.log(`FAIL ${to}: ${BLOCKS.includes(to) ? "the core's part of it" : "the core's file"} is not as the core writes it for this project at its pin. Mend: run \`node ${copyAt(p)}scripts/converge.mjs --write\`, which writes it again, and commit it; or, to keep the change as the project's own, ${BLOCKS.includes(to) ? "write it outside the core's part" : "take out its first line, the core's mark, and name the file in core-manifest.md's \"Differences\" on the owner's word"}.`);
+  // (each path as text alone, where the manifest places it; #1348)
+  for (const [to] of read.filter(([, j]) => j === "stale")) console.log(`${asText(to)}: ${BLOCKS.includes(to) ? "the core's part of it" : "the core's file"} stood otherwise than the core writes it before this pull request, which ${BLOCKS.includes(to) ? "left that part as it was" : "did not bring it nearer"}: reported, not failed. Mend, in a task: run \`node ${copyAt(p)}scripts/converge.mjs --write\` and commit what it writes.`);
+  for (const to of wrong) console.log(`FAIL ${asText(to)}: ${BLOCKS.includes(to) ? "the core's part of it" : "the core's file"} is not as the core writes it for this project at its pin. Mend: run \`node ${copyAt(p)}scripts/converge.mjs --write\`, which writes it again, and commit it; or, to keep the change as the project's own, ${BLOCKS.includes(to) ? "write it outside the core's part" : "take out its first line, the core's mark, and name the file in core-manifest.md's \"Differences\" on the owner's word"}.`);
   if (wrong.length) process.exitCode = 1;
   else console.log("the core's files and parts the pull request changed are as the core writes them");
 }

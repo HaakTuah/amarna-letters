@@ -1,4 +1,4 @@
-// What a release asks of a project, step by step (AGENTS.md, "Nothing locks a project"; core archive 215): each entry
+// What a release asks of a project, step by step (core-changes/projects.md, "Nothing locks a project"; core archive 215): each entry
 // of the sync notes (sync-notes.mjs, beside this file) has a step, by the entry's lead (its date and its name), with
 // roughly what it costs and how it is told done, in a file of its own in steps/ beside this file, named as the entry's
 // file is. A step is told done one of four ways, each exact and none by guessing:
@@ -52,8 +52,8 @@ export { COST, plain } from "./step-checks.mjs";
 export { MOVED_GLOB, MOVED_GLOBS, NEW_GLOBS, moved } from "./step-checks-moved.mjs";
 export { callers } from "./step-checks-ready.mjs";
 
-// The entries' leads, in the order the notes hold them: "12 November 2026, builders named by role".
-export const leads = text => [...String(text).matchAll(/^- \*\*([^*]+?)\.\*\*/gm)].map(m => m[1]);
+// The entries' leads, in the order the notes hold them: "12 November 2026, builders named by role" (sync-notes.mjs).
+export { leads } from "./sync-notes.mjs";
 
 // The project at `root`, as the checks read it: its files as git lists them (committed or not, ignored ones left out),
 // a file's text (null where it is not there), its manifest's slots and differences, and its workflows' YAML.
