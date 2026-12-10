@@ -29,21 +29,26 @@
 //   node core/scripts/code-scan.mjs --install [--base <commit>]     before the check, in its job: a step of core.yml
 //   node core/scripts/code-scan.mjs [--base <commit>] [--description <file>]
 //        (the description from the file, or else from PR_BODY; the engine from the core's .packages/pypi/semgrep/bin)
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
-import { copyAside } from "./core-path.mjs";
-import { leadsOut, logged, opener } from "./guards.mjs";
-import { MEND, guard } from "./mend.mjs";
+import { copyAside, underCopy } from "./core-path.mjs";
+import { leadsOut, logged, opener, withMark } from "./guards.mjs";
+import { guard } from "./mend.mjs";
 import { pypiFile, pypiNotInstalled, pypiUnreached } from "./packages.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
+import { MIB, coreText, ownText, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 // The engine's version, as the core's .packages/requirements.txt names it: the one place it is written.
 const VERSION = (() => {
-  try { return /^semgrep==(\S+)/mu.exec(fs.readFileSync(new URL("../.packages/requirements.txt", import.meta.url), "utf8"))?.[1]; } catch { return undefined; }
+  try { return /^semgrep==(\S+)/mu.exec(coreText(".packages/requirements.txt"))?.[1]; } catch { return undefined; }
 })() ?? "(no version named)";
 const KINDS = /\.(?:[cm]?js|jsx|ts|tsx|cs|py)$/u;
 const RULES = fileURLToPath(new URL("code-scan.yml", import.meta.url));
@@ -63,13 +68,13 @@ const CODEQL = new RegExp(`^${CORE.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}/\\.g
  *  where one is given, a commit the change cannot edit, else from the work tree; each workflow parsed, and only a
  *  job's `uses:` counted, so no text elsewhere in a workflow counts as a call. */
 export function hostScans(root, base = null) {
-  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, stdio: ["ignore", "pipe", "ignore"] });
+  const git = (...a) => gitExec(a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, stdio: ["ignore", "pipe", "ignore"] });
   const dir = path.join(root, ".github", "workflows");
   let texts;
   try {
     texts = base
       ? git("ls-tree", "-z", "--name-only", `${base}:.github/workflows`).split("\0").filter(n => /\.ya?ml$/u.test(n)).map(n => git("show", `${base}:.github/workflows/${n}`))
-      : fs.readdirSync(dir).filter(n => /\.ya?ml$/u.test(n)).map(n => fs.readFileSync(path.join(dir, n), "utf8"));
+      : fs.readdirSync(dir).filter(n => /\.ya?ml$/u.test(n)).map(n => readOwn(path.join(dir, n), { root }));
   } catch { return false; }
   return texts.some(text => {
     let jobs;
@@ -82,10 +87,10 @@ export function hostScans(root, base = null) {
  *  tracked one; each of a kind it
  *  reads, a plain file inside the project, and none of the core's copy, which the core's own scan reads. */
 export function targets(root, base) {
-  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
+  const git = (...a) => gitExec(a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
   const listed = base ? git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=AMT", base, "HEAD") : git("ls-files", "-z");
   const copy = copyAside(root); // (none in the core's own repository: core-path.mjs)
-  return listed.filter(f => KINDS.test(f) && !(copy && f.startsWith(copy)) && !leadsOut(root, path.join(root, f)) && fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile());
+  return listed.filter(f => KINDS.test(f) && !underCopy(f, copy) && !leadsOut(root, path.join(root, f)) && fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile());
 }
 
 /** The lines the change adds to each file, from git's diff of that file alone with no context, its name taken
@@ -94,7 +99,7 @@ export function targets(root, base) {
 export function addedLines(root, base, files) {
   const out = new Map();
   for (const file of files) {
-    const diff = execFileSync("git", ["--literal-pathspecs", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, "HEAD", "--", file], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+    const diff = gitExec(["--literal-pathspecs", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base, "HEAD", "--", file], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
     const lines = new Set();
     for (const hunk of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu)) {
       for (let n = Number(hunk[1]), i = 0; i < Number(hunk[2] ?? 1); i++) lines.add(n + i);
@@ -170,7 +175,8 @@ export function unreadListed(text) {
  *  spaces made one, so that the same finding is known at the base and at the head wherever it moved, and whatever
  *  else changed on its lines. */
 function keyOf(root, f, texts) {
-  if (!texts.has(f.file)) { try { texts.set(f.file, fs.readFileSync(path.join(root, f.file))); } catch { texts.set(f.file, Buffer.alloc(0)); } }
+  // (within 256 mebibytes, as the base's blob is read: the engine scans a file of any size)
+  if (!texts.has(f.file)) texts.set(f.file, ownText(path.join(root, f.file), { root, bound: 256 * MIB, bytes: true }) ?? Buffer.alloc(0));
   const code = texts.get(f.file).subarray(f.from ?? 0, f.to ?? 0).toString("utf8").replace(/\s+/gu, " ").trim();
   return `${f.file}\0${f.rule}\0${code}`;
 }
@@ -178,7 +184,7 @@ function keyOf(root, f, texts) {
 /** The files the change renames, from git's own reading of renames: Map(new path → its path at the base). */
 export function renamedFrom(root, base) {
   const out = new Map();
-  const parts = execFileSync("git", ["diff", "-z", "--name-status", "-M", "--diff-filter=R", base, "HEAD"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0");
+  const parts = gitExec(["diff", "-z", "--name-status", "-M", "--diff-filter=R", base, "HEAD"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0");
   for (let i = 0; i + 2 < parts.length; i += 3) if (/^R\d*$/u.test(parts[i])) out.set(parts[i + 2], parts[i + 1]);
   return out;
 }
@@ -192,7 +198,7 @@ function stoodAt(dir, root, base, files, until) {
   try {
     const held = files.filter(f => {
       let bytes;
-      try { bytes = execFileSync("git", ["cat-file", "blob", `${base}:${was.get(f) ?? f}`], { cwd: root, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return false; }
+      try { bytes = gitExec(["cat-file", "blob", `${base}:${was.get(f) ?? f}`], { cwd: root, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return false; }
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
       fs.writeFileSync(path.join(tmp, f), bytes);
       return true;
@@ -217,12 +223,12 @@ export function verdicts(findings, { root, base, stood, added, explained }) {
     if (!base) { lines.push(`- reported: ${at}: ${what}, with no base to read a change against`); continue; }
     if ((left.get(key) ?? 0) > 0) { left.set(key, left.get(key) - 1); lines.push(`- reported, not failed: ${at}: ${what}, which stood before this change`); continue; }
     if (explained.has(`${f.file}:${f.line}`)) { lines.push(`- passed: ${at}: ${what}, listed in the description as a false alarm, for the security review to confirm`); continue; }
-    fails.push(`FAIL: ${at}: ${what}, which this change brings (the base held no such finding). ${MEND}change the code so that no input reaches it (a fixed command or its arguments as a list, SQL with parameters, a path checked to stay inside its folder, no BinaryFormatter or pickle on what comes in), and so that no text is run as code (a function called, never eval, new Function or a timer given a string); or, where it is a false alarm, add to the pull request's description a line "Scan false alarm: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`);
+    fails.push(own`FAIL: ${at}: ${what}, which this change brings (the base held no such finding). Mend: change the code so that no input reaches it (a fixed command or its arguments as a list, SQL with parameters, a path checked to stay inside its folder, no BinaryFormatter or pickle on what comes in), and so that no text is run as code (a function called, never eval, new Function or a timer given a string); or, where it is a false alarm, add to the pull request's description a line "Scan false alarm: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`);
   }
   return { lines, fails };
 }
 
-const UNREAD_MEND = at => `${MEND}mend the file so the engine reads it (one past the engine's 30 seconds for a rule, split; one it cannot parse, made valid), or, where it must stay so, add to the pull request's description a line "Scan unread: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`;
+const UNREAD_MEND = at => own`Mend: mend the file so the engine reads it (one past the engine's 30 seconds for a rule, split; one it cannot parse, made valid), or, where it must stay so, add to the pull request's description a line "Scan unread: \`${at}\`, <why>" for its security review to confirm (floor rule 9)`;
 
 /** The lines for what the engine did not read whole: with a base, each file it did not read fails, unless the
  *  description lists it as unread; a listed file it read whole is said, since the listing excuses nothing there; a
@@ -280,7 +286,7 @@ function engineDir() {
  *  { lines, failed }; null where it reads them. */
 function readsNone(files, base, most) {
   if (!files.length) return { lines: [`code scan: no file of the kinds it reads ${base ? "changed" : "tracked"}`], failed: false };
-  if (base && files.length > most.files) return { lines: [`FAIL: code scan: the change adds or alters ${files.length} files of the kinds it reads, past the ${most.files} one scan reads, so it read none of them. ${MEND}split the pull request so that each adds or alters at most ${most.files} such files, and run it again`], failed: true };
+  if (base && files.length > most.files) return { lines: [own`FAIL: code scan: the change adds or alters ${files.length} files of the kinds it reads, past the ${most.files} one scan reads, so it read none of them. Mend: split the pull request so that each adds or alters at most ${most.files} such files, and run it again`], failed: true };
   return null;
 }
 
@@ -288,7 +294,7 @@ function readsNone(files, base, most) {
  *  scan's time, or on a file it stops on); with none, a line that decides nothing. */
 function unanswered(got, base) {
   if (!base) return { lines: [`code scan: did not run: ${got.failed}; it decides nothing`], failed: false };
-  const mend = got.late ? `${MEND}split the pull request so that each scan reads fewer files, or split the files it stops on, and run it again` : `${UNREAD_MEND("<path>")}, naming the file it stops on (run the scan on each)`;
+  const mend = got.late ? own`Mend: split the pull request so that each scan reads fewer files, or split the files it stops on, and run it again` : `${UNREAD_MEND("<path>")}, naming the file it stops on (run the scan on each)`;
   return { lines: [`FAIL: code scan: ${got.failed}, on the files this change adds or alters. ${mend}`], failed: true };
 }
 
@@ -323,10 +329,10 @@ if (guard(import.meta.url)) {
   if (args.includes("--install")) {
     const why = installNot(process.cwd(), base);
     if (why) console.log(`semgrep ${VERSION}: not installed: ${why}`);
-    else process.exitCode = spawnSync(process.execPath, [fileURLToPath(new URL("install.mjs", import.meta.url)), "pypi"], { stdio: "inherit" }).status ?? 1;
+    else process.exitCode = spawnSync(process.execPath, [fileURLToPath(new URL("install.mjs", import.meta.url)), "pypi"], { env: withMark(), stdio: "inherit" }).status ?? 1;
   } else {
     const file = opt("--description");
-    const description = file ? fs.readFileSync(file, "utf8") : process.env.PR_BODY ?? "";
+    const description = file ? readOwn(file, { root: path.dirname(file) }) : process.env.PR_BODY ?? "";
     const { lines, failed } = scan(process.cwd(), { base, description });
     for (const l of lines) console.log(l);
     process.exitCode = failed ? 1 : 0;

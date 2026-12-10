@@ -180,20 +180,24 @@ player can choose to use.
   protocol's version raised when its messages change, which an older client refuses as floor topic 5 says ("A reader
   refuses a version it does not know").
 - **Players always play the newest version:** the one built from the default branch's newest commit whose checks all
-  passed, published within one run of its merge (floor rule 12).
+  passed, published within one run of its merge (floor rule 12); the general form, and the check after a release:
+  `tasks/keeps-working.md`.
   - Opening the game starts its newest version; where it cannot load itself anew, the game says a newer one is out, with
     one click to play it.
   - A version that only fixes or looks different takes over by itself as soon as it interrupts no game in play (between
     rounds, at a turn of the game's clock, or at the next launch); one that changes play waits until the game in play
     ends or the game is next opened.
   - A saved game opened in a newer version carries on in the newer rules, and its log marks where they changed.
-- **Same seed, same game.** A game replays exactly from its seed within one version of its
+- **Same seed, same game.** The general form: "A failure can be replayed from what it left" (`tasks/keeps-working.md`).
+  A game replays exactly from its seed within one version of its
   rules, and where people or language models play, from its log of every input and every model answer, the model and its
   prompts counting as part of the version:
   - a change that should change no play proves it by the same seeds and logs;
   - an optimization that changes decisions proves, on fresh seeds, that nothing a player would notice did (skill,
     styles, feel and look, within noise);
-  - one that changes play says what it changes and starts a new version.
+  - one that changes play says what it changes and starts a new version;
+  - one made for speed, of either kind, shows its numbers before and after, against a game's *speed budget* (the time
+    of a frame and of a turn's computing): `tasks/keeps-working.md`.
   - A game whose rules changed while it was played replays exactly only from the change on.
 - **The polish lane** also takes its finds from whole games watched at top speed, on a phone and on desktop, and proves
   play unchanged by "Same seed, same game".

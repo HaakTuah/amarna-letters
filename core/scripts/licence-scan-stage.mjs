@@ -1,13 +1,16 @@
 // The staged project the licence check's tests run on (tests/licence-scan-test.mjs, licence-yes-test.mjs, licence-scan-limits-test.mjs, licence-scan-pins-test.mjs, licence-distribution-test.mjs and licence-fetch-*-test.mjs, beside this
 // file): a small project, written into a fresh temporary git repository for each case, with the changes a case makes to
 // it, and the check's failures on it (every name invented).
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CORE } from "./core-address.mjs";
 import { scratchDir } from "./scratch-core.mjs";
 import { check, loadConfig } from "./licences.mjs";
 import { parseBounded } from "./guards.mjs";
+import { readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+guardProcess();
 
 let failed = 0;
 export const ok = (cond, what, more = "") => { console.log(`${cond ? "ok  " : "FAIL"} ${what}`); if (!cond) { failed++; if (more) console.log(more); } };
@@ -41,22 +44,24 @@ export const PROJECT = {
 
 /** A fresh copy of the project, changed by `change(dir)`, and the check's failures on it (or the error it throws); with
  *  `before`, the project changed by it is committed first as the pull request's base. */
-export function run(change = () => {}, before = null) {
+// (`baseConfig`: the config as the base held it is given to the check, as a pull request's run gives it)
+export function run(change = () => {}, before = null, baseConfig = false) {
   // (the project is a folder inside the scratch folder, which holds the owner file beside it, so the check reads none)
   const scratch = scratchDir("licences-test-"), dir = path.join(scratch, "project");
   fs.mkdirSync(dir);
   try {
     for (const [f, text] of Object.entries(PROJECT)) { fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); }
-    execFileSync("git", ["init", "-q"], { cwd: dir });
+    gitExec(["init", "-q"], { cwd: dir });
     if (before) {
       before(dir);
-      execFileSync("git", ["add", "-A"], { cwd: dir });
-      execFileSync("git", ["-c", "user.name=Moss", "-c", "user.email=moss@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base"], { cwd: dir });
+      gitExec(["add", "-A"], { cwd: dir });
+      gitExec(["-c", "user.name=Moss", "-c", "user.email=moss@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base"], { cwd: dir });
     }
     change(dir);
-    execFileSync("git", ["add", "-A"], { cwd: dir });
-    const { failures } = check(loadConfig(path.join(dir, "licences.json")), dir, before ? "HEAD" : null);
-    return failures;
+    gitExec(["add", "-A"], { cwd: dir });
+    const then = before && baseConfig ? parseBounded(gitExec(["show", "HEAD:licences.json"], { cwd: dir, encoding: "utf8" })) : null;
+    const { failures, reports } = check(loadConfig(path.join(dir, "licences.json")), dir, before ? "HEAD" : null, then);
+    return Object.assign(failures, { reports }); // (the reports ride on the list, for a test that reads them)
   } catch (e) {
     return [`threw: ${e.message}`];
   } finally {
@@ -65,7 +70,7 @@ export function run(change = () => {}, before = null) {
 }
 export const write = (f, text) => (dir) => { fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 export const append = (f, text) => (dir) => fs.appendFileSync(path.join(dir, f), text);
-export const json = (f, edit) => (dir) => { const p = path.join(dir, f), j = parseBounded(fs.readFileSync(p, "utf8")); edit(j); fs.writeFileSync(p, JSON.stringify(j)); };
+export const json = (f, edit) => (dir) => { const p = path.join(dir, f), j = parseBounded(readOwn(p, { root: dir })); edit(j); fs.writeFileSync(p, JSON.stringify(j)); };
 export const entry = (e) => json("audit.json", (j) => j.entries.push(e));
 export const LOCK = (license) => (dir) => {
   write("package.json", JSON.stringify({ name: "bark", dependencies: { "mossgrip-lib": "1.0.0" } }))(dir);
