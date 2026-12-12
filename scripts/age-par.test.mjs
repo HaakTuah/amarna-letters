@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FixedPowers, rankAmong } from "@amarna/engine";
-import { checks, nearest, recorded, score } from "./age-par.mjs";
+import { checks, cohort, nearest, recorded, score } from "./age-par.mjs";
 
 const vector = value => Object.fromEntries(FixedPowers.map(p => [p, value]));
 
@@ -36,4 +36,11 @@ test("a rising power or a character can beat a king, size and numeric id can eac
   assert.equal(score(game, perfect)[0].power, "Elam");
   assert.equal(score(game, perfect, 0)[0].power, null);
   assert.equal(score(game, { Elam: rankAmong([0, 1], 0.01) })[0].power, "risen");
+});
+
+test("the same complete seed block is used regardless of file order", () => {
+  const games = [{ seed: 10 }, { seed: 9 }];
+  assert.deepEqual(cohort(games, 9, 2), [games[1], games[0]]);
+  assert.throws(() => cohort(games, 9, 3));
+  assert.throws(() => cohort([games[1], games[1]], 9, 2));
 });

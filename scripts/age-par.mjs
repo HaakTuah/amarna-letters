@@ -78,7 +78,6 @@ export function checks(game, fresh) {
   const pool = fresh.filter(g => g.seed !== game.seed);
   const byBand = pool.filter(g => band(g.turn) === band(game.turn));
   const reached = pool.filter(g => g.turn >= game.turn);
-  const near = nearest(pool, game.turn, 30);
   const random = Rng.for(1028, game.seed, "control").shuffle(pool);
   return {
     shipped: undefined,
@@ -86,9 +85,6 @@ export function checks(game, fresh) {
     raw: reference(pool, undefined, true),
     band: reference(byBand),
     randomBand: reference(random.slice(0, byBand.length)),
-    near: reference(near),
-    reverse: reference(nearest(pool, game.turn, 30, -1)),
-    random30: reference(random.slice(0, 30)),
     season: reached.length ? reference(reached, game.turn) : null,
     randomSeason: reached.length ? reference(random.slice(0, reached.length)) : null,
   };
@@ -107,7 +103,7 @@ function result(game, par) {
     tied: first.score === board[1]?.score,
     rounded: fmt(first.score, "0.00") === fmt(board[1].score, "0.00"),
     equalRank: pure[0].score === pure[1]?.score,
-    sizeDecides: pure[0].id !== first.id,
+    noSize: pure[0], sizeDecides: pure[0].id !== first.id,
     extrapolated: par && par[first.power] && game.growth[first.power] > par[first.power].at(-1),
     perfect: first.rank === 1,
     missing: par && par[first.power]?.at(-1) === 0,
@@ -121,13 +117,13 @@ const groups = games => [0, 1, 2].map(b => games.filter(g => band(g.turn) === b)
 const who = x => x.power ?? "character";
 const wins = (games, method, p) => count(games, g => who(g[method].first) === p);
 
-function summary(games, method) {
+function summary(games, method, base = "pooled") {
   const rows = games.map(g => g[method]);
   if (!rows.length) return;
   const n = rows.map(x => x.n);
   const frequencies = ["tied", "rounded", "equalRank", "sizeDecides", "extrapolated", "perfect", "missing"]
     .map(k => method === "shipped" && ["extrapolated", "missing"].includes(k) ? "-" : count(rows, x => x[k]));
-  const changed = count(games, g => g[method].first.id !== g.pooled.first.id);
+  const changed = count(games, g => g[method].first.id !== g[base].first.id);
   const kings = count(rows, x => GreatKings.includes(x.first.power));
   const other = count(rows, x => x.first.power && !FixedPowers.includes(x.first.power));
   const range = method === "shipped" ? "-" : [Math.min(...n), Math.max(...n)].join("-");
@@ -156,25 +152,49 @@ function chance(games) {
     (1 + count(nulls, x => x >= observed)) / (nulls.length + 1));
 }
 
+// Leave-one-out can mechanically centre the ranks within each age group.
+// Freeze a training half, then shuffle only its age labels as a size-matched null.
+function validation(train, test) {
+  const random = Rng.for(1028, 1, "training labels");
+  const statistic = tables => rms(gaps(test.map(g => ({
+    turn: g.turn, trial: { rank: ranks(g, tables[band(g.turn)]) },
+  })), "trial"));
+  const fit = draw => groups(draw.map((g, i) => ({ growth: g.growth, turn: train[i].turn })))
+    .map(xs => reference(xs));
+  const observed = statistic(fit(train));
+  const nulls = Array.from({ length: 999 }, () => statistic(fit(random.shuffle(train)))).sort(numeric);
+  console.log("frozen train and test by age", ...[train, test].map(xs => groups(xs).map(a => a.length)));
+  console.log("test RMS pooled, by age, shuffled p05/median, p", ...[
+    statistic(Array(3).fill(reference(train))), observed, nulls[49], nulls[499],
+    (1 + count(nulls, x => x <= observed)) / (1 + nulls.length),
+  ].map(display));
+}
+
 function tables(games) {
   console.log("games by age", ...groups(games).map(xs => xs.length));
   console.log("method games n vs-pool great risen character tied rounded pureTie size above perfect noSurvivors");
-  for (const key of ["shipped", "pooled", "raw", "band", "randomBand", "near", "random30", "season", "randomSeason"]) {
+  for (const key of ["shipped", "pooled", "raw", "band", "randomBand", "season", "randomSeason"]) {
     summary(games.filter(g => g[key]), key);
   }
+  const supported = games.filter(g => g.season?.n >= 10);
+  if (supported.length) {
+    console.log("same tests with 10 or more training trajectories at that season");
+    for (const m of ["pooled", "season", "randomSeason"]) summary(supported, m);
+  }
   const bins = groups(games);
-  const methods = ["shipped", "pooled", "band", "near"];
-  console.log("power falls, shipped/pooled/band/near ranks & wins by age, top ten in each method");
+  const methods = ["shipped", "pooled", "band"];
+  console.log("power falls, shipped/pooled/band ranks & wins by age, top ten in each method");
   for (const p of FixedPowers) {
     const line = bins.map(xs => count(xs, g => !g.growth[p]));
     for (const m of methods) line.push(...bins.map(xs => display(mean(xs.map(g => g[m].rank[p])))),
       ...bins.map(xs => wins(xs, m, p)));
     console.log(p, ...line, ...methods.map(m => count(games, g => g[m].places[p] <= 10)));
   }
-  for (const m of [...methods, "randomBand", "random30"]) {
+  for (const m of [...methods, "randomBand"]) {
     console.log(m, "RMS", display(rms(gaps(games, m))));
   }
   chance(games);
+  validation(games.filter((_, i) => i % 2 === 0), games.filter((_, i) => i % 2 === 1));
 }
 
 function examples(games) {
@@ -184,7 +204,7 @@ function examples(games) {
     for (const [i, x] of board.entries()) if (i < 2 || ["Egypt", "Babylonia", "Assyria"].includes(x.power)) {
       console.log(i + 1, x.power, game.growth[x.power], x.rank, x.size, x.score);
     }
-    for (const method of ["shipped", "pooled", "raw", "band", "near", "reverse", "season"]) {
+    for (const method of ["shipped", "pooled", "raw", "band", "season"]) {
       const x = game[method];
       if (x) console.log(method, x.n ?? "-", x.rank.Elam, x.places.Elam, who(x.first), x.first.score, x.sizeDecides);
     }
@@ -226,21 +246,17 @@ function drawNoise(games, n) {
 }
 
 function edges(games) {
-  const ties = games.filter(g => {
-    const near = nearest(games.filter(x => x !== g), g.turn, 31);
-    return near.length === 31 && Math.abs(g.turn - near[29].turn) === Math.abs(g.turn - near[30].turn);
-  });
-  console.log("nearest ties, changes", ties.length, count(ties, g => g.near.first.id !== g.reverse.first.id));
   for (const t of [60, 100]) {
     const close = games.filter(g => g.turn >= t - 5 && g.turn < t + 5);
-    const changed = (g, select) => {
+    const changed = g => {
       const pool = games.filter(x => x.seed !== g.seed);
-      const win = age => score(g, ranks(g, reference(select(pool, age))))[0].id;
+      const win = age => {
+        const par = reference(pool.filter(x => band(x.turn) === band(age)));
+        return score(g, ranks(g, par))[0].id;
+      };
       return win(t - 1) !== win(t);
     };
-    console.log("at", t, "boards, changes by band and nearest", close.length,
-      count(close, g => changed(g, (pool, age) => pool.filter(x => band(x.turn) === band(age)))),
-      count(close, g => changed(g, (pool, age) => nearest(pool, age, 30))));
+    console.log("at", t, "boards, changes by band", close.length, count(close, changed));
   }
 }
 
@@ -263,37 +279,43 @@ function trajectories(games) {
   }
 }
 
+export function cohort(games, start, size) {
+  const sorted = games.toSorted((a, b) => a.seed - b.seed);
+  assert(sorted.length === size && sorted.every((g, i) => g.seed === start + i),
+    `expect one game per seed from ${start} to ${start + size - 1}`);
+  return sorted;
+}
+
 function analyse(paths) {
-  const games = paths.map(gameOf).sort((a, b) => a.seed - b.seed);
-  assert.equal(games.length, new Set(games.map(g => [g.seed, g.capped].join("-"))).size, "duplicate seed");
-  const isExample = g => [509, 574].includes(g.seed);
-  const fresh = games.filter(g => !isExample(g) && !g.capped);
-  const seven = games.filter(g => g.capped);
-  if (seven.length) early(seven, fresh, games.filter(isExample));
+  const games = paths.map(gameOf);
+  const isExample = g => !g.capped && [509, 574].includes(g.seed);
+  const cases = games.filter(isExample).sort((a, b) => a.seed - b.seed);
+  assert.deepEqual(cases.map(g => g.seed), [509, 574]);
   ages();
-  if (!fresh.length) {
-    const cases = games.filter(isExample);
+  if (games.length === cases.length) {
     for (const g of cases) g.shipped = result(g);
     examples(cases);
     return;
   }
-  assert(fresh.length >= 6 && fresh.every((g, i) => g.seed === 1001 + i), "use consecutive seeds from 1001");
-  assert(groups(fresh).every(xs => xs.length >= 2), "each age band needs held-out games");
-  for (const g of games.filter(x => !x.capped)) {
+  const fresh = cohort(games.filter(g => !isExample(g) && !g.capped), 1001, 20);
+  const seven = games.filter(g => g.capped);
+  validateCaps(cohort(seven.filter(g => g.seed < 2001), 1001, 5), fresh);
+  const short = cohort(seven.filter(g => g.seed >= 2001), 2001, 100);
+  assert(short.every(g => g.turn === 7) && fresh.every(g => g.turn >= 7));
+  early(short, fresh, cases);
+  for (const g of [...cases, ...fresh]) {
     for (const [k, par] of Object.entries(checks(g, fresh))) if (par !== null) g[k] = result(g, par);
   }
-  examples(games.filter(isExample));
+  examples(cases);
   tables(fresh);
   trajectories(fresh);
   edges(fresh);
-  const k = Math.min(30, Math.floor((fresh.length - 1) / 3));
-  drawNoise(fresh, k);
-  drawNoise(fresh, 2 * k);
+  drawNoise(fresh, 6);
+  drawNoise(fresh, 12);
 }
 
-
 // The cap changes the last omen. Check the earlier score rows, including the
-// last one, against uncapped-by-us play before using these boards.
+// last one, against the default cap before using these boards.
 function validateCaps(capped, fresh) {
   for (const g of capped) {
     const original = fresh.find(x => x.seed === g.seed);
@@ -317,17 +339,31 @@ function ages() {
 }
 
 function earlyResult(games, method) {
-  summary(games, method);
+  summary(games, method, "season");
   const winner = g => who(g[method].first);
   const shrank = g => g.growth[winner(g)] < 1;
-  console.log(method, "shrinking winners, different from shipped, different from season",
-    count(games, shrank), ...["shipped", "pooled"].map(m => count(games, g => g[m].first.id !== g[method].first.id)));
+  console.log(method, "distinct starts first, shrinking winners at 2% and 0%, different from shipped",
+    count(FixedPowers, p => wins(games, method, p)), count(games, shrank),
+    count(games, g => g.growth[who(g[method].noSize)] < 1),
+    count(games, g => g.shipped.first.id !== g[method].first.id));
 }
 
-function early(seven, fresh, cases) {
-  const cohort = seven.filter(g => g.seed >= 2001);
-  validateCaps(seven.filter(g => g.seed < 2001), fresh);
-  assert(cohort.length >= 2 && cohort.every((g, i) => g.seed === 2001 + i && g.turn === 7));
+// Sensitivity of each example to the reference draw alone, on whole games.
+function caseDraws(g, cohort) {
+  const random = Rng.for(1028, 0, "half sample");
+  const draws = Array.from({ length: 200 }, () => {
+    const half = random.shuffle(cohort).slice(0, Math.floor(cohort.length / 2));
+    return result(g, reference(half, g.turn));
+  });
+  const range = xs => [xs.sort(numeric)[9], xs[189]];
+  const counts = Object.entries(Object.groupBy(draws, x => who(x.first)))
+    .map(([p, xs]) => [p, xs.length]).sort((a, b) => b[1] - a[1]);
+  console.log(g.seed, "half sample rank and place p05-95, Elam wins, top three",
+    range(draws.map(x => x.rank.Elam)), range(draws.map(x => x.places.Elam)),
+    count(draws, x => x.first.power === "Elam"), counts.slice(0, 3));
+}
+
+function early(cohort, fresh, cases) {
   console.log("seven-season games", cohort.length);
   for (const t of [6, 7]) {
     const elam = cohort.map(g => g.history[t].Elam).sort(numeric);
@@ -335,22 +371,27 @@ function early(seven, fresh, cases) {
       elam[0], elam.at(-1));
   }
   for (const g of cases) {
+    caseDraws(g, cohort);
     const par = reference(cohort, g.turn);
     const x = result(g, par);
-    console.log(g.seed, "early reference", x.n, "Elam survivors, rank, place, winner, score",
-      count(par.Elam, y => y > 0), x.rank.Elam, x.places.Elam, who(x.first), x.first.score);
+    console.log(g.seed, "early reference", x.n, "Elam survivors, rank, place, winner, score, without size",
+      count(par.Elam, y => y > 0), x.rank.Elam, x.places.Elam, who(x.first), x.first.score, who(x.noSize));
   }
-  const paired = fresh.filter(g => g.turn >= 7);
-  const common = paired.length ? { end: reference(paired), same: reference(paired, 7) } : {};
+  const common = { end: reference(fresh), same: reference(fresh, 7) };
   const half = Math.floor(cohort.length / 2);
   const training = reference(cohort.slice(0, half));
   for (const g of cohort) {
     const others = cohort.filter(x => x !== g);
-    const methods = { shipped: undefined, pooled: reference(others), raw: reference(others, undefined, true), ...common };
+    const methods = { shipped: undefined, season: reference(others), raw: reference(others, undefined, true), ...common };
     for (const [m, par] of Object.entries(methods)) g[m] = result(g, par);
+    g.tie = [1, -1].map(order => {
+      const draw = nearest(others, g.turn, 30, order);
+      return score(g, ranks(g, reference(draw)))[0].id;
+    });
   }
-  const methods = ["shipped", "pooled", "raw", ...Object.keys(common)];
-  console.log("method games n vs-pool great risen character tied rounded pureTie size above perfect noSurvivors");
+  console.log("seven-season nearest 30 changes reversing cutoff order", count(cohort, g => g.tie[0] !== g.tie[1]));
+  const methods = ["shipped", "season", "raw", ...Object.keys(common)];
+  console.log("method games n vs-season great risen character tied rounded pureTie size above perfect noSurvivors");
   for (const m of methods) earlyResult(cohort, m);
   console.log("power, wins by method", ...methods);
   for (const p of FixedPowers) console.log(p, ...methods.map(m => wins(cohort, m, p)));
@@ -360,7 +401,7 @@ function early(seven, fresh, cases) {
   const dropped = (xs, a, b) => count(xs, g =>
     g.growth[g[a].first.power] < 1 && !(g.growth[g[b].first.power] < 1));
   console.log("split shrink flips down/up", dropped(holdout, "shipped", "split"), dropped(holdout, "split", "shipped"));
-  if (paired.length) console.log("paired shrink flips down/up", dropped(cohort, "end", "same"), dropped(cohort, "same", "end"));
+  console.log("paired shrink flips down/up", dropped(cohort, "end", "same"), dropped(cohort, "same", "end"));
 }
 
 if (import.meta.main) analyse(process.argv.slice(2));
