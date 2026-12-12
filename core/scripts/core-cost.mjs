@@ -1,6 +1,6 @@
 // What the core costs a project and what the project gets done beside it (core-changes/releases.md of the core, "The core is measured
 // as a feature is"): run in a project's clone, it reads every pull request merged into the default branch (the merge
-// commits on its first-parent line; a pull request merged any other way is not seen; a shallow clone that cannot show every merge is refused, with its
+// commits and the squash commits, whose subject ends (#N), on its first-parent line; a pull request merged any other way is not seen, but for the commits of a rebase whose subject ends (#N), each counted by that number; a shallow clone that cannot show every merge is refused, with its
 // mend, #1027) and sorts each by what it
 // changed:
 //   sync     only the copy of the core, the manifest and workflows, the copy among them: what a sync PR holds
@@ -17,7 +17,7 @@
 // drops still where a tally is lost, so a pull request with no share of its own is priced only where its session's
 // line rose in every part, the rest are counted as not priced, and what is printed is a floor. It reads; it writes nothing and
 // changes nothing. With --cap it reads the same and says the cap of a move that must happen all at once (core/tasks/
-// choices.md, "A move that pays is built in steps"; #515): what the pull requests merged in the 14 days up to the
+// moves.md, "A move that pays is built in steps"; #515): what the pull requests merged in the 14 days up to the
 // newest merge took; with --pulls, what the pull requests named took, a move's own. Git, gh for --cost, --cap and
 // --pulls, and Node's own modules.
 //
@@ -28,9 +28,13 @@ import { ruleFiles } from "./rule-files.mjs";
 import { started } from "./started.mjs";
 import { parseBounded } from "./guards.mjs";
 import { dayOf, shallowGap } from "./shallow.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { pullNumberOf } from "./pull-number.mjs";
+guardProcess();
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const git = args => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
+const git = args => gitExec(args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
 const within = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 
 // A repository's name as GitHub has it: an account (letters, digits, hyphens, and the underscore a managed account
@@ -38,7 +42,8 @@ const within = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 export const REPO = /^[A-Za-z0-9_-]+\/(?!\.+$)[\w.-]+$/;
 
 // What a merged pull request was, by its branch and the files it changed (`rules`: the project's rule files). A branch
-// counts as Dependabot's only where it is the repository's own (`ours`): a fork may name a branch anything.
+// counts as Dependabot's only where it is the repository's own (`ours`): a fork may name a branch anything. A squash
+// commit names none, so pullOf gives the branch of Dependabot's by the commit's author, and `ours` by the repository known.
 export function classify(branch, files, rules, ours = true) {
   if (ours && /^dependabot\//.test(branch)) return "update";
   const copy = f => within(f, "core") || f === "core-manifest.md";
@@ -145,7 +150,7 @@ export function pullsOf(argv, fail) {
 // What --cap and --pulls print: the cap of a move, and what the pull requests named took, each a line.
 export function sums(merged, took, capped, named) {
   const c = capped ? cap(merged, took) : null;
-  return [c && summed(`The cap of a move (core/tasks/choices.md), what the pull requests merged from ${c.from} to ${c.to} took`, c),
+  return [c && summed(`The cap of a move (core/tasks/moves.md), what the pull requests merged from ${c.from} to ${c.to} took`, c),
     named && summed(`What pull requests ${named.map(n => `#${n}`).join(", ")} took`, sumOf(took, named))].filter(Boolean).join("\n");
 }
 
@@ -200,6 +205,22 @@ export function repoOf() {
 export const EVERY = { includes: () => true };
 export const rulesFor = (repo, read = ruleFiles) => (repo === CORE ? EVERY : read());
 
+// The pull request a line of the first-parent log (hash, committer date, author's address, parents and subject, tab
+// apart) is, as { number, sha, when, branch, ours }, or null where it is none (pull-number.mjs says which commits are).
+// A merge commit names its branch, and `ours` is that the branch is the repository's own. A squash commit names none
+// (#1927): its branch is Dependabot's where its author is, the account GitHub gives a squash commit (a commit merged
+// another way keeps the address its writer chose, so this reading belongs to a measure and decides nothing), and
+// `ours` is only that the repository is known, which mergedPulls says where it is not.
+function pullOf(line, owner, repo) {
+  const [sha, when, email, parents, ...rest] = line.split("\t"), subject = rest.join("\t");
+  const number = pullNumberOf(subject, parents);
+  if (number === null || !parents) return null; // (a root commit has no parent to read what it changed against)
+  const m = parents.split(" ").length === 2 && /^Merge pull request #\d+ from ([^/\s]+)\/(\S+)/.exec(subject);
+  if (m) return { number, sha, when, branch: m[2], ours: m[1].toLowerCase() === owner };
+  const bot = /(^|\+)dependabot\[bot\]@users\.noreply\.github\.com$/.test(email);
+  return { number, sha, when, branch: bot ? "dependabot/" : "", ours: Boolean(repo) };
+}
+
 // The pull requests merged into the default branch from `since` (a day, or none), as { number, when, kind, lines },
 // and the repository ({ repo, merged }): read from the clone the process runs in, whose root is its directory. It
 // throws where the clone knows no default branch. Without a repository no branch counts as Dependabot's, which it says.
@@ -208,18 +229,18 @@ export function mergedPulls(rules, since = null) {
   if (!ref) throw new Error("the clone knows no default branch: neither origin's, nor a main of origin's or of its own");
   const gap = shallowGap(since);
   if (gap) throw new Error(gap);
-  const log = git(["log", "--first-parent", "--merges", "--format=%H%x09%cI%x09%s", ...(since ? [`--since=${since}T00:00:00Z`] : []), ref]);
+  const log = git(["log", "--first-parent", "--format=%H%x09%cI%x09%ae%x09%P%x09%s", ...(since ? [`--since=${since}T00:00:00Z`] : []), ref]);
   const repo = repoOf();
   // (said, never passed over: without it no branch counts as Dependabot's, and its merges count by what they changed)
   if (!repo) console.error("note: the repository is not known (GITHUB_REPOSITORY, or origin's address), so no merge is counted as an update of Dependabot's");
   const owner = repo?.split("/")[0].toLowerCase();
   const merged = [];
   for (const line of log.split("\n").filter(Boolean)) {
-    const [sha, when, subject] = line.split("\t");
-    const m = /^Merge pull request #(\d+) from ([^/\s]+)\/(\S+)/.exec(subject ?? "");
-    if (!m) continue;
+    const pull = pullOf(line, owner, repo);
+    if (!pull) continue;
+    const { number, sha, when } = pull;
     const files = git(["diff", "--name-only", "-z", "--no-renames", `${sha}^1`, sha]).split("\0").filter(Boolean);
-    const kind = classify(m[3], files, rules, m[2].toLowerCase() === owner);
+    const kind = classify(pull.branch, files, rules, pull.ours);
     let lines = 0;
     if (kind === "own") {
       for (const row of git(["diff", "--numstat", "--no-renames", `${sha}^1`, sha]).split("\n").filter(Boolean)) {
@@ -227,7 +248,7 @@ export function mergedPulls(rules, since = null) {
         if (classify("", [file], rules) === "own" && /^\d+$/.test(add)) lines += Number(add) + Number(del);
       }
     }
-    merged.push({ number: Number(m[1]), sha, when, kind, lines });
+    merged.push({ number, sha, when, kind, lines });
   }
   return { repo, merged };
 }

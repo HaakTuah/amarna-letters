@@ -20,9 +20,8 @@ script says what to read"):
 @roles/shared/inbox.md
 @roles/shared/work-flow.md
 
-The last is read so that whoever builds here finishes the pull request. Two things in it
-have nothing to act on here: the polish lane, since no one uses the core through a screen, and the sync of a copy of
-the core in "Sessions", since this repository is the core and holds no copy.
+The last is read so that whoever builds here finishes the pull request. Its sync of a copy of
+the core in "Sessions" has nothing to act on here, since this repository holds none.
 
 Read at the start of every task too: by Claude, `tools/claude.md` (`CLAUDE.md` imports it); by a session of any
 other tool, `tools/other-builders.md` and its tool's part, a file of `tools/` (`tasks/tools.md`, "Each tool's part"),
@@ -32,15 +31,15 @@ Read when a task calls for it, each saying when in its opening line: the files o
 `floor/threat-model.md`, `tasks/roles.md`, `tasks/helpers.md`, `tasks/reviews.md`, `roles/shared/review-guidelines.md`,
 `tasks/tools.md`, `tasks/ways.md`, `tools/claude-sessions.md`, `tools/claude-auto-mode.md`, `tools/codex.md`, `tools/copilot.md`, `tools/kiro.md`,
 `tools/antigravity.md`, `tasks/github-calls.md`, `tasks/hosts.md`, `tasks/repositories.md`, `roles/shared/teams.md`,
-`roles/orchestrator.md`, `roles/auditor.md`, `tasks/updates.md`, `tasks/choices.md`, `tasks/code-shape.md`, `tasks/tests.md`,
-`tasks/cleaning.md`, `tasks/done-when.md`, `tasks/planning.md` and `roles/shared/records.md`.
+`roles/orchestrator.md`, `roles/auditor.md`, `tasks/updates.md`, `tasks/choices.md`, `tasks/moves.md`, `tasks/code-shape.md`, `tasks/tests.md`,
+`tasks/cleaning.md`, `tasks/bugs.md`, `tasks/done-when.md`, `tasks/keeps-working.md`, `tasks/planning.md` and `roles/shared/records.md`.
 
 Not taken, each for its reason:
 
-- `tasks/game-design.md`: the core is no game; it has no players, computer players, rules of play or features a
-  player chooses to use, which are all that module governs.
+- `tasks/game-design.md`: the core is no game; it has no players or rules of play, all that module governs.
 - `tasks/screens.md`: the core has no screen; no one uses it through one, so none of its points, its critique or its
   checks has anything to act on here, and `scripts/screens.mjs` is held by its test alone.
+- `tasks/users-data.md`: the core's users are projects, not people.
 
 The slots here: the *progress file*: `QUEUE.md` ("The queue"); the *milestone*: a batch and its release ("One batch,
 then one release"; #322), and of `tasks/planning.md` the point on a task's release and of `tasks/cleaning.md` the reading of a project
@@ -50,22 +49,22 @@ those written before 12 November 2026, the staged cases' record and the trial's)
 the *mutation tool*: `node scripts/stryker.mjs --tool tests/mutation --report {report} {lines}`, Stryker at the version
 `tests/mutation/`'s lock file pins (#581), in `tests.yml`;
 the archive is `archive/instructions.md`, the items behind each rule listed in `scripts/holders/`; the *settling references* and the *descriptions*:
-`README.md`; the *large file*: past about 50 KB; the *copies check*: `scripts/copies.mjs` on `.github/copies.json`, in
-`tests.yml`, its baseline empty (#259); the *owner's account*: `HaakTuah`; the *users get*:
+`README.md`; the *copies check*: `scripts/copies.mjs` on `.github/copies.json`, in
+`tests.yml`, its baseline empty (#259); the *owner's account*: `HaakTuah`; the *private records*: none until a session creates `HaakTuah/private-records`, private, on the owner's yes in that session, and then that repository (#2356, point 4); the *users get*:
 `releases`, its users taking the core from a release or, following `main`, from its newest commit whose checks all
 passed (#733); *one at a time*: the queue's lines
 that change the same file, and all that add to what a role reads at its start, whose caps they share; the
 *design-checked PRs*: those that add or change a rule of the floor or the modules; the *review reference*: the line's
 issue, with the owner's words quoted on it; the *tools* and the *pace*: the core's defaults (`tasks/roles.md`,
-`roles/orchestrator.md`); the *hard work*: a new or changed rule; the *size marks*: the caps of
-`scripts/size.mjs`, one for each role, and its own mark for `QUEUE.md`, and the split mark, 20 KB, with its `"past"`
+`roles/orchestrator.md`); the *hard work*: a new or changed rule; the *size marks*: the marks
+`scripts/size.mjs` sets, and the split mark, 20 KB, with its `"past"`
 list, in `.github/sizes.json`, which `scripts/reading-size.mjs` reads as a project's; the *major version checks*:
-the suites of `.github/workflows/tests.yml`; *planning design*: none; the *quick check*: `node scripts/holders.mjs && node scripts/size.mjs && node scripts/reading.mjs --check && node tests/holders-test.mjs && node tests/manifest-reads-test.mjs && node tests/general-test.mjs`; the *other builders' checks*: those suites, which any tool's
+the suites of `.github/workflows/tests.yml`; *planning design*: none; the *releasable main*: `yes`; the *quick check*: `node scripts/holders.mjs && node scripts/size.mjs && node scripts/reading.mjs --check && node tests/holders-test.mjs && node tests/manifest-reads-test.mjs && node tests/general-test.mjs`; the *other builders' checks*: those suites, which any tool's
 session here runs before it finishes, every file here being protected (`SECURITY.md`).
 
 ## The queue
 
-`QUEUE.md` holds the order of the work here and nothing else. A task is a line; its issue is the item and its spec, read with the note that gathers it where
+A task is a line of `QUEUE.md`; its issue is the item and its spec, read with the note that gathers it where
 one says it does, and its conditions stand there. The main lane is the lines in order.
 
 - **An idea is built only from a line, and a line joins in a PR of its own.** A new or changed rule
@@ -133,21 +132,27 @@ one says it does, and its conditions stand there. The main lane is the lines in 
   Claude's map. Held, in part, by `scripts/builder-trial.mjs`, which counts each kind by its builder from what
   `scripts/review-record.mjs` reads and from the session-cost lines; which model and effort the orchestrator starts, by
   nothing yet.
+- **The orchestrator reads the hook's trial** (#2379). By default, at its first wake seven days or ten merges after
+  #2383's, and at each such wake till it settles, it reads the calls of #2259's kinds Claude Code sessions made since,
+  and each refusal of one, noted on #2379 by whoever meets it. A refusal of such a call in its plain form fails it, and
+  the hook's `allow` comes out in a lane it gives; each kind made three times, none refused, passes it; else a further
+  trial may run in the same limits, never resting on one account or session. Each result goes on #2379. Nothing
+  changes it. Reason: only use settles it. Held by nothing yet.
 - **An orchestrator may work the file** (`roles/orchestrator.md`) while it holds a line a session can take. The
   owner starts it, or the owner's adviser on the owner's word (`roles/adviser.md`); once none is left that a session can take, it says so and stops, keeping no wake. Two steps of its
   wake are not this repository's: the sync of the core, since `scripts/core-moved.mjs` and `scripts/sync.mjs` run from
   a project's root and there is no copy here, and what `setup/sync-notes.md` asks, which it asks of projects.
 - **One batch, then one release** (#1413, point 4). By default a batch is the lines of the file merged since the
-  commit the newest release stands on, and the release after it is the owner's (`core-changes/releases.md`, "A release is cut on the owner's
-  word"), that word given for every batch. Its trial is due once ten lines have merged since that commit, or seven
+  commit the newest release stands on, and the release after it is cut on the owner's standing word (`core-changes/releases.md`, "A release is cut
+  on the owner's word"; #2355). Its trial is due once ten lines have merged since that commit, or seven
   days have passed since it with at least one merged, as `node scripts/release-due.mjs` counts them, a line merged
   where its issue's close was made by a merged pull request or an account that can write, a close it cannot read so
   is not counted and is named. The one condition
   that changes it: the file holds no line a session can take, no PR of a session's is open, every check on `main`'s
   newest commit has passed and no open issue is left that is to be queued; then the trial is due whatever the count.
   The trigger is the scheduled look's issue "A release's trial is due", or the orchestrator finding the queue worked
-  through at the end of its work: the orchestrator gives the trial a lane, and once its record merges starts the
-  `release` workflow ("A release is cut on the owner's word"); the lines that merge after the commit tried go to the
+  through at the end of its work: the orchestrator gives the trial a lane, and the cut follows its record's merge by
+  itself (`.github/workflows/release.yml`); the lines that merge after the commit tried go to the
   next batch. It does not mean that a second trial is due while a trial's
   record that holds no cut, past the newest release, stands, nor that a line waits for a release. Reason: a big batch
   held every fix in it back for weeks, and points 1, 3 and 5 of #1413 made each release cheaper. Held by `tests/release-due-test.mjs` (the
@@ -170,7 +175,7 @@ read when a task calls for it, as its opening line says (#1202). These bind ever
   the staged cases run on its repository. An issue here is done only when the core's own repository meets it.
 - **Whoever builds a change finishes it,** the design session and a builder alike, as `roles/shared/work-flow.md`
   says ("Git and GitHub", and point 1). A PR that changes a rule says what it changes in every project.
-- **Every PR gets Codex's code and security reviews,** save one of queue lines alone that `scripts/queue-only.mjs`
+- **Every PR gets Codex's code and security reviews,** save one `queue-only.mjs` or `pure-revert.mjs`
   proves (floor rule 8; `tasks/reviews.md`, point 3).
 - **A pull request says what it asks of a project:** one that changes the floor, a module, a script,
   the setup or a workflow has the heading "What it asks of a project", saying what happens in a project that changes

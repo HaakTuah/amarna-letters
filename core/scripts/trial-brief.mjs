@@ -11,10 +11,13 @@
 //
 //   node scripts/trial-brief.mjs <the commit tried, a full SHA> [--other <owner>/<name>]... [--repo <owner>/<name>]...
 //         --repo names the repositories to read in place of the account's, where gh lists none (as state-report.mjs)
-import { aCommit, aRepository } from "./guards.mjs";
+import { aCommit, aRepository, parseBounded } from "./guards.mjs";
 import { CORE } from "./core-address.mjs";
 import { ownTakers } from "./state-report.mjs";
 import { started } from "./started.mjs";
+import { ghApi } from "./labels.mjs";
+import { fullRun, held, inFull } from "./release.mjs";
+import { own as ownMend } from "./own-mend.mjs";
 
 // The place outside every repository that holds the clones, the verdicts and the readings, and the clone of the core at
 // the commit tried, as the brief names them.
@@ -69,18 +72,18 @@ export function brief(sha, own, other = [], named = []) {
       `Where the copy holds no check.mjs, or one without \`--verdicts\`, and for every project of another owner, run \`node ${AT}/scripts/check.mjs\` with the same options from \`<n>\` instead, the verdicts still under \`${SCRATCH}\`. Note which way each baseline was taken, for step 8.`,
       "`--own-repository` says the clone is of the owner's own project, so that its NuGet check runs its restores: leave it out where the copy's check.mjs does not know it, and for every project of another owner.",
     ]),
-    "4. **The sync.** In `<n>`: `git switch -c " + BRANCH + "`, then `node " + AT + "/scripts/sync.mjs " + sha + "`, then commit what it wrote (`git add -A && git commit -m \"Sync the core to " + s + " for the release's trial\"`). The steps' writes it sets aside stay in their stash until step 7.",
+    "4. **The sync.** In `<n>`: `git switch -c " + BRANCH + "`, then `node " + AT + "/scripts/sync.mjs " + sha + "`, then commit what it wrote with the core's script, which reads the commit as the core's commit hook reads one, since that hook refuses a commit outside the session's own repository (`node " + AT + "/scripts/trial-commit.mjs <n> \"Sync the core to " + s + " for the release's trial\"`). The steps' writes it sets aside stay in their stash until step 7.",
     "5. **The pure-sync reading.** With that branch checked out and committed: `node " + AT + "/scripts/pure-sync.mjs --trial " + sha + " > " + SCRATCH + "/<name>-sync.txt`. Its answer stops no cut; a trial recorded without it for a project does.",
     "6. **The draft, in each project of the owner's own.**",
     ...each([
-      "Read the project's stop switch: `git -C <n> ls-remote origin refs/heads/agents-stop`. Where it stands, open no draft, and take the reading as for another owner's below.",
-      `Else read that the branch \`${BRANCH}\` is the trial's own: \`git -C <n> ls-remote origin refs/heads/${BRANCH}\` prints nothing, or the branch of an open draft an earlier commit's trial opened, which \`gh api "repos/<owner>/<name>/pulls?head=<owner>:${BRANCH}&state=open" --jq '.[] | select(.draft) | .number'\` prints the number of; where it prints another, a branch of the project's own, push nothing and say so in the record's pull request.`,
-      `Then push the sync's branch alone, by its fetch address named outright, the push address staying blocked: \`git -C <n> push "$(git -C <n> remote get-url origin)" --force HEAD:refs/heads/${BRANCH}\`, the branch the trial's own. Where that read gave no open draft, open it as a draft pull request against the default branch (\`gh api repos/<owner>/<name>/pulls -f head=${BRANCH} -f base=<its default branch> -F draft=true -f title=... -f body=...\`), its description saying it is the release's trial, pinned to ${s}, and that the session that syncs the project takes it once the release is cut. It holds the pure sync alone: never the steps' writes, never marked ready, never merged before the cut.`,
+      "Read the project's stop switch, at the same address the push below names, so the read and the push reach the one repository: `git -C <n> ls-remote https://github.com/<owner>/<name> refs/heads/agents-stop`. Where it stands, open no draft, and take the reading as for another owner's below.",
+      `Else read that the branch \`${BRANCH}\` is the trial's own: \`git -C <n> ls-remote https://github.com/<owner>/<name> refs/heads/${BRANCH}\` prints nothing, or the branch of an open draft an earlier commit's trial opened, which \`gh api "repos/<owner>/<name>/pulls?head=<owner>:${BRANCH}&state=open" --jq '.[] | select(.draft) | .number'\` prints the number of; where it prints another, a branch of the project's own, push nothing and say so in the record's pull request.`,
+      `Then push the sync's branch alone, by its fetch address named outright, the push address staying blocked: \`git -C <n> push https://github.com/<owner>/<name> --force HEAD:refs/heads/${BRANCH}\`, the branch the trial's own. Where that read gave no open draft, open it as a draft pull request against the default branch (\`gh api repos/<owner>/<name>/pulls -f head=${BRANCH} -f base=<its default branch> -F draft=true -f title=... -f body=...\`), its description saying it is the release's trial, pinned to ${s}, and that the session that syncs the project takes it once the release is cut. It holds the pure sync alone: never the steps' writes, never marked ready, never merged before the cut.`,
       `Once its checks finish: \`node ${AT}/scripts/trial-draft.mjs <owner>/<name> <its number> ${sha} > ${SCRATCH}/<name>-draft.txt\`, with \`--gate <the check>\` only for a check that fails, or skips after passing on main, for being a draft (setup/sync-notes/680) or for its own event or path condition, which a pure sync's pull request never meets (a job of a push alone, or of paths a pure sync does not change), each named in the record's pull request with why. Only where that condition stood the same on main before the sync, in the project's own workflow or in a core workflow at the pin it already had, never one the release brought or changed.`,
       `A project of another owner's, or one whose stop switch stands, gets no draft: \`node ${AT}/scripts/trial-draft.mjs <owner>/<name> none ${sha} > ${SCRATCH}/<name>-draft.txt\`.`,
-      `Where a fix of the release moves the trial to a newer commit, the same draft moves forward to it: the trial starts again from step 0 in a fresh scratch folder, and step 6's push to \`${BRANCH}\`, the same name whatever the commit, replaces the draft's sync with the new one; open no second draft, and say the new pin in its description.`,
+      `Where a fix of the release moves the trial to a newer commit, the same draft moves forward to it: the trial starts again from step 0 in a fresh scratch folder, the old one removed at once (\`rm -rf ${SCRATCH}\`, as step 9 does), and step 6's push to \`${BRANCH}\`, the same name whatever the commit, replaces the draft's sync with the new one; open no second draft, and say the new pin in its description.`,
     ]),
-    "7. **The run after the sync.** In `<n>`, on a branch of its own off the sync's (`git switch -c " + AFTER + "`), so the draft's stays the pure sync: take the steps' writes the sync set aside (`git stash pop`, where it set them aside) and commit them there, never pushed, as the session that syncs commits them after the merge. Then: `node core/scripts/check.mjs --base \"$(git rev-parse origin/HEAD)\" --own --own-repository --verdicts " + SCRATCH + "/<name>-after.json`.",
+    "7. **The run after the sync.** In `<n>`, on a branch of its own off the sync's (`git switch -c " + AFTER + "`), so the draft's stays the pure sync: take the steps' writes the sync set aside (`git stash pop`, where it set them aside) and commit them there (`node " + AT + "/scripts/trial-commit.mjs <n> \"The steps' writes of the core's sync\"`), never pushed, as the session that syncs commits them after the merge. Then: `node core/scripts/check.mjs --base \"$(git rev-parse origin/HEAD)\" --own --own-repository --verdicts " + SCRATCH + "/<name>-after.json`.",
     ...each([
       `For every project of another owner, run \`node ${AT}/scripts/check.mjs\` with the same options, save \`--own-repository\`, instead, as in step 3, never the copy's.`,
       "A check that passed before and failed after, or failed after alone, is the release's, and so is one that ran before and was stopped, not run or not read after: find its fault in the core, mend it there in a pull request of its own, and try again at the new commit, as step 6 says.",
@@ -91,18 +94,48 @@ export function brief(sha, own, other = [], named = []) {
       `Where no project allowed a trial: \`node scripts/release.mjs --trial ${sha}${repos}\` alone, which it refuses where a project of the owner's takes the core.`,
       "Its description gives counts and conclusions alone, naming no project: how each baseline was taken, each check set apart by `--gate` and why, with whether its condition stands in the project's own workflow or the core's and that the sync left it unchanged, how many checks the reading names as passed on main with no run at all on the draft and of which kind (a job of a push alone, a workflow its pull_request types or paths leave out, or a status or an app's check), never a name that says anything of the project, which steps a writer did and which a session mended by hand, and why any project has no pair or no draft.",
     ]),
+    `9. **The clean-up.** Once the record's pull request merges, remove the scratch folder, its clones and all (\`rm -rf ${SCRATCH}\`), and so on each machine that held one: the core's commit hook reads the unpushed commits of each clone trial-commit.mjs ran in before every command on the machine, until its folder is gone.`,
   ].join("\n");
+}
+
+// Why the commit `sha` cannot carry the cut, or null (core-changes/releases.md, "A trial's brief is written by a tested
+// script"; #1673): its push's checks have not all passed, or no run of the tests in full stands on it that passed or was
+// started by hand and is still going (the cut then waits for it). It reads what the cut reads (releases.mjs's `held`,
+// release.mjs's `fullRun`), through the routes release.yml builds, the tests' runs paged. A read that fails refuses too.
+export function carryWhy(sha, gh = ghApi) {
+  const start = "start the tests workflow by hand on main's newest commit (its page under Actions), naming no part";
+  try {
+    const route = `repos/${CORE}/actions`;
+    const tip = gh(`repos/${CORE}/commits/main`, "--jq", ".sha").trim();
+    const list = parseBounded(gh(`${route}/runs?head_sha=${sha}&branch=main&event=push&per_page=100`));
+    const rows = gh("--paginate", "-X", "GET", `${route}/workflows/tests.yml/runs`, "-f", `head_sha=${sha}`, "-f", "branch=main", "-F", "per_page=100", "--jq", ".workflow_runs[]");
+    const full = { workflow_runs: rows.split("\n").filter(l => l.trim()).map(l => parseBounded(l)) };
+    const pushed = held(list).map(r => `a check of its push: ${r}`);
+    const handGoing = inFull(full).some(r => r?.event === "workflow_dispatch" && r?.status !== "completed");
+    const why = handGoing ? null : fullRun(full, sha !== tip);
+    const stated = why?.startsWith("the tests in full (");
+    const reasons = [...pushed, ...why ? [stated ? why : "no run of the tests in full stands on it"] : []];
+    if (!reasons.length) return null;
+    const going = r => /: (in_progress|queued|waiting|pending|requested)$/.test(r);
+    const mend = reasons.every(going) ? "wait for them to finish, then try this commit"
+      : sha !== tip ? "main has moved on from it, so try main's newest commit once its push's checks have passed and a run of the tests in full has passed or been started by hand on it"
+      : pushed.some(r => /: (failure|cancelled|timed_out|action_required|startup_failure|stale)$/.test(r)) ? "fix what failed on main, then try main's newest commit once its push's checks have passed and a run of the tests in full has passed or been started by hand on it"
+      : `${start}; the trial may start once that run is going, the cut waiting for it to pass`;
+    return ownMend`the commit cannot carry the cut, so a trial on it is spent for nothing: ${reasons.join("; ")}. Mend: ${mend}`;
+  } catch { return ownMend`the checks on the commit could not be read, and a trial on a commit that cannot carry the cut is spent for nothing. Mend: run it again where gh answers for the core's runs`; }
 }
 
 // The brief at `sha` with another owner's projects `other`, the owner's own found through `gh` among those `named`, or
 // all the account reaches, or { why } it is none.
 export function briefFor(sha, other, gh, named = []) {
-  if (!aCommit(sha)) return { why: "the commit tried is no full SHA. Mend: give the full 40-character SHA of the core's commit under trial, as `git rev-parse <it>` prints it" };
-  if ([...other, ...named].some(n => !aRepository(n))) return { why: "an --other or --repo is no <owner>/<name> of a repository. Mend: give each repository as its owner and name, joined by a slash" };
+  if (!aCommit(sha)) return { why: ownMend`the commit tried is no full SHA. Mend: give the full 40-character SHA of the core's commit under trial, as \`git rev-parse <it>\` prints it` };
+  if ([...other, ...named].some(n => !aRepository(n))) return { why: ownMend`an --other or --repo is no <owner>/<name> of a repository. Mend: give each repository as its owner and name, joined by a slash` };
+  const blocked = carryWhy(sha, gh);
+  if (blocked) return { why: blocked };
   let own;
-  try { own = gh ? ownTakers(named, gh) : ownTakers(named); } catch { return { why: "gh gave no answer, or none that could be read, for the owner's projects, and nothing read is not none found. Mend: run it again where gh answers for the owner's account" }; }
+  try { own = gh ? ownTakers(named, gh) : ownTakers(named); } catch { return { why: ownMend`gh gave no answer, or none that could be read, for the owner's projects, and nothing read is not none found. Mend: run it again where gh answers for the owner's account` }; }
   const twice = other.find(n => own.some(o => o.toLowerCase() === n.toLowerCase()));
-  if (twice !== undefined) return { why: "an --other names one of the owner's own projects, which the brief finds itself and tries with a draft. Mend: give --other only for a project of another owner" };
+  if (twice !== undefined) return { why: ownMend`an --other names one of the owner's own projects, which the brief finds itself and tries with a draft. Mend: give --other only for a project of another owner` };
   return { text: brief(sha, own, other, named) };
 }
 
@@ -112,7 +145,7 @@ export function run(args, gh) {
   const flag = a => a === "--other" || a === "--repo";
   const loose = rest.some((a, i) => !flag(a) && !flag(rest[i - 1])) || rest.some((a, i) => flag(a) && (i === rest.length - 1 || flag(rest[i + 1])));
   const of = f => rest.filter((a, i) => rest[i - 1] === f);
-  return loose ? { why: "it takes the commit tried, then --other <owner>/<name> for each project of another owner, and --repo <owner>/<name> for each repository to read in place of the account's. Mend: run `node scripts/trial-brief.mjs <the full SHA> [--other <owner>/<name>]... [--repo <owner>/<name>]...`" } : briefFor(sha, of("--other"), gh, of("--repo"));
+  return loose ? { why: ownMend`it takes the commit tried, then --other <owner>/<name> for each project of another owner, and --repo <owner>/<name> for each repository to read in place of the account's. Mend: run \`node scripts/trial-brief.mjs <the full SHA> [--other <owner>/<name>]... [--repo <owner>/<name>]...\`` } : briefFor(sha, of("--other"), gh, of("--repo"));
 }
 
 if (started(import.meta.url)) {

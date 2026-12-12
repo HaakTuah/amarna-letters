@@ -13,7 +13,7 @@
 // login each in its form reach gh's route. Git and Node's own modules, and gh.
 //
 //   node scripts/release-due.mjs      whether a trial is due, and what the count rests on; it writes nothing
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,20 +24,24 @@ import { TRIAL, trialAt } from "./release-trial.mjs";
 import { RELEASE } from "./releases.mjs";
 import { writersOf } from "./review-writers.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 export const LINES = 10, DAYS = 7, PAGES = 30, EVENT_PAGES = 10, CLOSES = 100;
 export const TITLE = "A release's trial is due";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SHA = /^[0-9a-f]{40}$/u, DAY = 86400000;
-const UNREAD_MEND = "Mend: run node scripts/release-due.mjs again once gh answers; where it still cannot read one whose work merged, an account that can write the repository reopens it and closes it as completed";
+const UNREAD_MEND = own`Mend: run node scripts/release-due.mjs again once gh answers; where it still cannot read one whose work merged, an account that can write the repository reopens it and closes it as completed`;
 
-const gitIn = dir => args => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 }).trim();
+const gitIn = dir => args => gitExec(args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 }).trim();
 // A route as a failure names it, and gh's own words: its query left out, and the login of a right's route masked
 // wherever it stands, an account being no part of what the look may log.
 export const loginsMasked = text => text.replace(/\/collaborators\/[^/\s"]+/gu, "/collaborators/<login>");
 export const routeSaid = route => loginsMasked(route.split("?")[0]);
-const ghApi = (route, head = false) => {
-  const r = spawnSync("gh", ["api", ...(head ? ["-i"] : []), route], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60000 });
+export const ghApi = (route, head = false, run = spawnSync) => {
+  const r = run("gh", ["api", ...(head ? ["-i"] : []), route], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60000 });
   if (r.status !== 0) throw new Error(`gh could not read ${routeSaid(route)}: ${loginsMasked(String(r.stderr ?? r.error)).trim().slice(0, 200)}`);
   return r.stdout;
 };
@@ -210,7 +214,7 @@ export function dueness(read, closed, now, left = { unread: [], other: [] }) {
   const other = left.other.length ? `; not counted, closed by no merge and no account that can write: ${left.other.map(n => `#${n}`).join(", ")}` : "";
   const unread = left.unread.length ? `; not counted, since who made its close could not be read: ${left.unread.map(u => `#${u.number} (${u.why})`).join(", ")}. ${UNREAD_MEND}` : "";
   const count = `${merged.length} ${merged.length === 1 ? "line" : "lines"} of QUEUE.md merged ${since}${merged.length ? `: ${merged.map(n => `#${n}`).join(", ")}` : ""}${other}${unread}`;
-  if (trialed) return { due: false, merged, days, said: `Not due: the trial's record names ${trialed.slice(0, 7)}, past ${release.name}, so its trial has run; the release is cut from it (core-changes/releases.md, "A release is cut on the owner's word"). ${count}.` };
+  if (trialed) return { due: false, merged, days, said: `Not due: the trial's record names ${trialed.slice(0, 7)}, past ${release.name}, so its trial has run; the release workflow cuts its release by itself once every check on that commit holds, its daily run trying again where one did not (core-changes/releases.md, "A release is cut on the owner's word"). ${count}.` };
   const due = merged.length >= LINES || (days >= DAYS && merged.length >= 1);
   const why = merged.length >= LINES ? `${LINES} or more lines merged` : due ? `${DAYS} days or more with at least one merged` : `under ${LINES} lines, and ${days >= DAYS ? "none merged" : `under ${DAYS} days`}`;
   return { due, merged, days, said: `${due ? "Due" : "Not due"} (${why}): ${count}.` };
@@ -238,21 +242,21 @@ export function dueIssue({ manifest, at, repo }, read = () => readGit(gitIn(ROOT
     body: [
       `A release's trial is due (\`node scripts/release-due.mjs\`; AGENTS.md, "One batch, then one release"). ${d.said}`,
       "",
-      "A task the orchestrator gives a lane: a builder at the strongest tier tries the release on main's newest commit whose checks all passed, from the brief `node scripts/trial-brief.mjs <that commit>` prints, and records it with `node scripts/release.mjs --trial` in a pull request of its own (core-changes/releases.md, \"Each release is tried on a real project first\"); once that record merges holding no cut, this issue closes and the release workflow is started on the owner's standing word. The lines that merge after the commit tried go to the next batch.",
+      "A task the orchestrator gives a lane: a builder at the strongest tier tries the release on main's newest commit whose checks all passed, from the brief `node scripts/trial-brief.mjs <that commit>` prints, and records it with `node scripts/release.mjs --trial` in a pull request of its own (core-changes/releases.md, \"Each release is tried on a real project first\"); once that record merges holding no cut, this issue closes and the release workflow cuts the release by itself (#2355). The lines that merge after the commit tried go to the next batch.",
     ].join("\n"),
   };
 }
 
 function main(argv) {
-  if (argv.length) { console.error(`FAIL: ${argv[0]} is no option of this script. Mend: run node scripts/release-due.mjs with nothing`); return 1; }
-  if (fs.existsSync(path.join(ROOT, "..", "core-manifest.md"))) { console.error("FAIL: run it in the core's own repository: a project cuts no release. Mend: run it from a clone of the core"); return 1; }
+  if (argv.length) { console.error(own`FAIL: ${argv[0]} is no option of this script. Mend: run node scripts/release-due.mjs with nothing`); return 1; }
+  if (fs.existsSync(path.join(ROOT, "..", "core-manifest.md"))) { console.error(own`FAIL: run it in the core's own repository: a project cuts no release. Mend: run it from a clone of the core`); return 1; }
   try {
     const r = released(readGit(gitIn(ROOT)));
     const c = closesSince(CORE, r.release.at, r.lines);
     console.log(dueness(r, c.counted, new Date().toISOString(), c).said);
     return 0;
   } catch (e) {
-    console.error(`FAIL: whether a release's trial is due could not be read: ${String(e.message).slice(0, 300)}. Mend: run it from a clone of the core with its whole history and tags (git fetch --tags, with --unshallow where the clone is shallow), and with gh signed in`);
+    console.error(own`FAIL: whether a release's trial is due could not be read: ${String(e.message).slice(0, 300)}. Mend: run it from a clone of the core with its whole history and tags (git fetch --tags, with --unshallow where the clone is shallow), and with gh signed in`);
     return 1;
   }
 }

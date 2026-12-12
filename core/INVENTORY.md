@@ -28,7 +28,7 @@ drop says whether it rests on a fact"). A verdict or a candidate the challenge c
 November 2026 ("The owner's word on the challenge", below). *Bugs:* the issues labelled `bug` that name the part's
 files, of the 61 so labelled. *Limits:*, on a line that has it, where what the part reads ends, in general words. A
 trial of a tool in its place run from 18 November 2026 on is recorded on the line as *Tried:*, with *Replayed:* saying
-by number which of the part's bugs the tool reads and which it does not (`tasks/choices.md`, "A trial of a maintained
+by number which of the part's bugs the tool reads and which it does not (`tasks/moves.md`, "A trial of a maintained
 tool replays the part's past bugs"; #593, point 7); the trials of 17 November below came before that rule and replayed
 none. Then the verdict: **replace** where a maintained tool does the job at the same level or better, the comparison to
 be shown when it is made; **try** where only a trial can tell; **keep**, with the exception of #486, point 6, it rests
@@ -82,7 +82,8 @@ Its parts stand in `inventory/lacks/`, a file each, read in the order of their n
 What is no part of the core, each with why; every other tracked file is claimed by a line above (#593, point 2).
 
 - `floor/`, `roles/`, `tasks/`, `tools/`, `core-changes/`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`,
-  `.agents/rules/core.md`, `.kiro/steering/core.md`: the rule text, and the entry files that pull it into each tool, read as content; weighed as
+  `.agents/rules/core.md`, `.kiro/steering/core.md`, `.claude/skills/`, `.agents/skills/`, `.kiro/skills/`: the rule
+  text, and the entry files and skills that pull it into each tool, read as content; weighed as
   one mechanism above, "The rule text", whose form is #534's.
 - `modules/`: the pointers left at the rules' old paths, each naming where its file now stands, until the second release
   after 16 November 2026 (`README.md`).
@@ -92,6 +93,8 @@ What is no part of the core, each with why; every other tracked file is claimed 
   text a person or a session fills, weighed as the starter kit's forms are, on its line above.
 - `CHOICES.md`, `choices/`, `INVENTORY.md`, `inventory/`, `reports/`: records of work done and choices made, which the parts
   above read and none of which runs.
+- `EVIDENCE.md`: the page of the core's evidence, the output of the scripts `scripts/evidence.mjs` runs, which writes
+  and checks it (#1114); a record, which runs nothing.
 - `archive/`, `words/`: the archive of the owner's decisions and, in this repository alone, the owner's words.
 - `LICENSE`, `NOTICE`: the core's licence and its holder's notice, which the holder alone writes (floor rule 11).
 

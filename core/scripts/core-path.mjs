@@ -8,18 +8,22 @@
 // (a folder of this repository: its files committed, or a submodule), at <path>/ inside it, as that library's own
 // manifest, <library>/core-manifest.md, pins it: one sync, in the library. `core/` is the default and the first form's
 // usual path, so a project in one repository reads as it always did. The core's own repository has no manifest, and its
-// path is "" (its root). Node's own modules only; proven by core-path-test.mjs, core-path-hooks-test.mjs
+// path is "" (its root). Node's own modules only; proven by core-path-test.mjs, core-path-hooks-test.mjs, core-itself-test.mjs
 // and core-path-read-test.mjs.
 //
 //   node core/scripts/core-path.mjs           prints the path, from the project's root; a line with its mend where the
 //                                             line is wrong
 //   node core/scripts/core-path.mjs --hooks   the commands of Claude Code's hooks for that path (hookCommands)
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CORE, CORE_SOURCE } from "./core-address.mjs";
 import { started } from "./started.mjs";
-import { leadsOut, parseBounded } from "./guards.mjs";
+import { parseBounded } from "./guards.mjs";
+import { ownText } from "./own-read.mjs";
+import { guardProcess, SAFE } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 export const MANIFEST = "core-manifest.md", DEFAULT = "core/";
 // (a folder of the repository, from its root: plain names joined by "/", ending in "/"; none is "." or "..", nor .git,
@@ -37,14 +41,14 @@ const plain = p => !p.split("/").some(s => s === ".git" || s === "node_modules" 
 export function readCore(text, address = CORE) {
   const source = address === CORE ? CORE_SOURCE : address.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
   const lines = String(text ?? "").split(/\r?\n/u).filter(l => /^Core: /u.test(l));
-  const mend = `Mend: write one line ${FORMS.replaceAll(CORE, address)}, as the sync writes it (core/ is the usual path)`;
+  const mend = ownMend`Mend: write one line ${FORMS.replaceAll(CORE, address)}, as the sync writes it (core/ is the usual path)`;
   if (lines.length !== 1) return { wrong: `${MANIFEST} has ${lines.length ? "more than one" : "no"} "Core:" line. ${mend}` };
   const copied = new RegExp(`^Core: ${source} at ([0-9a-f]{40}), ${COPIED}`, "u").exec(lines[0]);
   if (copied && plain(copied[2])) return { form: "copied", pin: copied[1], path: copied[2] };
   const carried = new RegExp(`^Core: ${source}, ${CARRIED}`, "u").exec(lines[0]);
   if (carried && plain(carried[2]) && carried[2].startsWith(carried[1]) && carried[2] !== carried[1])
     return { form: "carried", library: carried[1], path: carried[2] };
-  if (carried) return { wrong: `${MANIFEST}: the core is carried by ${carried[1]} but its path, ${carried[2]}, is no folder inside it. Mend: name the folder of the library that holds the core, as the library's own manifest names it (${carried[1]}core/ where it keeps the usual path)` };
+  if (carried) return { wrong: ownMend`${MANIFEST}: the core is carried by ${carried[1]} but its path, ${carried[2]}, is no folder inside it. Mend: name the folder of the library that holds the core, as the library's own manifest names it (${carried[1]}core/ where it keeps the usual path)` };
   return { wrong: `${MANIFEST}: its "Core:" line is in neither form, or names a path with ".", "..", .git or node_modules in it. ${mend}` };
 }
 
@@ -67,55 +71,12 @@ export const manifestText = (file, options) => manifestRead(file, options).text;
 /** The manifest at `file` as manifestText reads it, `{ text, unread }`: `unread`, where it stands but was not read, the
  *  failure with its mend, else null. */
 export function manifestRead(file, { linked = true } = {}) {
-  // (a link is followed only to a file inside the folder that holds the manifest, the project's root)
-  const text = linked && leadsOut(path.dirname(file), file) ? null : regularText(file, { linked });
+  // (a link is followed only to a file inside the folder that holds the manifest, the project's root: own-read.mjs)
+  const text = ownText(file, { root: path.dirname(file), linked });
   if (text !== null) return { text, unread: null };
   // (none read: null where nothing stands there, else empty, a link that leads nowhere among what stands)
   try { fs.lstatSync(file); } catch { return { text: null, unread: null }; }
-  return { text: "", unread: `${path.basename(file)} stands but is no regular file of the project's own of at most a mebibyte (a link that leads nowhere or out of the project, a device, a folder, a pipe, a file too large), or could not be read, so its slots cannot be read. Mend: make it the project's own manifest, a regular file, as the starter kit writes it` };
-}
-const isLink = file => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
-
-/** The text of the regular file at `file`, read through one descriptor so that what is checked is what is read: opened
- *  once, without following a link where `linked` is false and without waiting (a pipe swapped in stops nothing), where
- *  the platform gives those flags, then checked open, and at most `bound` bytes of it read. Null where it is not there,
- *  is no regular file (a link, where `linked` is false), is past the bound or cannot be read. */
-export function regularText(file, { linked = true, bound = 1 << 20 } = {}) {
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-  // (where the platform gives no flag that refuses a link as it opens, as Windows, the link is refused before it)
-  if (!linked && O_NOFOLLOW === undefined && isLink(file)) return null;
-  // (where it follows a link, what the link leads to is looked at first, and opened only where it is a regular file; the
-  // file opened must then be the one looked at, else nothing of it is read)
-  const seen = linked ? lookedAt(file, bound) : undefined;
-  if (seen === null) return null;
-  let fd;
-  try { fd = fs.openSync(file, O_RDONLY | (linked ? 0 : O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0)); } catch { return null; }
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size > bound || (seen !== undefined && (stat.dev !== seen.dev || stat.ino !== seen.ino))) return null;
-    return readAtMost(fd, bound);
-  } catch { return null; } finally { fs.closeSync(fd); }
-}
-/** The text of a file of the project's own at `file`, as regularText reads it within `bound` bytes (a mebibyte where
- *  none is given), where `file`, every link on its way followed, lies inside the folder `root` (guards.mjs,
- *  leadsOut); else null. So a link inside the project reads as the file it leads to, and one that leads out of it, or
- *  to a device, a pipe or a folder, reads as none. */
-export const ownText = (file, { root = ".", bound } = {}) => (leadsOut(root, file) ? null : regularText(file, { bound }));
-// What the path leads to, where it is a regular file within `bound` bytes; else null.
-function lookedAt(file, bound) {
-  try { const seen = fs.statSync(file); return seen.isFile() && seen.size <= bound ? seen : null; } catch { return null; }
-}
-// The text an open descriptor holds, or null past `bound` bytes: one byte past it is asked, so that a file grown since
-// it was checked is read as past it.
-function readAtMost(fd, bound) {
-  const chunks = [];
-  let total = 0;
-  while (total <= bound) {
-    const chunk = Buffer.alloc(Math.min(1 << 16, bound + 1 - total)), n = fs.readSync(fd, chunk, 0, chunk.length, null);
-    if (n === 0) break;
-    chunks.push(chunk.subarray(0, n)); total += n;
-  }
-  return total > bound ? null : Buffer.concat(chunks).toString("utf8");
+  return { text: "", unread: ownMend`${path.basename(file)} stands but is no regular file of the project's own of at most a mebibyte (a link that leads nowhere or out of the project, a device, a folder, a pipe, a file too large), or could not be read, so its slots cannot be read. Mend: make it the project's own manifest, a regular file, as the starter kit writes it` };
 }
 
 /** A text of the starter kit's or of the sync notes' as the project holds it, whose copy of the core stands at `copy`
@@ -140,8 +101,8 @@ const TOP = new Set([...fs.readdirSync(new URL("..", import.meta.url)).filter(n 
 // which is then its own whatever its name: a project that keeps the copy elsewhere often has its own core/ folder.
 export const mendAt = (text, copy, own = () => false) => copy === "core/" ? text
   : text.replace(/(?<![\w./-])core\/([\w.-]*)([\w./-]*)/gu, (hit, name, rest) => {
-    const at = `core/${name}${rest}`.replace(/\.+$/u, "").replace(/\/$/u, "");
-    return (!name || TOP.has(name.replace(/\.+$/u, ""))) && !(at !== "core" && own(at)) ? copy + hit.slice("core/".length) : hit;
+    const at = `core/${name}${rest}`.replace(/(?<!\.)\.+$/u, "").replace(/\/$/u, "");
+    return (!name || TOP.has(name.replace(/(?<!\.)\.+$/u, ""))) && !(at !== "core" && own(at)) ? copy + hit.slice("core/".length) : hit;
   });
 /** The copy's path as the pattern of a regular expression. */
 export const inCopy = copy => copy.replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&");
@@ -169,7 +130,7 @@ export const copyAmong = (tracked, root = ".") =>
  *  project's own, never less. */
 export function trackedOf(root = ".") {
   try {
-    return execFileSync("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "-z", "--", MANIFEST, OWN], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+    return gitExec(["--no-optional-locks", ...SAFE, "ls-files", "-z", "--", MANIFEST, OWN], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
   } catch { return [MANIFEST, OWN].filter(f => fs.existsSync(path.join(root, f))); }
 }
 /** The copy's folder, or null, at the checkout `root`, for the scripts that read what runs with power or gate a merge
@@ -182,6 +143,12 @@ export const coreItself = (root = ".") => trackedOf(root).includes(OWN);
 /** The same for a check that leaves a copy out of a project's own files even where no manifest names it: null in the
  *  core's own repository, which leaves nothing out; else copyOf(root), core/ where no manifest names a path. */
 export const copyAside = (root = ".") => coreItself(root) ? null : copyOf(root);
+/** Whether the file `file` (a tracked path from the root) lies in the copy copyAside or copyHeld gave, `copy`: never where
+ *  that is null, the core's own repository, which leaves nothing out (#1475; one test for the five checks that left a copy aside). */
+export const underCopy = (file, copy) => Boolean(copy) && file.startsWith(copy);
+/** The file a script reads the repository's rows and slots from: AGENTS.md in the core's own repository, whatever manifest
+ *  stands at its root, else the manifest where there is one, else AGENTS.md; undefined where none stands (#1475). */
+export const rulesFile = (root = ".") => (coreItself(root) ? ["AGENTS.md"] : [MANIFEST, "AGENTS.md"]).find(f => fs.existsSync(path.join(root, f)));
 
 /** The folder of the floor's own copy the manifest names on its line "Floor copy: <folder>/", which a repository whose
  *  core a library carries keeps until every agent tool has passed the staged cases carried and no-floor; null where it
@@ -198,11 +165,11 @@ export function floorCopy(root = ".") {
  *  or { wrong } with its mend. `read(file)` gives a file's text from the root, or null. */
 export function carriedAt(core, read) {
   const own = read(`${core.library}${MANIFEST}`);
-  if (own === null) return { wrong: `${core.library}${MANIFEST} cannot be read here, so neither the pin nor the path of the core the library carries can be. Mend: have the library's files in the checkout (its folder committed, or its submodule checked out: git submodule update --init ${core.library.slice(0, -1)})` };
+  if (own === null) return { wrong: ownMend`${core.library}${MANIFEST} cannot be read here, so neither the pin nor the path of the core the library carries can be. Mend: have the library's files in the checkout (its folder committed, or its submodule checked out: git submodule update --init ${core.library.slice(0, -1)})` };
   const lib = readCore(own);
   if (lib.wrong) return { wrong: `${core.library}${lib.wrong}` };
-  if (lib.form !== "copied") return { wrong: `${core.library}${MANIFEST} names no copy of its own: a library carries the core it copies, at its pin. Mend: carry the core from the library that holds the copy` };
-  if (`${core.library}${lib.path}` !== core.path) return { wrong: `${MANIFEST} names the carried core under ${core.path}, and the library's manifest under ${core.library}${lib.path}. Mend: name ${core.library}${lib.path} in the "Core:" line` };
+  if (lib.form !== "copied") return { wrong: ownMend`${core.library}${MANIFEST} names no copy of its own: a library carries the core it copies, at its pin. Mend: carry the core from the library that holds the copy` };
+  if (`${core.library}${lib.path}` !== core.path) return { wrong: ownMend`${MANIFEST} names the carried core under ${core.path}, and the library's manifest under ${core.library}${lib.path}. Mend: name ${core.library}${lib.path} in the "Core:" line` };
   return { pin: lib.pin, path: core.path };
 }
 
@@ -211,7 +178,7 @@ export function carriedAt(core, read) {
  *  so, the project's own, so that no check reads the library's files in the project's place; and the path from that
  *  root to `from`, as git spells it, with its last "/" ("" at the root). Both "" where `from` is in no work tree. */
 export function projectAt(from) {
-  const ask = args => { try { return execFileSync("git", ["rev-parse", ...args], { cwd: from, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+  const ask = args => { try { return gitExec(["rev-parse", ...args], { cwd: from, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
   const top = ask(["--show-toplevel"]), prefix = ask(["--show-prefix"]), above = top ? ask(["--show-superproject-working-tree"]) : "";
   if (!above) return { root: top, prefix };
   const text = manifestText(path.join(above, MANIFEST));
@@ -225,7 +192,8 @@ export function projectAt(from) {
 }
 
 /** The commands of Claude Code's hooks (.claude/settings.json) for a core at another path than core/, as the starter
- *  kit writes them for core/ (setup/template/claude-settings.json.tmpl): { start, helper, stop, report }. Each reads its script
+ *  kit writes them for core/ (setup/template/claude-settings.json.tmpl): { start, compact, helper, stop, report, report-commit, tool-edit,
+ *  tool-commit, tool-stop, tool-message }. Each reads its script
  *  from main's own tree, never the working tree's (floor rule 3); where a submodule carries the core, from the library's
  *  commit main pins, read in the superproject's own module repository (`git rev-parse --git-path modules/<library>`),
  *  never in the library's folder, which a branch can commit as it likes (#930). The start first stops a session whose floor cannot be read at the path (tasks/repositories.md, "A
@@ -238,16 +206,22 @@ export function hookCommands(core) {
     const lib = core.library.slice(0, -1), rest = core.path.slice(core.library.length);
     return `${own} || { s=$(git -C ${dir} --no-replace-objects rev-parse refs/remotes/origin/main:${lib} 2>/dev/null) && m=$(git -C ${dir} rev-parse --git-path modules/${lib} 2>/dev/null) && git -C ${dir} --git-dir="$m" --no-replace-objects show "$s:${rest}scripts/${script}" 2>/dev/null; }`;
   };
-  const stop = `echo "STOP: the floor cannot be read at ${core.path}floor/security.md, where core-manifest.md says the core stands. Do nothing else in this session until it is mended. Mend: bring the files of the core into the checkout (git submodule update --init, where a submodule carries them), or, where that cannot be done here, say so to the owner and stop."`;
+  const stop = ownMend`echo "STOP: the floor cannot be read at ${core.path}floor/security.md, where core-manifest.md says the core stands. Do nothing else in this session until it is mended. Mend: bring the files of the core into the checkout (git submodule update --init, where a submodule carries them), or, where that cannot be done here, say so to the owner and stop."`;
   return {
     start: `bash -c '[ -f ${dir}/${core.path}floor/security.md ] || { ${stop}; exit 0; }; f=$(${read("work-saved.sh")}) || { echo "Not run: the work-saved hook runs only its copy merged into main, and refs/remotes/origin/main has none. Fetch main (git fetch origin main), and it runs from the next reply on."; exit 0; }; bash -c "$f" work-saved start'`,
     helper: `bash -c 'f=$(${read("helper-call.mjs")}) || exit 0; node --input-type=module -e "$f"'`,
+    compact: `bash -c 'f=$(${read("work-saved.sh")}) || exit 0; bash -c "$f" work-saved compact'`,
     stop: `bash -c 'f=$(${read("work-saved.sh")}) || exit 0; bash -c "$f" work-saved stop'`,
     report: `bash -c 'f=$(${read("merge-report.mjs")}) || exit 0; node --input-type=module -e "$f"'`,
+    // (the same script before a shell command: merge-report.mjs, COMMIT_COMMAND)
+    "report-commit": `bash -c 'f=$(${read("merge-report.mjs")}) || exit 0; node --input-type=module -e "$f" commit'`,
+    // (tool-hooks.mjs, past the command line Windows takes, written to a folder of the hook's own and run from there:
+    // hook-source.mjs, RUN)
+    ...Object.fromEntries(["edit", "commit", "stop", "message"].map(w => [`tool-${w}`, `bash -c 'f=$(${read("tool-hooks.mjs")}) || exit 0; d=$(mktemp -d) || exit 1; trap "rm -rf -- \\"\\$d\\"" EXIT; printf %s "$f" > "$d/tool-hooks.mjs"; node "$d/tool-hooks.mjs" ${w}'`])),
   };
 }
 
-/** The text of Claude Code's settings as the starter kit writes it (core/), with its four hooks' commands those for the
+/** The text of Claude Code's settings as the starter kit writes it (core/), with its hooks' commands those for the
  *  copy at `core.path` (hookCommands), as a project whose manifest names another path holds them; unchanged where the
  *  path is core/, where `core` is null, or where the text has no such hook (an older kit's keeps its own). */
 export function hooksAt(text, core) {
@@ -257,8 +231,17 @@ export function hooksAt(text, core) {
     const hook = settings.hooks?.[event]?.[0]?.hooks?.[0];
     if (hook) hook.command = command;
   }
+  const compact = settings.hooks?.SessionStart?.[1]?.hooks?.[0]; // (after a condense: an older kit's settings hold none)
+  if (compact) compact.command = commands.compact;
   const report = settings.hooks?.Stop?.[0]?.hooks?.[1]; // (the merge-report hook, beside the work-saved one)
   if (report) report.command = commands.report;
+  const reportCommit = settings.hooks?.PreToolUse?.[2]?.hooks?.[1]; // (and before a shell command, beside tool-hooks.mjs's)
+  if (reportCommit) reportCommit.command = commands["report-commit"];
+  // (the hooks of tool-hooks.mjs: before an edit, a commit and a message to another session (#2323), each in an entry of
+  // its own after the helper's, and at a stop after the merge-report one; an older kit's settings hold none, and keep
+  // their own)
+  for (const [hook, command] of [[settings.hooks?.PreToolUse?.[1]?.hooks?.[0], commands["tool-edit"]], [settings.hooks?.PreToolUse?.[2]?.hooks?.[0], commands["tool-commit"]], [settings.hooks?.PreToolUse?.[3]?.hooks?.[0], commands["tool-message"]], [settings.hooks?.Stop?.[0]?.hooks?.[2], commands["tool-stop"]]])
+    if (hook) hook.command = command;
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 

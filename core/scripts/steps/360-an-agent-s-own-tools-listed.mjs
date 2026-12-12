@@ -1,12 +1,12 @@
 // The step of setup/sync-notes/360-an-agent-s-own-tools-listed.md, which steps.mjs, beside this folder, loads with the rest in the order
 // of their names.
-import { afresh, coreOf, kitHooks, check as toolsCheck } from "../agent-tools.mjs";
+import { afresh, coreOf, kitHooks, kitSkills, check as toolsCheck } from "../agent-tools.mjs";
 import { listed, markOf, show } from "../agent-tools-entries.mjs";
 import { NOT_KIT_WHY, NO_COMMAND_WHY } from "../agent-tools-read.mjs";
 import { listing } from "../agent-tools-listing.mjs";
 import { fetchedBy, libraryOf } from "../hook-source.mjs";
 import { readProject } from "../agent-tools-project.mjs";
-import { installed } from "../packages.mjs";
+import { guardedStep, installed } from "../packages.mjs";
 import { calls, copyAt } from "../workflow-calls.mjs";
 import { licenceConfig } from "../check-configs.mjs";
 import { runFiles } from "../own-runs.mjs";
@@ -23,11 +23,11 @@ function reading(p) {
   const file = licenceConfig(p);
   let config = null;
   try { config = JSON.parse(p.read(file) ?? "null"); } catch { /* (read as no list, below) */ }
-  if (p.read(".codex/config.toml") !== null && !installed("smol-toml")) return { unread: `The core's packages are not installed, so \`.codex/config.toml\` could not be read for the tools it configures: run \`if [ -f ${copyAt(p)}scripts/install.mjs ]; then node ${copyAt(p)}scripts/install.mjs; fi\`, then \`node ${copyAt(p)}scripts/steps.mjs\` again.` };
+  if (p.read(".codex/config.toml") !== null && !installed("smol-toml")) return { unread: `The core's packages are not installed, so \`.codex/config.toml\` could not be read for the tools it configures: run ${guardedStep(`${copyAt(p)}scripts/install.mjs`)}, then \`node ${copyAt(p)}scripts/steps.mjs\` again.` };
   // (read as the commits stand now, as the check itself reads them, never as an earlier reading in this process saw "HEAD")
   afresh();
   const head = readProject(p.root), list = listed(config, file) ?? { keys: new Set(), problems: [] };
-  const { problems, missing, pins, sources } = toolsCheck(head, list, kitHooks(undefined, coreOf(p.manifest)), file);
+  const { problems, missing, pins, sources } = toolsCheck(head, list, [...kitHooks(undefined, coreOf(p.manifest)), ...kitSkills(p.root, coreOf(p.manifest))], file);
   // (a hook whose command is not the kit's form, or of a type that runs no command, is weighed, below; any other source, a
   // setting of a kind no kit writes or a file fetched that is no plain file, keeps the check's own mend, which only narrows
   // what runs with power)
@@ -40,17 +40,24 @@ function reading(p) {
 // as a baseline does. Only where both what configures it and what it runs are plain files committed at HEAD, with no
 // change not yet committed (`busy`), outside the
 // copy of the core and any submodule: a skill whose SKILL.md is one, and a hook every one of whose commands is in the
-// starter kit's form and fetches one from main, no library's. Never a plug-in or a tool server, whose publisher and
+// starter kit's form and fetches one from main, no library's. A hook whose settings carry such a change is read as HEAD
+// holds them: listed where HEAD held it already, in the same file with the same commands, and one the change adds left
+// to the mend (#1483). Never a plug-in or a tool server, whose publisher and
 // version are no file's to read; a hook of any other kind, which a session weighs; nor a tool whose source
 // the check questions: each is a security judgement, never a mend, and left to the step's.
 function exactly(r, p, busy) {
   const { blobs } = listing(p.root, "HEAD"), copy = copyAt(p);
-  const own = at => typeof at === "string" && blobs.has(at) && !at.startsWith(copy) && !busy.has(at);
+  const filed = at => typeof at === "string" && blobs.has(at) && !at.startsWith(copy);
+  const own = at => filed(at) && !busy.has(at);
   // (an entry the list holds for the tool already, in a form the check refuses, is the check's to name, never written twice)
   const stands = k => (Array.isArray(r.config?.agentTools) ? r.config.agentTools : []).some(e => e && `${e.kind} ${e.name}` === k);
   const ran = k => { const hook = r.head.runs.get(k); return hook?.runs && hook.commands.length && hook.commands.every(c => !libraryOf(c) && own(fetchedBy(c))); };
-  return r.missing.map(([k]) => k).filter(k => /^(?:skill|hook) /u.test(k) && !r.sources.some(([s]) => s === k) && own(r.head.tools.get(k))
-    && (k.startsWith("skill ") || ran(k)) && !stands(k));
+  // (a hook's name holds its event, matcher and commands, so one HEAD's settings name in the same file is the same hook)
+  let committed;
+  const stood = k => (committed ??= readProject(p.root, "HEAD")).tools.get(k) === r.head.tools.get(k);
+  const hookOwn = k => { const at = r.head.tools.get(k); return filed(at) && ran(k) && (!busy.has(at) || stood(k)); };
+  return r.missing.map(([k]) => k).filter(k => /^(?:skill|hook) /u.test(k) && !r.sources.some(([s]) => s === k)
+    && (k.startsWith("skill ") ? own(r.head.tools.get(k)) : hookOwn(k)) && !stands(k));
 }
 
 export default { lead: "16 November 2026, an agent's own tools listed", cost: COST.line,

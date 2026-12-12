@@ -19,17 +19,28 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
 import { parseBounded } from "./guards.mjs";
+import { coreText, ownText, readOwn } from "./own-read.mjs";
+import { own as ownMend } from "./own-mend.mjs";
 
 /** The core's root, where these scripts stand. */
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** A test's tally: `ok(cond, what, detail)` prints "ok" or "FAIL" and what is asserted, with up to 800 characters of
- *  the detail under a failure; `done(what)` prints how many failed, or the count of assertions on `what`, and sets the
- *  exit code. */
-export function tally() {
+/** A test's tally: `ok(cond, what, detail)` prints "ok" or "FAIL" and what is asserted, with up to `cut` characters of
+ *  the detail under a failure (a function given as the detail is called only then, so a costly reading is made only for
+ *  a failure, and one that throws is said in its place: #812); `done(what)` prints how many failed, or the count of assertions on `what`, and sets the exit code. */
+export function tally({ cut = 800 } = {}) {
   let failed = 0, count = 0;
   return {
-    ok: (cond, what, detail = "") => { count++; if (cond) console.log(`ok   ${what}`); else { failed++; console.error(`FAIL ${what}${detail && `\n     ${String(detail).slice(0, 800).replace(/\n/g, "\n     ")}`}`); } },
+    /** @param {unknown} cond @param {string} what @param {unknown} [detail] */
+    ok: (cond, what, detail = "") => {
+      count++;
+      if (cond) { console.log(`ok   ${what}`); return; }
+      failed++;
+      // (a reading that throws in the state that failed still leaves the failure named)
+      let said;
+      try { said = typeof detail === "function" ? detail() : detail; } catch (e) { said = `(the detail could not be read: ${e?.message ?? e})`; }
+      console.error(`FAIL ${what}${said && `\n     ${String(said).slice(0, cut).replace(/\n/g, "\n     ")}`}`);
+    },
     done: what => { console.log(failed ? `${failed} of ${count} failed` : `ok   ${count} assertions on ${what}`); process.exitCode = failed ? 1 : 0; },
   };
 }
@@ -59,24 +70,26 @@ function sweep() {
     try {
       const st = fs.lstatSync(dir);
       if (!st.isDirectory() || (me !== undefined && st.uid !== me)) continue;
-      const mark = fs.lstatSync(path.join(dir, OWNER));
-      if (!mark.isFile() || mark.size > 300 || (me !== undefined && mark.uid !== me)) continue;
-      const [, from, pid] = /^(.*):(\d+)$/.exec(fs.readFileSync(path.join(dir, OWNER), "utf8")) ?? [];
+      const mark = path.join(dir, OWNER);
+      if (me !== undefined && fs.lstatSync(mark).uid !== me) continue;
+      // (the mark itself, no link, of at most 300 bytes)
+      const [, from, pid] = /^(.*):(\d+)$/.exec(ownText(mark, { root: dir, bound: 300, linked: false }) ?? "") ?? [];
       if (from !== host || !(Number(pid) > 0) || alive(Number(pid))) continue;
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch { /* (not one of ours, already gone, or held a moment longer: left to the next start) */ }
   }
 }
 
-/** A temporary folder named from `prefix`, removed when the test ends; one a stopped test left (its process gone) is
- *  removed as the next test makes its own. */
+/** A temporary folder named from `prefix`, removed when the test ends, save on a runner GitHub hosts, which is thrown
+ *  away at its job's end (removing a staged cases' test's took over two minutes of a Windows job: #2392); one a stopped
+ *  test left, or one left there (its process gone), is removed as the next test makes its own. */
 export function scratchDir(prefix) {
   sweep();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   fs.writeFileSync(path.join(tmp, OWNER), owner());
   made.add(tmp);
   // (one listener for all of a process's folders: a test that makes one for each of its cases would pass Node's limit of ten)
-  if (made.size === 1) process.on("exit", () => {
+  if (made.size === 1 && process.env.RUNNER_ENVIRONMENT !== "github-hosted") process.on("exit", () => {
     // (a program a test started may hold a file a moment longer, on Windows: tried again, and never the test's failure)
     for (const dir of made) { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* (left to the system's own cleaning) */ } }
   });
@@ -105,8 +118,8 @@ export function loadedBy(file) {
   const walk = f => {
     if (seen.has(f)) return;
     seen.add(f);
-    const code = fs.readFileSync(path.join(root, "scripts", f), "utf8").split("\n").filter(l => !/^\s*(\/\/|\/?\*)/u.test(l)).join("\n");
-    for (const m of code.matchAll(/(?:\bfrom|\bimport\s*\(?)\s*"\.\/([\w.-]+\.mjs)"/gu)) walk(m[1]);
+    const code = coreText(`scripts/${f}`).split("\n").filter(l => !/^\s*(\/\/|\/?\*)/u.test(l)).join("\n");
+    for (const m of code.matchAll(/(?:\bfrom|\bimport(?:\s*\()?)\s*"\.\/([\w.-]+\.mjs)"/gu)) walk(m[1]);
   };
   walk(file);
   return [...seen];
@@ -141,7 +154,7 @@ export function projectOf({ own = false } = {}) {
 let answers = null;
 export function hostSays(dir, isPrivate) {
   if (!answers) { answers = path.join(scratchDir("host-answers-"), "answers.json"); fs.writeFileSync(answers, "{}"); process.env.CORE_HOST_ANSWERS = answers; }
-  if (dir) fs.writeFileSync(answers, JSON.stringify({ ...parseBounded(fs.readFileSync(answers, "utf8")), [dir]: { private: !!isPrivate } }));
+  if (dir) fs.writeFileSync(answers, JSON.stringify({ ...parseBounded(readOwn(answers, { root: path.dirname(answers) })), [dir]: { private: !!isPrivate } }));
   return answers;
 }
 
@@ -157,7 +170,7 @@ export const withoutGitVars = (env = process.env) => Object.fromEntries(Object.e
 // ...args)` and `run(dir, ...args)`, git and Node run in a folder (run: the script and its arguments, giving its exit
 // status and what it printed); `core`, the scratch copy of the core, `pin`, its one commit, and `script`, its
 // init.mjs; `fresh(name)`, a new empty repository under tmp; and `project(name, ...args)`, a new one in which the
-// starter kit was run with those arguments. The host says each is public, a project's run with --private private
+// starter kit was run with those arguments and --no-verdict. The host says each is public, a project's run with --private private
 // (`hostSays`).
 export function scratch(prefix) {
   hostSays();
@@ -174,7 +187,8 @@ export function scratch(prefix) {
   const pin = git(core, "rev-parse", "HEAD");
   const script = path.join(core, "scripts", "init.mjs");
   const fresh = name => { const dir = path.join(tmp, name); fs.mkdirSync(dir); git(dir, "init", "-q", "-b", "main"); hostSays(dir, false); return dir; };
-  const project = (name, ...args) => { const dir = fresh(name); hostSays(dir, args.includes("--private")); return { dir, ...run(dir, script, ...args) }; };
+  // (with --no-verdict: the copy's verdict, attached.mjs, is read where a test asks it, not after every kit's run)
+  const project = (name, ...args) => { const dir = fresh(name); hostSays(dir, args.includes("--private")); return { dir, ...run(dir, script, ...args, "--no-verdict") }; };
   return { tmp, env, git, run, core, pin, script, fresh, project };
 }
 
@@ -239,7 +253,7 @@ export function archivesMissing() {
   if (!process.env.CORE_OFFLINE || process.platform !== "linux" || process.arch !== "x64") return null;
   const dir = process.env.CORE_ARCHIVES;
   if (dir && fs.existsSync(dir) && fs.readdirSync(dir).length > 0) return null;
-  return "Betterleaks' archive was not fetched for this run. Mend: run `bash scripts/test-downloads.sh archives` where the network is up and name the folder it prints in CORE_ARCHIVES (the tests workflow's step \"Betterleaks' release, its archive fetched at the check's pin for the tests of the personal-terms check\" does)";
+  return ownMend`Betterleaks' archive was not fetched for this run. Mend: run \`bash scripts/test-downloads.sh archives\` where the network is up and name the folder it prints in CORE_ARCHIVES (the tests workflow's step \"Betterleaks' release, its archive fetched at the check's pin for the tests of the personal-terms check\" does)`;
 }
 
 const slash = (p) => p.replace(/\\/g, "/");

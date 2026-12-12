@@ -18,10 +18,13 @@
 // (the installer, .node-version, the core's packages), or a file of the repository any of these scripts imports at any
 // depth, as the base holds them (ownFiles), so that the code that proves is always `main`'s, as floor rule 3 asks,
 // though the description check runs the pull request's copy. Git and Node's own modules; it changes nothing.
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { asks } from "./owner-yes.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 export { INVALID };
 export const SELF = "scripts/path-only.mjs";
@@ -35,7 +38,9 @@ export const WORKFLOW = ".github/workflows/own-description.yml";
 // in the workflow all the same; a .gitattributes, in any folder, decides the bytes the checkout writes)
 export const SETUP = [".node-version", ".packages/", ".gitattributes", "package.json", "package-lock.json", "npm-shrinkwrap.json", ".npmrc"];
 export const decides = (own, p) => own.has(p) || p.endsWith("/.gitattributes") || SETUP.some(s => (s.endsWith("/") ? p.startsWith(s) : p === s));
-const IMPORT = /^\s*(?:import|export)\b[^"'`]*?\bfrom\s*["'](\.{1,2}\/[^"']+)["']|^\s*import\s*["'](\.{1,2}\/[^"']+)["']/gmu;
+// A relative import: read from its "from" and quote back to the import or export that opens its line, no quote between,
+// or an import of a path alone, so that no start of a search reads on past the next
+const IMPORT = /\bfrom\s*["'](?<=^\s*(?:import|export)\b[^"'`]*?\bfrom\s*["'])(\.{1,2}\/[^"']+)["']|^[^\S\n\r\u2028\u2029]*import\s*["'](\.{1,2}\/[^"']+)["']/gmu;
 
 // The files `ROOTS` import at any depth, as `textOf(path)` gives each (null: not there), with the workflow.
 export function ownFiles(textOf) {
@@ -150,7 +155,7 @@ export function collides(to, files) {
 
 // Whether a line of `git diff --raw` (":<mode> <mode> <id> <id> <status>") is a regular file renamed whole.
 export const moved = line => { const [a, b, , , status] = line.replace(/^:/u, "").split(" "); return status === "R100" && /^100(?:644|755)$/u.test(a ?? "") && /^100(?:644|755)$/u.test(b ?? ""); };
-const run = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout : null; };
+const run = (cwd, args) => { const r = gitSync(args, { cwd, encoding: "utf8", maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout : null; };
 const fields = out => (out === "" ? [] : out.replace(/\0$/u, "").split("\0"));
 
 // The moves from `base` to `head` in `cwd`: each file git finds renamed whole, and each folder (foldersOf) that stands
@@ -183,7 +188,7 @@ function fileOf(cwd, base, head, status, path) {
   if (!asks(path)) return { path, status };
   const mode = at => (run(cwd, ["ls-tree", at, "--", path]) ?? "").split(" ")[0];
   // (read as bytes and refused where they are no UTF-8, which would decode two different bytes the same)
-  const text = at => { if (status !== "M") return null; const r = spawnSync("git", ["show", `${at}:${path}`], { cwd, maxBuffer: 1 << 26 }); try { return r.status === 0 ? UTF8.decode(r.stdout) : null; } catch { return INVALID; } };
+  const text = at => { if (status !== "M") return null; const r = gitSync(["show", `${at}:${path}`], { cwd, maxBuffer: 1 << 26 }); try { return r.status === 0 ? UTF8.decode(r.stdout) : null; } catch { return INVALID; } };
   return { path, status, modes: [mode(base), mode(head)], before: text(base), after: text(head) };
 }
 
@@ -206,18 +211,18 @@ export function proven(cwd, base, head, asked) {
 }
 
 // The line a refused file fails with, its mend.
-export const failure = ({ path, why }) => `FAIL: ${path} asks the owner's yes: ${why}. Mend: quote the owner's yes for it under "The owner's word" (floor rule 3), or take out of this pull request every change to it but paths that follow a file the pull request moves`;
+export const failure = ({ path, why }) => ownMend`FAIL: ${path} asks the owner's yes: ${why}. Mend: quote the owner's yes for it under "The owner's word" (floor rule 3), or take out of this pull request every change to it but paths that follow a file the pull request moves`;
 
 function main() {
   const cwd = process.cwd(), given = process.argv[2];
   const head = run(cwd, ["rev-parse", "HEAD"])?.trim();
   const base = given ?? run(cwd, ["merge-base", "HEAD", "origin/main"])?.trim();
   if (!head || !base) {
-    console.log(`FAIL: git could not give the head or the base${given ? ` ${given}` : " (the merge base with origin/main)"}. Mend: run it in the pull request's clone with the head checked out, after git fetch origin main, or name the base`);
+    console.log(ownMend`FAIL: git could not give the head or the base${given ? ` ${given}` : " (the merge base with origin/main)"}. Mend: run it in the pull request's clone with the head checked out, after git fetch origin main, or name the base`);
     process.exit(1);
   }
   const got = read(cwd, base, head);
-  if (got === null) { console.log(`FAIL: git could not read the change from ${base} to ${head}. Mend: fetch both commits (git fetch origin main) and run it again`); process.exit(1); }
+  if (got === null) { console.log(ownMend`FAIL: git could not read the change from ${base} to ${head}. Mend: fetch both commits (git fetch origin main) and run it again`); process.exit(1); }
   const { proven: ok, refused } = verdicts(got);
   console.log(`checked head ${head} against ${base}`);
   for (const p of ok) console.log(`ok   ${p}: only paths that follow files the pull request moves`);

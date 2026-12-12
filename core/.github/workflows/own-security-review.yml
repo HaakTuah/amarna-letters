@@ -1,20 +1,30 @@
 # The security-review check on this repository's own pull requests: the core's workflow (security-review.yml, beside
 # this file), with the script from its source (scripts/security-review.mjs on main). It marks each open pull
 # request's head commit with whether its security review has run, when the pull request opens, at each push and
-# whenever a review's comment arrives. This repository only; no project calls it. What it may do and what keeps it
+# whenever a review's comment arrives, and at each push to main sets a pure revert's pass back to waiting (#309). This repository only; no project calls it. What it may do and what keeps it
 # safe is in that workflow's header: it reads, and writes one commit status, with no secret. Not advisory here: the
 # status waits until the review has run, so that the core's ruleset can require it, the core first (#99); a project's
 # stays advisory until its owner turns that off and requires it.
 # Before it, the core's queue-only.yml proves a pull request queue-only (floor rule 8; #750), in a job of its own whose
 # token may read issues, which the shared workflow's may not, and hands the head it proved to that workflow (its input
 # "queue"), as a project's caller does (setup/template/workflows/security-review.yml.tmpl).
+# Every run of it is of the workflow the default branch holds, never a pull request's own copy (#1858, point 2): a
+# comment's and a push to main's always are, and at a pull request's push it runs on workflow_run, once
+# own-security-review-start.yml (beside this file), which does nothing, completes on that push, the shared workflows
+# checking that the run's head repository is this one (floor rule 2). So a pull request that changes this file or a
+# workflow it calls changes its own check only once it has merged. Such a run reads the first pull request its event
+# names, and only where it is into the default branch: where one branch is the head of two pull requests, the status
+# of each the run does not read is written by a comment's run.
 name: own-security-review
 
 on:
-  pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: [own-security-review-start]
+    types: [completed]
   issue_comment:
     types: [created, edited]
+  push: # to the default branch: a pure revert proved before it is proved afresh (#309, point 1)
+    branches: [main]
 
 permissions:
   contents: read

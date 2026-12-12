@@ -89,7 +89,7 @@ export const PlaceLinks: ReadonlyMap<string, LearnMore> = new Map<string, LearnM
   ["ashtaroth", w("Tell Ashtara")],
   ["gaza", w("Gaza City")],
   ["suhu", w("Suhum")],
-  ["arrapha", w("Arrapha")],
+  ["arrapha", w("Arrapḫa")],
   ["susa", w("Susa")],
   ["lukka", w("Lukka lands")],
   ["kaska", w("Kaskians")],

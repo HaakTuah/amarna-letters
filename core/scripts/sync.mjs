@@ -33,11 +33,16 @@ import { CORE } from "./core-address.mjs";
 import { copyTree, recordModes } from "./copy-tree.mjs";
 import { readCore } from "./core-path.mjs";
 import { READ_MOST, ownFiles } from "./own-files.mjs";
-import { everyInstall } from "./packages.mjs";
+import { everyInstall, guardedStep } from "./packages.mjs";
 import { started } from "./started.mjs";
 import { NOTES, asksLeft, fetchCore, followsOf, greenMain, hostSaid, inBare, jumped, newestRelease, past, pinsBefore, plainEnv, releasesIn, staysAt, untar } from "./releases.mjs";
 import { FOLDER } from "./sync-notes.mjs";
+import { writersGiven } from "./step-checks-modules.mjs";
 import { lookOnlyOnPath } from "./workflow-run.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // (git, started here in the project's own clone, on a branch that may hold anything, is looked for on the PATH alone,
 // as are the programs what it imports starts in this process: workflow-run.mjs)
@@ -53,12 +58,12 @@ const fail = msg => { throw new Failure(msg); };
 // the folder of the earlier starter kits, beside the bare repository of the core; `old`, the copy's pin before): the
 // steps not done, the differences from a fresh start, where the inbox is, what the labels lack, the steps read on the host (host.mjs; #1092), the
 // packages gone stale (held.mjs; #1095), the owner's settings
-// where one is new since `old`, what the project holds twice or against the core (#1087), the line that lists what the sync's own paths outside the copy call for, the
+// where one is new since `old`, what the project holds twice or against the core (#1087), the commits the default branch holds under an address that is no no-reply one, where the check of it is new (#460, point 2), the line that lists what the sync's own paths outside the copy call for, the
 // pins of the project's workflows above all (reading.mjs, by which the description check reads that line), then what the
 // steps' writers wrote, set aside in a stash for a pull request of its own after the sync's, which stays pure (steps.mjs
 // --write --aside; #1091), and last the line attached.mjs prints.
 // (`old` null, where the pin before cannot be read: every setting only the owner gives, as at the first copy)
-const REPORTS = (kits, old) => [["steps.mjs"], ["fresh.mjs", "--older", kits], ["inbox.mjs"], ["labels.mjs"], ["host.mjs"], ["held.mjs"], ["owner-settings.mjs", ...(old ? ["--since", old, "--fetched", path.dirname(kits)] : []), "--report"], ["twice.mjs", "--fetched", path.dirname(kits), ...(old ? ["--since", old] : [])], ["reading.mjs", "builder", "--changed", "HEAD", "--line"], ["steps.mjs", "--write", "--aside"], ["attached.mjs", "--line", "--fetched", path.dirname(kits)]];
+export const REPORTS = (kits, old, writers = []) => [["steps.mjs", ...writers], ["fresh.mjs", "--older", kits], ["inbox.mjs"], ["labels.mjs"], ["host.mjs"], ["held.mjs"], ["owner-settings.mjs", ...(old ? ["--since", old, "--fetched", path.dirname(kits)] : []), "--report"], ["twice.mjs", "--fetched", path.dirname(kits), ...(old ? ["--since", old] : [])], ["history-addresses.mjs", ...(old ? ["--since", old, "--fetched", path.dirname(kits)] : [])], ["reading.mjs", "builder", "--changed", "HEAD", "--line"], ["steps.mjs", "--write", "--aside", ...writers], ["attached.mjs", "--line", "--fetched", path.dirname(kits)]];
 
 // Where the copy stands, as the manifest's "Core:" line names it (tasks/repositories.md; core-path.mjs); null, said,
 // where a library carries the core, which is synced in the library's own repository.
@@ -70,22 +75,29 @@ function ownCopy(text) {
   for (let i = 1; i <= parts.length; i++) {
     let st = null;
     try { st = fs.lstatSync(parts.slice(0, i).join("/")); } catch { break; } // (not there yet: nothing further is either)
-    if (st.isSymbolicLink()) fail(`${parts.slice(0, i).join("/")}, on the way to the copy's path ${line.path}, is a link, which could lead out of the project. Mend: make it a folder of the project's own, or name another path in the "Core:" line`);
+    if (st.isSymbolicLink()) fail(ownMend`${parts.slice(0, i).join("/")}, on the way to the copy's path ${line.path}, is a link, which could lead out of the project. Mend: make it a folder of the project's own, or name another path in the "Core:" line`);
   }
   if (line.form === "copied") return line;
   console.log(`the core here is the one the library at ${line.library} carries, at that library's pin: it is synced in the library's own repository, and reaches this one when this repository takes the library at a newer version (tasks/repositories.md). Nothing to sync here.`);
   return null;
 }
 
+// How many people the host lets write, where the session that syncs passed it (`--writers <n>`, after or without the
+// SHA), as the arguments the steps take, else none: the steps then ask where they cannot place teams.md (#2265, point 2).
+export const writersAsked = (argv = process.argv) => {
+  const n = writersGiven(argv);
+  return n === null ? [] : ["--writers", String(n)];
+};
 // The commit the copy moves to and the release it is, if one (" (release-N)", or ""): the SHA given, the pin the
 // manifest names for the first copy, or the newest of what the project follows; null, said, where there is nothing to
 // sync.
 function targetOf({ manifest, text, old, first, at }, tmp) {
-  const arg = process.argv[2];
-  if (arg && !/^[0-9a-f]{40}$/.test(arg)) fail("the commit given is no full SHA. Mend: give the core's commit as its 40 hex characters (git rev-parse <it>), or give none to take what the manifest follows");
+  const given = process.argv.slice(2), w = given.indexOf("--writers");
+  const arg = (w < 0 ? given : given.filter((_, i) => i !== w && i !== w + 1))[0];
+  if (arg && !/^[0-9a-f]{40}$/.test(arg)) fail(ownMend`the commit given is no full SHA. Mend: give the core's commit as its 40 hex characters (git rev-parse <it>), or give none to take what the manifest follows`);
   const pin = arg ?? (first ? old : null);
   if (pin) return { pin, release: "" };
-  const follows = followsOf(text, hostSaid()) ?? fail(`${manifest} does not say what the project follows: its *follows* row is \`main\` or \`releases\`, once, or left out where the owner's account is read: its one row, or the repository's own account where the host says a person holds it. Mend: write the manifest's *follows* row once, as \`main\` or \`releases\`, taking out any other`);
+  const follows = followsOf(text, hostSaid()) ?? fail(ownMend`${manifest} does not say what the project follows: its *follows* row is \`main\` or \`releases\`, once, or left out where the owner's account is read: its one row, or the repository's own account where the host says a person holds it. Mend: write the manifest's *follows* row once, as \`main\` or \`releases\`, taking out any other`);
   if (follows === "main") return greenToTake({ old, at }, tmp);
   return releaseToTake({ text, old, at }, tmp);
 }
@@ -145,7 +157,7 @@ export function moveCalls(pin, tmp, own, onMain = mainCalls) {
 function mainCalls(file) {
   const calls = new Map();
   for (const ref of ["refs/remotes/origin/main", "refs/heads/main"]) {
-    const r = spawnSync("git", ["--no-replace-objects", "show", `${ref}:${file}`], { encoding: "utf8", maxBuffer: READ_MOST * 2 });
+    const r = gitSync(["--no-replace-objects", "show", `${ref}:${file}`], { encoding: "utf8", maxBuffer: READ_MOST * 2 });
     if (r.status !== 0) continue;
     for (const [, name, sha] of `${r.stdout}`.matchAll(callsOf())) calls.set(name, (calls.get(name) ?? new Set()).add(sha));
     return calls;
@@ -154,8 +166,8 @@ function mainCalls(file) {
 }
 
 // What the sync moved (the copy, the manifest's line and the workflow calls): the files counted are the copy's, the
-// core's trees at the two pins without the folders each keeps to itself (copy-tree.mjs: tests/, reports/, words/), which
-// the sync never writes (#1361, point 7).
+// core's trees at the two pins without the folders each keeps to itself (`KEPT` in copy-tree.mjs), which the sync never
+// writes (#1361, point 7).
 function sayMoved({ at, old, pin, release, manifest, moved, unread }, tmp) {
   const changed = git(["diff", "--stat", "--format=", copyTree(old, tmp), copyTree(pin, tmp)], tmp).split("\n").pop() || "no files";
   console.log(`${at} ${old.slice(0, 7)} -> ${pin.slice(0, 7)}${release} (${changed.trim()}); ${manifest} moved.`);
@@ -201,7 +213,7 @@ function kitsOf(pins, tmp) {
 // labels and openers lack, as the new copy reads them, and then whether the core is attached (#1081); for the sync PR's description. (A copy from before these scripts has neither: nothing is said of them.)
 function report(at, dir, kits, old) {
   console.log("For the sync PR's description (each a task, none in this PR; nothing waits on them):");
-  for (const [script, ...args] of REPORTS(kits, old)) reportOf(at, dir, script, args);
+  for (const [script, ...args] of REPORTS(kits, old, writersAsked())) reportOf(at, dir, script, args);
 }
 
 // What one script of the new copy prints for the sync PR's description; nothing where the copy has no such script.
@@ -221,9 +233,9 @@ function sync(tmp) {
   const manifest = "core-manifest.md";
   // (read as the steps read it: own-files.mjs; one that is no regular file of the project's own is none)
   let own;
-  try { own = ownFiles("."); } catch { fail(`it was not run from a project's root, a git repository, beside ${manifest}. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`); }
+  try { own = ownFiles("."); } catch { fail(ownMend`it was not run from a project's root, a git repository, beside ${manifest}. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`); }
   const text = own.read(manifest, true);
-  if (text === null) fail(`${manifest} is not read here: it was not run from a project's root beside ${manifest}, a regular file of the project's own of at most ${READ_MOST} bytes. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`);
+  if (text === null) fail(ownMend`${manifest} is not read here: it was not run from a project's root beside ${manifest}, a regular file of the project's own of at most ${READ_MOST} bytes. Mend: change to the folder of the project's clone that holds ${manifest}, and run it there`);
   const line = ownCopy(text);
   if (!line) return;
   const at = line.path, dir = at.slice(0, -1), old = line.pin, lineRe = new RegExp(`^Core: ${CORE} at ([0-9a-f]{40}), copied whole under `, "m");
@@ -233,7 +245,7 @@ function sync(tmp) {
   const target = targetOf({ manifest, text, old, first, at }, tmp);
   if (!target) return;
   const { pin, release } = target;
-  if (!past(pin, "refs/heads/main", tmp)) fail(`${pin} is not a commit of the core's main. Mend: give a commit the core's main holds (git log origin/main in a clone of the core), or give none to take what the manifest follows`);
+  if (!past(pin, "refs/heads/main", tmp)) fail(ownMend`${pin} is not a commit of the core's main. Mend: give a commit the core's main holds (git log origin/main in a clone of the core), or give none to take what the manifest follows`);
   if (pin === old && !first) { samePin({ at, dir, pin, manifest }, tmp); return; }
 
   fs.rmSync(dir, { recursive: true, force: true });
@@ -280,7 +292,7 @@ function converge(dir, kits, first = false) {
   const said = `${r.stdout ?? ""}${String(r.stderr ?? "").split("\n").filter(l => l.startsWith("FAIL")).join("\n")}`.trim();
   console.log(said || `${dir}/scripts/converge.mjs failed: run it again by itself to see why`);
   if (r.status !== 0) {
-    console.log(`FAIL the core's files and parts were not written: the one process refused, as it says above, though ${dir}/ moved. Mend: make the mend it names, then run \`node ${dir}/scripts/sync.mjs <the manifest's pin>\` again, which at the same pin moves nothing and writes them, and commit what it writes in this pull request.`);
+    console.log(ownMend`FAIL the core's files and parts were not written: the one process refused, as it says above, though ${dir}/ moved. Mend: make the mend it names, then run \`node ${dir}/scripts/sync.mjs <the manifest's pin>\` again, which at the same pin moves nothing and writes them, and commit what it writes in this pull request.`);
     process.exitCode = 1;
   }
 }
@@ -303,7 +315,7 @@ export function install(dir) {
   // (every install of the copy's, the parser's too, for the session that works in the project: #719)
   const r = spawnSync(process.execPath, [script, ...everyInstall(dir)], { encoding: "utf8" });
   process.stdout.write(r.stdout ?? "");
-  if (r.status !== 0) console.log(`note the copy is written, but its packages are not installed (the installer's own words are left out of this note: a line of them can name a path on this machine; to read them, run the command below). Mend: none is needed for the checks, which install them themselves before they read (#1093); to install them now, run \`if [ -f ${path.relative(process.cwd(), script)} ]; then node ${path.relative(process.cwd(), script)}; fi\``);
+  if (r.status !== 0) console.log(ownMend`note the copy is written, but its packages are not installed (the installer's own words are left out of this note: a line of them can name a path on this machine; to read them, run the command below). Mend: none is needed for the checks, which install them themselves before they read (#1093); to install them now, run ${guardedStep(path.relative(process.cwd(), script))}`);
 }
 
 // The core is fetched into a temporary folder, removed however the sync ends.

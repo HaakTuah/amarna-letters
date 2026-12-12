@@ -35,13 +35,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
 import { readCore, manifestText } from "./core-path.mjs";
-import { opener, parseBounded } from "./guards.mjs";
+import { opener, parseBounded, withoutMark } from "./guards.mjs";
+import { ownText } from "./own-read.mjs";
 import { LEGS_MAX, LINE, OWNER, SECRET, SHA, file, gather, legLines, legOf } from "./daily-try-file.mjs";
 import { ghApi, pagesOf } from "./labels.mjs";
 import { greenMain } from "./releases.mjs";
 import { COUNTS, trialAt, trialRecord } from "./release-trial.mjs";
 import { started } from "./started.mjs";
 import { pinned } from "./toolchain.mjs";
+import { SAFE, guardProcess, guardedEnv } from "./revision.mjs";
+import { gitCall, gitSync } from "./git-entry.mjs";
+import { STAND_IN } from "./check.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MINUTES = 25;
@@ -106,9 +112,8 @@ export function list({ signedIn, gh = ghApi, say = console.log, out = () => {}, 
 // git with the sign-in passed through git's environment for that one call, never in its arguments or a file the clone
 // keeps, so the clone holds none and nothing can be pushed from it.
 function clone(name, into, token, url = n => `https://github.com/${n}.git`) {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  if (token) Object.assign(env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` });
-  return spawnSync("git", ["clone", "--quiet", "--no-tags", url(name), into], { env, stdio: "ignore", timeout: 10 * 60000 }).status === 0;
+  const env = guardedEnv({ ...process.env, GIT_TERMINAL_PROMPT: "0" }, token ? [...SAFE, "-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : SAFE);
+  return gitSync(["clone", "--quiet", "--no-tags", url(name), into], { env, stdio: "ignore", timeout: 10 * 60000 }).status === 0;
 }
 
 const PRIVATE_FILE = "private";
@@ -129,7 +134,8 @@ export function cloneLeg(leg, into, { signedIn, token, expected, gh = ghApi, url
 // The environment the project's own code runs with: no sign-in of any kind, and none of the files through which a step
 // of GitHub's writes its outputs, its summary or a later step's environment.
 export const BARE = /TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL|^PROJECTS_READ$|^GH_|^PERSONAL_TERMS$|^GIT_CONFIG|^ACTIONS_|^GITHUB_(OUTPUT|ENV|PATH|STATE|STEP_SUMMARY)$/u;
-const bare = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !BARE.test(k)));
+// (and no printer's mark, since the project's code is none the core wrote: own-mend.mjs)
+const bare = () => Object.fromEntries(Object.entries(withoutMark()).filter(([k]) => !BARE.test(k)));
 
 // A command in `cwd`, its output to the file `log` alone; whether it exited 0.
 export function runLogged(cmd, args, cwd, log, env = bare()) {
@@ -137,7 +143,7 @@ export function runLogged(cmd, args, cwd, log, env = bare()) {
   try { return spawnSync(cmd, args, { cwd, env, stdio: ["ignore", fd, fd], timeout: MINUTES * 60000 }).status === 0; } finally { fs.closeSync(fd); }
 }
 
-const readJson = file => { try { if (fs.statSync(file).size > VERDICTS_MAX) return null; const v = parseBounded(fs.readFileSync(file, "utf8")); return v !== null && typeof v === "object" ? v : null; } catch { return null; } };
+const readJson = file => { try { const text = ownText(file, { root: path.dirname(file), bound: VERDICTS_MAX }); if (text === null) return null; const v = parseBounded(text); return v !== null && typeof v === "object" ? v : null; } catch { return null; } };
 
 // Whether the trial's reading holds a pair of runs, [before, after], as its record would hold a release's cut: the
 // trial's own judgement (release-trial.mjs, trialAt), on a record of that one project, so that what holds is one fact.
@@ -152,7 +158,7 @@ function scriptsOf(at, copy, core) {
   const own = copy.path ? path.join(at, copy.path, "scripts") : null, theirs = name => (own && fs.existsSync(path.join(own, name)) ? path.join(own, name) : null);
   const check = theirs("check.mjs");
   return {
-    before: check && fs.readFileSync(check, "utf8").includes("--verdicts") ? check : path.join(core, "scripts", "check.mjs"),
+    before: check && ownText(check, { root: at })?.includes("--verdicts") ? check : path.join(core, "scripts", "check.mjs"),
     sync: theirs("sync.mjs") ?? path.join(core, "scripts", "sync.mjs"),
   };
 }
@@ -179,23 +185,25 @@ export function tryOne(at, core, sha, out, run = runLogged, tools = toolsFor, pr
   const copy = readCore(manifest ?? "");
   if (copy.pin === sha) return { came: "atPin" };
   const scripts = scriptsOf(at, copy, core);
-  const main = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: at, encoding: "utf8" }).stdout ?? "").trim();
+  const main = (gitSync(["rev-parse", "HEAD"], { cwd: at, encoding: "utf8" }).stdout ?? "").trim();
   // (CORE_PRIVATE: the sync, given no sign-in, would read it from GitHub's API with none, which a shared runner's limit
   // sometimes refuses; it takes the host's answer the listing read, as its mend says: #1561)
   const env = { ...bare(), ...tools(at, log), CORE_PRIVATE: priv }, go = (cmd, args) => run(cmd, args, at, log, env);
   // (--own-repository, where the script knows it: the clone is of the owner's own project, so its NuGet check may restore)
-  const knows = script => { try { return fs.readFileSync(script, "utf8").includes("--own-repository"); } catch { return false; } };
+  const knows = script => ownText(script, { root: path.dirname(script) })?.includes("--own-repository") ?? false;
   const check = (script, file) => go(process.execPath, [script, "--base", main, "--own", ...(knows(script) ? ["--own-repository"] : []), "--verdicts", file]);
   const before = path.join(out, "before.json"), after = path.join(out, "after.json");
   check(scripts.before, before);
   if (!readJson(before)) return { came: "untried", why: "beforeUnread" };
+  // (git through the one entry, git-entry.mjs, in the environment it gives)
+  const git = args => { const [cmd, a, o] = gitCall(args, { cwd: at, env }); return [cmd, a, o.env]; };
   const steps = [
-    ["branchRefused", "git", ["switch", "--quiet", "-c", "daily-try"]],
-    ["syncRefused", process.execPath, [scripts.sync, sha]],
-    ["stageRefused", "git", ["add", "-A"]],
-    ["commitRefused", "git", ["-c", "user.name=daily-try", "-c", "user.email=daily-try@example.invalid", "commit", "--quiet", "--no-verify", "-m", "The daily try's sync (never pushed)"]],
+    ["branchRefused", ...git(["switch", "--quiet", "-c", "daily-try"])],
+    ["syncRefused", process.execPath, [scripts.sync, sha], env],
+    ["stageRefused", ...git(["add", "-A"])],
+    ["commitRefused", ...git(["-c", `user.name=${STAND_IN.name}`, "-c", `user.email=${STAND_IN.email}`, "commit", "--quiet", "--no-verify", "-m", "The daily try's sync (never pushed)"])],
   ];
-  const stopped = steps.find(([, cmd, args]) => !go(cmd, args));
+  const stopped = steps.find(([, cmd, args, e]) => !run(cmd, args, at, log, e));
   if (stopped) return { came: "syncFailed", why: stopped[0] };
   check(path.join(core, "scripts", "check.mjs"), after);
   const pair = [readJson(before), readJson(after)];
@@ -205,10 +213,10 @@ export function tryOne(at, core, sha, out, run = runLogged, tools = toolsFor, pr
 
 // --run: the one project its runner cloned to `dir`/project tried at the core `core`, and that runner's counts, numbers
 // and the commit alone: what it came to, and the trial's classes of its pair of runs.
-export function runLeg(dir, core, leg, { run = runLogged, tools, sha = (spawnSync("git", ["rev-parse", "HEAD"], { cwd: core, encoding: "utf8" }).stdout ?? "").trim() } = {}) {
+export function runLeg(dir, core, leg, { run = runLogged, tools, sha = (gitSync(["rev-parse", "HEAD"], { cwd: core, encoding: "utf8" }).stdout ?? "").trim() } = {}) {
   const at = path.join(dir, "project");
-  let priv; // (read before any of the project's code runs; none readable is none: the project is then not tried)
-  try { priv = fs.readFileSync(path.join(dir, PRIVATE_FILE), "utf8"); } catch { /* (none) */ }
+  // (read before any of the project's code runs; none readable is none: the project is then not tried)
+  const priv = ownText(path.join(dir, PRIVATE_FILE), { root: dir }) ?? undefined;
   const r = fs.existsSync(at) ? tryOne(at, core, sha, dir, run, tools, priv) : { came: "untried", why: "notCloned" };
   const counts = trialRecord(sha, "2000-01-01", r.pair ? [r.pair] : []);
   return { leg, commit: sha, came: r.came, ...(r.why && { why: r.why }), ...Object.fromEntries(COUNTS.map(k => [k, counts[k]])) };
@@ -223,11 +231,11 @@ const whole = v => (/^\d+$/u.test(String(v)) ? Number(v) : NaN);
 export function green(root, ask) {
   let g;
   try { g = ask ? greenMain(root, ask) : greenMain(root); }
-  catch { return fail("main's history could not be read from the core's checkout, so no commit to try was found (not none green). Mend: check out the core with its branch main and its history (actions/checkout with fetch-depth: 0, as own-look.yml's try-list does), then start the look again."); }
+  catch { return fail(ownMend`main's history could not be read from the core's checkout, so no commit to try was found (not none green). Mend: check out the core with its branch main and its history (actions/checkout with fetch-depth: 0, as own-look.yml's try-list does), then start the look again.`); }
   if (g.sha) console.log(g.sha); else console.error(`${g.said}: nothing to try today; the next day's run tries again.`);
   return 0;
 }
-const UNREAD = "GitHub gave no answer, or none that could be read, for the owner's repositories or a manifest, so no project was found (not none found). Mend: start the job again; where it fails each day, see whether the owner's sign-in has expired.";
+const UNREAD = ownMend`GitHub gave no answer, or none that could be read, for the owner's repositories or a manifest, so no project was found (not none found). Mend: start the job again; where it fails each day, see whether the owner's sign-in has expired.`;
 
 // --file: what --list found (FOUND, PRIVATE, SIGNED_IN), the commit (SHA), and the runners' lines of this run (RUN_ID,
 // RUN_ATTEMPT), each held to its form before anything is written.
@@ -262,17 +270,17 @@ const COMMANDS = {
   },
   "--clone": ([leg, dir]) => {
     const signedIn = process.env.SIGNED_IN === "true", n = whole(leg), expected = whole(process.env.FOUND);
-    if (!(n >= 1 && n <= LEGS_MAX) || Number.isNaN(expected)) return fail("it takes the runner's number, 1 to 256, and FOUND, how many --list found. Mend: give them, as the script's head says.");
+    if (!(n >= 1 && n <= LEGS_MAX) || Number.isNaN(expected)) return fail(ownMend`it takes the runner's number, 1 to 256, and FOUND, how many --list found. Mend: give them, as the script's head says.`);
     try { cloneLeg(n, path.resolve(dir), { signedIn, token: signedIn ? process.env.GH_TOKEN : undefined, expected }); return 0; } catch { return fail(UNREAD); }
   },
   "--run": ([dir, core]) => {
     const leg = whole(process.env.LEG);
-    if (!(leg >= 1 && leg <= LEGS_MAX)) return fail("it takes LEG, the runner's number, 1 to 256. Mend: set it from the job's matrix, as own-look.yml does.");
+    if (!(leg >= 1 && leg <= LEGS_MAX)) return fail(ownMend`it takes LEG, the runner's number, 1 to 256. Mend: set it from the job's matrix, as own-look.yml does.`);
     console.log(`${LINE}${JSON.stringify(runLeg(path.resolve(dir), path.resolve(core), leg))}`);
     return 0;
   },
   "--file": () => {
-    try { fileFromEnv(); return 0; } catch (e) { return fail(`${e.message}. Mend: read the try's jobs' logs for their counts; start the look again once they give them.`); }
+    try { fileFromEnv(); return 0; } catch (e) { return fail(ownMend`${e.message}. Mend: read the try's jobs' logs for their counts; start the look again once they give them.`); }
   },
   "--local": () => { try { local(); return 0; } catch { return fail(UNREAD); } },
 };
@@ -281,7 +289,7 @@ const ARITY = { "--green": [0, 0], "--list": [0, 0], "--clone": [2, 2], "--run":
 
 function main([what, ...args]) {
   const [least, most] = Object.hasOwn(ARITY, what) ? ARITY[what] : [1, 0];
-  if (args.length < least || args.length > most) return fail("it takes --green, --list, --clone <n> <dir>, --run <dir> <core>, --file or --local. Mend: give one of them, as the script's head says.");
+  if (args.length < least || args.length > most) return fail(ownMend`it takes --green, --list, --clone <n> <dir>, --run <dir> <core>, --file or --local. Mend: give one of them, as the script's head says.`);
   return COMMANDS[what](args);
 }
 

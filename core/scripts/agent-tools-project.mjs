@@ -1,12 +1,16 @@
 // A project's agent tools as one commit holds them: what is configured there, the tool files it reads, and each problem
-// a link, a letter case or a submodule makes of them (agent-tools-links.mjs).
+// a link, a letter case, a submodule or an attribute makes of them (agent-tools-links.mjs, agent-tools-unseen.mjs).
 import fs from "node:fs";
 import path from "node:path";
 import { commitReader, listing, notFile, shownNotBlob, libraryHolds, LISTING_MAX } from "./agent-tools-listing.mjs";
 import { configured } from "./agent-tools-configured.mjs";
-import { commitProblems } from "./agent-tools-links.mjs";
+import { commitProblems, SERVER_FILE } from "./agent-tools-links.mjs";
+import { libraryUnread } from "./agent-tools-library.mjs";
+import { linksOut, attributesChanging } from "./agent-tools-unseen.mjs";
 import { fold } from "./agent-tools-entries.mjs";
 import { ignoredAt, ignoredDone } from "./git-objects.mjs";
+import { ownText } from "./own-read.mjs";
+import { own as ownMend } from "./own-mend.mjs";
 
 // The project at `root`, at its working tree or at a commit `rev`: configured()'s answer. Nothing is read through a
 // link, at a commit (where git lists nothing below one) or in the working tree: each link where a tool reads its files
@@ -19,20 +23,24 @@ export function readProject(root, rev = null, linkedOnMain = () => false, alias 
   const viaLink = f => f.split("/").some((_, i, parts) => { const p = parts.slice(0, i + 1); if (linkedAtHead.has(p.join("/"))) return true; try { return fs.lstatSync(path.join(root, ...p)).isSymbolicLink(); } catch { return false; } });
   // (in the working tree, a file git ignores is a person's or a machine's own, as a .claude/settings.local.json mostly
   // is, and no file of the project's: floor rule 18)
-  const read = rev ? commit.read
+  // (each path a text was read from is kept, so the attributes of every file this check reads are read too: what it
+  // reads is what a checkout writes, wherever the file stands; agent-tools-unseen.mjs)
+  const readFrom = new Set();
+  const kept = (at, text) => { if (text !== null) readFrom.add(at); return text; };
+  const read = rev ? f => kept(alias(f), commit.read(f))
     : f => {
       if (viaLink(f)) return null;
-      let text;
-      try { text = fs.readFileSync(path.join(root, f), "utf8"); } catch { return null; }
-      return ignoredAt(root, f) ? null : text;
+      const text = ownText(path.join(root, f), { root });
+      return kept(f, text === null || ignoredAt(root, f) ? null : text);
     };
-  // (the names in a folder of the project, at the commit or in the working tree)
+  // (the names in a folder of the project, at the commit or in the working tree, where what git ignores is left out, as
+  // read() leaves it, so a folder walked whole reads as the commit's does)
   const names = dir => {
     if (rev) return commit.names(dir);
     if (dir !== "." && viaLink(dir)) return [];
-    try { return fs.readdirSync(path.join(root, dir)); } catch { return []; }
+    try { return fs.readdirSync(path.join(root, dir)).filter(n => !ignoredAt(root, dir === "." ? n : `${dir}/${n}`)); } catch { return []; }
   };
-  const skills = () => names(".claude/skills").filter(n => read(`.claude/skills/${n}/SKILL.md`) !== null);
+  const skills = folder => names(folder).filter(n => read(`${folder}/${n}/SKILL.md`) !== null);
   // (whether the project holds a path as a link: git's mode 120000 at a commit, a link in the working tree)
   // (or on main, as `linkedOnMain` says: the base, which a hook fetches from until the pull request merges)
   // (anything but a plain file: a link, a folder or a submodule, in the commit's listing; in the working tree, the
@@ -46,13 +54,19 @@ export function readProject(root, rev = null, linkedOnMain = () => false, alias 
   const inLibrary = (library, rest) => { const held = [commitRev, ...(base ? [base] : [])].map(r => libraryHolds(root, r, library, rest)); return held.includes("link") ? "link" : held.includes("other") ? "other" : held[0]; };
   // (the working tree read, git's process of what it ignores is stopped: what it read is as of now, and it holds the folder)
   let project;
-  try { project = configured(read, skills, names, linked, () => [...agentMarkdown(root, commitRev), ...(alias.markdown ?? [])], inLibrary); } finally { if (!rev) ignoredDone(root); }
+  try { project = configured(read, skills, names, linked, () => [...agentMarkdown(root, commitRev), ...(alias.markdown ?? [])], inLibrary, () => serverFiles(root, commitRev, alias)); } finally { if (!rev) ignoredDone(root); }
   // (read at the commit, the working tree's at HEAD, the pull request's head: a file not committed, ignored or not, is
   // no file of the project's, and the base is read the same way)
-  for (const [problem, text] of commitProblems(root, commitRev)) { project.problems.push(problem); project.texts.set(problem, text); project.baselined.add(problem); }
-  if (!rev && listing(root, "HEAD").failed) project.problems.push(`the commit HEAD cannot be listed by git (an error, or names past ${LISTING_MAX} bytes), so this check cannot read the tools' files there. Mend: run the check again; where it fails the same way, take out of this pull request what makes its tree too large to list`);
+  // (and what a tool may read that the commit's files do not show: agent-tools-unseen.mjs; the library that carries the
+  // core held to the base, where one is read against: agent-tools-library.mjs)
+  for (const [problem, text] of [...commitProblems(root, commitRev, base), ...linksOut(root, commitRev), ...attributesChanging(root, commitRev, readFrom)]) { project.problems.push(problem); project.texts.set(problem, text); project.baselined.add(problem); }
+  libraryUnread(root, commitRev, base).forEach(note => project.notRead.add(note));
+  if (!rev && listing(root, "HEAD").failed) project.problems.push(ownMend`the commit HEAD cannot be listed by git (an error, or names past ${LISTING_MAX} bytes), so this check cannot read the tools' files there. Mend: run the check again; where it fails the same way, take out of this pull request what makes its tree too large to list`);
   return project;
 }
+// Each .mcp.json and .github/mcp.json the commit `rev` holds, in any folder, as Copilot reads them, and with `alias` those
+// a link's files put in its place (#2250).
+const serverFiles = (root, rev, alias) => [...new Set([...listing(root, rev).blobs].filter(at => SERVER_FILE.test(at)).concat(alias.servers ?? []))].sort();
 // Claude Code's folders of agents and commands, and each Markdown file the commit `rev` holds below one, in whatever case
 // the folder stands, which Claude Code reads.
 const AGENT_DIRS = [".claude/agents", ".claude/commands"];

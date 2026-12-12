@@ -18,15 +18,16 @@
 # owner: roles/shared/teams.md; the job reads each such commenter's rights from GitHub, #412), or an account the caller
 # names (the input "reviewers"), which is how the fallback reviewer's or another reviewer's is posted
 # (tasks/reviews.md, point 3); a review of an
-# earlier commit than the head only where updates from main alone follow it, each the merge git makes of its parents
-# (scripts/clean-merges.mjs proves which, #323), or, of a review that found nothing blocking, light commits too, which
+# earlier commit than the head only where updates from main alone follow it, each the merge git makes of its parents,
+# the second a commit of the default branch (scripts/clean-merges.mjs proves which, #323; #1858, point 2), or, of a review that found nothing blocking, light commits too, which
 # touch nothing that runs with power (scripts/power.mjs reads which, #1134), so that any other later commit needs such
 # a comment naming the head, or the merge where that stops, by its whole SHA; while Codex's own is running, only such a comment posted after it began,
 # as Codex's summary shows; where Codex marks a finding of its security review open, only such a comment settles it,
 # posted after Codex's summary last changed and, where one is to be found, after its newest finding; nothing else
 # counts. A pure sync needs none where no review starts by itself (floor rule 8): the job runs the default branch's
 # scripts/pure-sync.mjs on the head itself, and one it proves passes with no review and no note
-# (scripts/security-review.mjs, whose header says what it does not hold). So does one the caller proved queue-only (the
+# (scripts/security-review.mjs, whose header says what it does not hold); so does a pure revert of the newest merge, which
+# the default branch's scripts/pure-revert.mjs proves on the head of one commit on its base (#309, point 1). So does one the caller proved queue-only (the
 # input "queue": the head a job of the caller's proved with the default branch's scripts/queue-only.mjs, whose token may
 # read issues, which this job's may not; #750), where its files are one Markdown file and nothing that runs by itself. Where the pull request's files show a change
 # to what runs by itself beyond its pins, it asks floor rule 3's two security reviews (the same script says
@@ -35,8 +36,8 @@
 # which stood before the check came, what the check reads more is said, never waited for. A project
 # calls it (workflow_call) from
 # a workflow of its own of the same name, on pull_request (the types opened, reopened, synchronize and ready_for_review)
-# and on issue_comment (created and edited), so that the status follows a review the moment its comment arrives and
-# moves with each push, in a job that grants contents: read, pull-requests: read and statuses: write, pinned to a full
+# on issue_comment (created and edited) and on a push to main, so that the status follows a review the moment its comment arrives and
+# moves with each push, and a pure revert's pass is set back once main moves past its proof, in a job that grants contents: read, pull-requests: read and statuses: write, pinned to a full
 # commit SHA ("How a project takes the core" in README.md, point 5).
 #
 # Advisory, unless the caller turns that off: the status always passes and says what the check would have done ("would
@@ -45,7 +46,8 @@
 # (#320), a project's only where its owner makes it so. Where every review is a posted comment (none starts by itself,
 # as through a plug-in), the repository's owner's counts with nothing to set, and the status proves that a review was
 # posted for the head, not who made it: builder and reviewer may post under one login (#187). Dependabot's own pull
-# request, every commit of it Dependabot's and signed by GitHub, passes it where no review of Codex's has begun on it
+# request, every commit of it Dependabot's and signed by GitHub or the host's update of the branch from the default
+# branch alone (#1858, point 1), passes it where no review of Codex's has begun on it
 # (floor rule 17) and the code-review status waits on nothing (#1339), and one that needs no security review and gets
 # none by itself (floor rule 8: it touches no way in) says so in a comment that opens "Security review:", naming the
 # head.
@@ -59,7 +61,11 @@
 # branch, never the pull request, and runs only that branch's copies of the scripts; a comment's text is read only in
 # the job's condition and as data from GitHub's API, never written into a run line; it runs for a comment only where
 # that is the summary of Codex's app or opens "Security review:", "Code review:" or "Design check:" from the owner, a
-# member or a collaborator; on pull_request it runs only for a branch of the repository itself and not for Dependabot,
+# member or a collaborator; on pull_request, and on workflow_run of a run a pull request's push started (as the core's
+# own caller is started, so that every run of it is the default branch's workflow, never a pull request's own copy:
+# #1858, point 2; floor rule 2's check of the run's head repository), it runs only for a branch of the repository
+# itself, never a draft (on workflow_run, for the first pull request the run names into the default branch, left once
+# the host's answer shows a draft, which the event does not name), and not for Dependabot,
 # whose token could not write the status (theirs is written when the first comment that counts arrives: on Dependabot's own, Codex's
 # summary, once the code review that floor rule 17 asks for is asked); and the token can read, and write a commit
 # status, nothing more. The proofs of a pure sync and of the merges from main fetch the head's commits into a clone of
@@ -110,6 +116,10 @@ jobs:
       ${{ (!github.event.repository.private || inputs.private || !inputs.advisory)
       && ((github.event_name == 'pull_request' && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.pull_requests[0].number
+      && github.event.workflow_run.pull_requests[0].base.ref == github.event.repository.default_branch
+      && github.actor != 'dependabot[bot]' && github.event.workflow_run.actor.login != 'dependabot[bot]')
       || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open'
       && ((github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
       && startsWith(github.event.comment.body, '<!-- codex-pull-request-review-summary -->'))
@@ -122,7 +132,7 @@ jobs:
       || startsWith(github.event.comment.body, '**Design check:')))))))) }}
     # one at a time for a pull request, in the order they came: the last to run has read the newest comments
     concurrency:
-      group: security-review-${{ github.event.issue.number || github.event.pull_request.number }}
+      group: security-review-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -138,7 +148,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
           ROOT: ${{ inputs.root }}
           ADVISORY: ${{ inputs.advisory }}
           REVIEWERS: ${{ inputs.reviewers }}
@@ -146,11 +156,25 @@ jobs:
           SERVER: ${{ github.server_url }}
           DEFAULT: ${{ github.event.repository.default_branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PULLS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
         run: |
           set -euo pipefail
           if [ ! -f "$ROOT/scripts/security-review.mjs" ]; then
             echo "The default branch does not hold the check's script yet: nothing to say."
             exit 0
+          fi
+          # (on workflow_run, the first pull request the run names, as the job's condition and group read it, and only
+          # where it is into the default branch: one into another branch from the same head would have its files and
+          # reviews read for the head that both share, and where it stands first, a comment's run writes the status of
+          # one into the default branch; #1858, point 2)
+          onrun=
+          if [ "$PULLS" != null ]; then
+            onrun=1
+            NUMBER=$(jq -r --arg b "$DEFAULT" '.[0] | select(.base.ref == $b) | .number | numbers' <<< "$PULLS")
+            if [ -z "$NUMBER" ]; then
+              echo "The first pull request the run names is not into the default branch: nothing to say."
+              exit 0
+            fi
           fi
           d=$(mktemp -d)
           # every read of the host has a deadline, so that both statuses are written within the job's six minutes (#632):
@@ -162,7 +186,7 @@ jobs:
             local file=$1 what=$2 left; shift 2
             left=$((60 - SECONDS))
             if [ "$left" -gt 0 ] && timeout "$left" gh api "$@" > "$d/$file"; then return 0; fi
-            echo "::error::FAIL the host gave no $what of pull request #$NUMBER by the step's 60th second, so neither the security-review status nor the code-review status was written. Mend: run this job again from the pull request's checks once GitHub answers; where it fails so again, the pull request's lists are too long to read in a minute, so split it."
+            echo "::error::FAIL the host gave no $what of pull request #$NUMBER by the step's 60th second, so neither the security-review status nor the code-review status was written. Mend: run this job again from the pull request's checks (where it ran on workflow_run, the run there that started it) once GitHub answers; where it fails so again, the pull request's lists are too long to read in a minute, so split it."
             false
           }
           # the seconds a proof may take: its own cap, or what is left before the step's 210th second, one at least
@@ -172,6 +196,13 @@ jobs:
             echo "$((left < $1 ? left : $1))"
           }
           from_host pull.json "state" "repos/$REPO/pulls/$NUMBER"
+          # (a closed pull request or a draft gets no status, as security-review.mjs says, so nothing more is read: on
+          # workflow_run the event names no draft, and the start workflow runs at a draft's push too; there, too, one
+          # whose base has since moved off the default branch is left)
+          if ! jq -e --arg b "$DEFAULT" --arg run "$onrun" '.state == "open" and .draft == false and ($run == "" or .base.ref == $b)' "$d/pull.json" > /dev/null; then
+            echo "The pull request is closed, a draft, or on workflow_run into another branch than the default: nothing to say."
+            exit 0
+          fi
           from_host comments.json "comments" --paginate --slurp "repos/$REPO/issues/$NUMBER/comments?per_page=100"
           from_host findings.json "review comments" --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100"
           from_host commits.json "commits" --paginate --slurp "repos/$REPO/pulls/$NUMBER/commits?per_page=100"
@@ -250,11 +281,14 @@ jobs:
           # request has a sync's shape (the manifest among its files, all of them whole, and each of them the manifest,
           # a workflow or a file of the copy, at core/ or the path the base's line in the manifest's patch names), and
           # where its head is an update from main (a merge whose second parent is no commit of the pull request's)
-          shape= merge= cloned= pure=
+          shape= merge= revert= cloned= pure= reverted=
           # (the default branch's scripts by their whole path, since the proofs run in the clone, and the words of each
-          # through its printer, once it holds one: scripts/printer.mjs)
-          here="$PWD/$ROOT" printed=()
-          [ ! -f "$ROOT/scripts/printer.mjs" ] || printed=(node "$here/scripts/printer.mjs")
+          # through its printer, once it holds one: scripts/printer.mjs; the proofs' and code-review-wait.mjs's through
+          # answered, since this step reads their status itself, --read-status, where the printer takes it: one from before
+          # #692's point 12, as a project's copy is until the sync that brings it, takes no flag and gives no rule)
+          here="$PWD/$ROOT" printed=() answered=()
+          [ ! -f "$ROOT/scripts/printer.mjs" ] || { printed=(node "$here/scripts/printer.mjs"); answered=(node "$here/scripts/printer.mjs" --read-status); }
+          grep -qF -e --read-status "$ROOT/scripts/printer.mjs" 2> /dev/null || unset 'answered[2]'
           if [ -f "$ROOT/scripts/pure-sync.mjs" ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] \
             && [ "$(jq '[.[][]] | length' "$d/files.json")" = "$(jq '.changed_files' "$d/pull.json")" ] \
             && jq -e '([.[][] | select(.filename == "core-manifest.md") | .patch // "" | capture("(?<l>^|\n)-Core: \\S+ at [0-9a-f]{40}, copied whole under (?<p>([A-Za-z0-9_][A-Za-z0-9._-]*/)+)( |\n|$)")? | .p] | first // "core/") as $at
@@ -267,6 +301,11 @@ jobs:
               and (.parents | length) == 2 and (.parents[1].sha as $p | any($s[]; . == $p) | not))' \
               "$d/commits.json" > /dev/null
           then merge=1; fi
+          # and where it has a pure revert's shape (floor rule 8; #309, point 1): one commit, whose one parent is its base
+          if [ -z "$shape" ] && [ -f "$ROOT/scripts/pure-revert.mjs" ] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] \
+            && jq -e --arg h "$head" --arg b "$(jq -r '.base.sha // empty' "$d/pull.json")" '[.[][]] | length == 1
+              and .[0].sha == $h and (.[0].parents | length) == 1 and .[0].parents[0].sha == $b' "$d/commits.json" > /dev/null
+          then revert=1; fi
           # and, for which of its files run with power and which of its commits are light, touching none of it (#1134,
           # points 1 and 4: power.mjs reads the set from each commit's tree, never checking one out), every pull request,
           # its own commits and their parents alone where neither proof above needs the history whole
@@ -275,7 +314,9 @@ jobs:
             many=1
             [ -n "$shape$merge" ] || depth=(--depth "$(($(jq '[.[][]] | length' "$d/commits.json") + 1))")
           fi
-          if [ -n "$shape$merge$many" ]; then
+          # (a revert's proof reads its base's first parent too, one commit deeper)
+          [ -z "$revert" ] || [ -n "$shape$merge" ] || depth=(--depth 3)
+          if [ -n "$shape$merge$many$revert" ]; then
             key=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
             echo "::add-mask::$key"
             n=${GIT_CONFIG_COUNT:-0}
@@ -289,19 +330,40 @@ jobs:
           # a pure sync needs no security review where none starts by itself (floor rule 8; #99): the default branch's
           # pure-sync.mjs proves it on the head, in that clone
           if [ -n "$shape" ]; then
-            if [ -n "$cloned" ] && (cd "$d/pr" && env "${auth[@]}" timeout "$(proof_time 120)" "${printed[@]}" node "$here/scripts/pure-sync.mjs" > "$d/pure.txt" 2>&1)
+            if [ -n "$cloned" ] && (cd "$d/pr" && env "${auth[@]}" timeout "$(proof_time 120)" "${answered[@]}" node "$here/scripts/pure-sync.mjs" > "$d/pure.txt" 2>&1)
             then pure=$head; echo "A pure sync, as pure-sync.mjs proves: it needs no security review of its own."
             else echo "Not proved a pure sync: it gets its security review as any pull request."; fi
+          fi
+          # a pure revert of the newest merge needs none either (floor rule 8; #309, point 1): the default branch's
+          # pure-revert.mjs proves it on the head, in that clone
+          if [ -n "$revert" ]; then
+            if [ -n "$cloned" ] && (cd "$d/pr" && env "${auth[@]}" timeout "$(proof_time 120)" "${answered[@]}" node "$here/scripts/pure-revert.mjs" > "$d/revert.txt" 2>&1)
+            then pure=$head reverted=$(sed -n 's/^reverted=\([0-9a-f]\{40\}\)$/\1/p' "$d/revert.txt" | head -n 1)
+              echo "A pure revert of ${reverted:0:7}, as pure-revert.mjs proves: it needs no security review of its own."
+            else echo "Not proved a pure revert: it gets its security review as any pull request."; fi
+            # the default branch read again once the proof is done, seconds before the status is posted: a push since
+            # the proof leaves it unproved, so a set-back that ran meanwhile is not undone by this run's late pass
+            if [ -n "$reverted" ] && [ "$(cd "$d/pr" && env "${auth[@]}" timeout 20 git ls-remote origin "refs/heads/$DEFAULT" | cut -f1)" != "$reverted" ]; then
+              pure= reverted=; echo "The default branch moved since the proof: it gets its security review as any pull request."
+            fi
           fi
           # an update from main stands for nothing reviewed before it unless it is the merge git makes of its parents
           # (#323): the default branch's clean-merges.mjs proves which are, in that clone, with no token (the step's
           # GH_TOKEN taken from its environment too); where it
           # cannot, none is, and a review of the head is asked (a default branch whose core is older has no such
           # script, and its scripts read the parents alone, as before)
-          merges=()
+          # Of every pull request it proves too that each merge's second parent is the default branch's, fetched into that
+          # clone (#1858, points 1 and 2: an update from main brings in that branch and nothing else); where that branch
+          # cannot be fetched, none is proved
+          merges=() onto=() unfetched=
           if [ -f "$ROOT/scripts/clean-merges.mjs" ]; then echo '[]' > "$d/merges.json"; merges=("$d/merges.json"); fi
+          if [ -n "$merge" ] && [ -n "$cloned" ]; then
+            if env "${auth[@]}" timeout "$(proof_time 60)" git -C "$d/pr" fetch -q --no-tags origin "+refs/heads/$DEFAULT:refs/heads/default" \
+              && base=$(git -C "$d/pr" rev-parse --verify -q 'refs/heads/default^{commit}') && [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+            then onto=("$base"); else unfetched=1; fi
+          fi
           if [ -n "$merge" ]; then
-            if [ -n "$cloned" ] && (cd "$d/pr" && env -u GH_TOKEN timeout "$(proof_time 60)" "${printed[@]}" node "$here/scripts/clean-merges.mjs" "$d/pull.json" "$d/commits.json" > "$d/proved.json") \
+            if [ -n "$cloned" ] && [ -z "$unfetched" ] && (cd "$d/pr" && env -u GH_TOKEN timeout "$(proof_time 60)" "${answered[@]}" node "$here/scripts/clean-merges.mjs" "$d/pull.json" "$d/commits.json" "${onto[@]}" > "$d/proved.json") \
               && jq -e 'type == "array"' "$d/proved.json" > /dev/null
             then mv "$d/proved.json" "$d/merges.json"; echo "Merges from main that are the ones git makes: $(jq -r 'length' "$d/merges.json")."
             else echo "The merges from main could not be proved the ones git makes: a review of the head is asked."; fi
@@ -315,7 +377,7 @@ jobs:
           if [ -n "$many" ]; then
             checkout=$PWD
             t=$(proof_time 60)
-            if [ -n "$cloned" ] && (cd "$d/pr" && env -u GH_TOKEN DEADLINE=$(($(date +%s) + t - 5)) timeout "$t" "${printed[@]}" node "$here/scripts/power.mjs" "$d/pull.json" "$d/commits.json" "$d/files.json" "$checkout" > "$d/power.json") \
+            if [ -n "$cloned" ] && (cd "$d/pr" && env -u GH_TOKEN DEADLINE=$(($(date +%s) + t - 5)) timeout "$t" "${answered[@]}" node "$here/scripts/power.mjs" "$d/pull.json" "$d/commits.json" "$d/files.json" "$checkout" > "$d/power.json") \
               && jq -e '(.light | type) == "array" and (.power | type) == "array"' "$d/power.json" > /dev/null
             then echo "Files that run with power: $(jq -r '.power | length' "$d/power.json"); light commits, which touch none of it: $(jq -r '.light | length' "$d/power.json")."
             else echo '{}' > "$d/power.json"; echo "What runs with power could not be read: each changed script and workflow is read as running with it, and a review of the head is asked."; fi
@@ -359,7 +421,7 @@ jobs:
           code=()
           if [ -f "$ROOT/scripts/code-review-wait.mjs" ]; then
             bound code-review-wait.mjs
-            if ! RIGHTS="$d/rights.json" FINDINGS="$d/findings.json" "${printed[@]}" node "$ROOT/scripts/code-review-wait.mjs" "$d/pull.json" \
+            if ! RIGHTS="$d/rights.json" FINDINGS="$d/findings.json" REVERT="${reverted:+$pure}" "${answered[@]}" node "$ROOT/scripts/code-review-wait.mjs" "$d/pull.json" \
               "$d/comments.json" "$d/commits.json" "$d/files.json" "${merges[@]}" > "$d/code.json"; then
               rm -f "$d/code.json"
               echo "::warning::the code-review status could not be worked out: scripts/code-review-wait.mjs failed, so the security-review status waits and the code-review status is not posted"
@@ -367,7 +429,7 @@ jobs:
             code=("CODE=$d/code.json")
           fi
           bound security-review.mjs
-          env "${power[@]}" "${code[@]}" PURE="$pure" RIGHTS="$d/rights.json" "${printed[@]}" node "$ROOT/scripts/security-review.mjs" "$d/pull.json" \
+          env "${power[@]}" "${code[@]}" PURE="$pure" REVERTED="$reverted" RIGHTS="$d/rights.json" "${printed[@]}" node "$ROOT/scripts/security-review.mjs" "$d/pull.json" \
             "$d/comments.json" "$d/findings.json" "$d/commits.json" "$d/files.json" "${merges[@]}" > "$d/out.json"
           sha=$(jq -r '.sha // empty' "$d/out.json")
           if [ -z "$sha" ]; then
@@ -379,7 +441,7 @@ jobs:
           # (a summary of Codex's it cannot read: the check's own fixed words, never the comment's)
           if jq -e '.warning' "$d/out.json" > /dev/null; then w=$(jq -r '.warning' "$d/out.json" | "${printed[@]}" cat); echo "::warning::$w"; fi
           if ! jq '.status' "$d/out.json" | timeout 20 gh api -X POST "repos/$REPO/statuses/$sha" --input - > /dev/null; then
-            echo "::error::FAIL the security-review status of $sha could not be posted: the host refused it or gave no answer within 20 seconds (its error, if any, is above), so the code-review status was not posted either. Mend: where no error shows above (the 20 seconds ran out), or it is a lost connection, a 5xx or a rate limit, run this job again from the pull request's checks; otherwise mend what it names, then run it again."
+            echo "::error::FAIL the security-review status of $sha could not be posted: the host refused it or gave no answer within 20 seconds (its error, if any, is above), so the code-review status was not posted either. Mend: where no error shows above (the 20 seconds ran out), or it is a lost connection, a 5xx or a rate limit, run this job again from the pull request's checks (where it ran on workflow_run, the run there that started it); otherwise mend what it names, then run it again."
             false
           fi
           # the second status, code-review, as worked out above
@@ -389,3 +451,58 @@ jobs:
               && jq '.status' "$d/code.json" | timeout 20 gh api -X POST "repos/$REPO/statuses/$sha" --input - > /dev/null; then :
             else echo "::warning::the code-review status could not be written: its post failed"; fi
           fi
+
+  # at each push to the default branch, a pure revert's pass on any open pull request is set back to waiting (#309,
+  # point 1): its proof held only for the default branch it was run on, and the host merges a branch that is behind, so
+  # a revert proved against one merge could land on a newer one, undoing an older merge with no review; the pull
+  # request's next run proves it afresh, which a revert that is behind fails. Where the status only advises, it
+  # waits for nothing, and nothing is set back. The default branch's pure-revert.mjs says which, from the host's list
+  # of each head's statuses; the token writes commit statuses alone.
+  stale-reverts:
+    if: >-
+      ${{ !inputs.advisory && github.event_name == 'push'
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ inputs.root }}/.node-version
+      - name: Set back a pure revert's pass, now that the default branch has moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ROOT: ${{ inputs.root }}
+        run: |
+          set -euo pipefail
+          [ -f "$ROOT/scripts/pure-revert.mjs" ] || exit 0
+          # (pure-revert.mjs --stale through the default branch's printer, its status read here, --read-status, where the
+          # printer takes it, as above)
+          d=$(mktemp -d) printed=()
+          [ ! -f "$ROOT/scripts/printer.mjs" ] || printed=(node "$ROOT/scripts/printer.mjs" --read-status)
+          grep -qF -e --read-status "$ROOT/scripts/printer.mjs" 2> /dev/null || unset 'printed[2]'
+          : > "$d/heads"; page=1 missed=
+          while :; do
+            timeout 30 gh api "repos/$REPO/pulls?state=open&per_page=100&page=$page" > "$d/pulls.json"
+            jq -r '.[] | select(.draft | not) | .head.sha' "$d/pulls.json" >> "$d/heads"
+            [ "$(jq length "$d/pulls.json")" -eq 100 ] || break
+            page=$((page + 1))
+          done
+          while read -r sha; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            if ! timeout 20 gh api "repos/$REPO/commits/$sha/statuses?per_page=100" > "$d/s.json" \
+              || ! "${printed[@]}" node "$ROOT/scripts/pure-revert.mjs" --stale < "$d/s.json" > "$d/set.json"; then
+              echo "::error::${sha:0:7}'s statuses could not be read, so its pass as a pure revert, if it has one, stands. Mend: run this job again."
+              missed=1; continue
+            fi
+            if [ -s "$d/set.json" ]; then
+              timeout 20 gh api -X POST "repos/$REPO/statuses/$sha" --input - < "$d/set.json" > /dev/null \
+                && echo "Set back ${sha:0:7}: the default branch moved since its proof as a pure revert." \
+                || { echo "::error::${sha:0:7}'s pass as a pure revert could not be set back. Mend: run this job again."; missed=1; }
+            fi
+          done < "$d/heads"
+          [ -z "$missed" ]

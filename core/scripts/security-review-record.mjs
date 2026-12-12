@@ -31,7 +31,11 @@ import { pinsAlone } from "./review-two.mjs";
 import { DEPENDABOT } from "./security-review.mjs";
 import { FOLDER, SECURITY, compare, lower, recordings, time, verdictOf } from "./security-review-host.mjs";
 import { started } from "./started.mjs";
-import { parseBounded } from "./guards.mjs";
+import { parseBounded, unmarked } from "./guards.mjs";
+import { readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 // the host, through gh: a call is gh api's arguments, its answer the JSON gh prints (the test hands in its own)
 export const gh = (args) => parseBounded(execFileSync("gh", ["api", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 }));
@@ -117,10 +121,10 @@ export function fetchPull(call, n) {
 // then cannot be known) or where what it keeps would change the status's verdict
 export function recordOf(raw, cut = keep) {
   const at = codexState(raw.comments).at;
-  if (!(time(at) <= time(raw.pull.merged_at))) throw new Error(`FAIL: #${raw.pull.number}: Codex's summary ${at ? `last changed at ${at}, after the merge at ${raw.pull.merged_at}` : "is not there or cannot be read"}, so what the status read at the merge cannot be known. Mend: record another pull request (--pr N)`);
+  if (!(time(at) <= time(raw.pull.merged_at))) throw new Error(own`FAIL: #${raw.pull.number}: Codex's summary ${at ? `last changed at ${at}, after the merge at ${raw.pull.merged_at}` : "is not there or cannot be read"}, so what the status read at the merge cannot be known. Mend: record another pull request (--pr N)`);
   const record = cut(raw, standIns());
   const before = JSON.stringify(verdictOf(raw, raw.rights)), after = JSON.stringify(verdictOf(record));
-  if (before !== after) throw new Error(`FAIL: #${raw.pull.number}: the security-review status reads what the recorder leaves out (${before} against ${after}). Mend: keep the field it reads in keep() of scripts/security-review-record.mjs, and record it again`);
+  if (before !== after) throw new Error(own`FAIL: #${raw.pull.number}: the security-review status reads what the recorder leaves out (${unmarked(before)} against ${unmarked(after)}). Mend: keep the field it reads in keep() of scripts/security-review-record.mjs, and record it again`);
   return record;
 }
 
@@ -148,7 +152,7 @@ function fetchRights(call) {
 export function writeRights(call, folder, say) {
   const file = path.join(folder, "rights.json");
   const got = fetchRights(call);
-  const stands = fs.existsSync(file) && !parseBounded(fs.readFileSync(file, "utf8")).unread;
+  const stands = fs.existsSync(file) && !parseBounded(readOwn(file, { root: folder })).unread;
   if (got.unread && stands) return say(`The host's rights could not be read (${got.unread}): the recording that stands is kept.`);
   const as = standIns();
   const rights = got.unread ? { unread: got.unread } : { pushList: got.pushList.map((entry) => ({ ...entry, login: as(entry.login) })), answers: got.answers.map((answer) => rightOf(answer, as)) };
@@ -162,7 +166,7 @@ export function main(args, { call = gh, folder = FOLDER, say = console.log, warn
   const at = args.indexOf("--count"), count = at >= 0 ? Number(args[at + 1]) : 8;
   const asked = args.flatMap((arg, i) => (arg === "--pr" ? [Number(args[i + 1])] : []));
   if (!Number.isInteger(count) || count < 0 || asked.some((n) => !Number.isInteger(n) || n < 1)) {
-    warn("FAIL: --count and --pr take a whole number. Mend: run node scripts/security-review-record.mjs [--count N] [--pr N]...");
+    warn(own`FAIL: --count and --pr take a whole number. Mend: run node scripts/security-review-record.mjs [--count N] [--pr N]...`);
     return 2;
   }
   try {
@@ -174,7 +178,7 @@ export function main(args, { call = gh, folder = FOLDER, say = console.log, warn
     say(found.length ? `${found.length} difference(s) from the host's record.` : "No difference from the host's record.");
     return refused > 0 ? 1 : 0;
   } catch (e) {
-    warn(`FAIL: the host could not be read (${why(e)}). Mend: run it where gh answers for the owner's account, or run it again once the host answers`);
+    warn(own`FAIL: the host could not be read (${why(e)}). Mend: run it where gh answers for the owner's account, or run it again once the host answers`);
     return 1;
   }
 }
@@ -184,7 +188,7 @@ function recordEach(call, numbers, folder, say, warn) {
   for (const n of numbers) {
     let raw;
     try { raw = fetchPull(call, n); } catch (e) {
-      warn(`FAIL: #${n}: the host could not give it (${why(e)}). Mend: record it again once the host answers, where gh answers for the owner's account`);
+      warn(own`FAIL: #${n}: the host could not give it (${why(e)}). Mend: record it again once the host answers, where gh answers for the owner's account`);
       refused++;
       continue;
     }

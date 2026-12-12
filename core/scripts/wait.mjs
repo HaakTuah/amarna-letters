@@ -14,13 +14,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { aCommit, aRepository, parseBounded } from "./guards.mjs";
 import { timeOf } from "./moment.mjs";
+import { readOwn } from "./own-read.mjs";
+import { rulesFile } from "./core-path.mjs";
+import { andHidden } from "./hidden.mjs";
 import { ghApi } from "./labels.mjs";
 import { notLinked, parseConfig, where } from "./shape.mjs";
 import { started } from "./started.mjs";
 import { named as asNamed } from "./mend.mjs";
+import { own } from "./own-mend.mjs";
 
 class Refused extends Error {}
-const refuse = (what, mend) => { throw new Refused(`${what}. Mend: ${mend}`); };
+const refuse = (what, mend) => { throw new Refused(own`${what}. Mend: ${mend}`); };
 export const COUNT = 30;
 
 // The seconds the checks of one push took: from the first one's start to the last one's end, of those that ran to an
@@ -50,7 +54,7 @@ export const latest = checks => [...checks.reduce((by, c) => { const k = `${c?.a
 // files: then the billed minutes may count jobs GitHub does not bill.
 export function selfHosted(root = ".") {
   const dir = path.join(root, ".github", "workflows");
-  try { return fs.readdirSync(dir).filter(f => /\.ya?ml$/u.test(f)).some(f => /^\s*runs-on:.*self-hosted/mu.test(fs.readFileSync(path.join(dir, f), "utf8"))); } catch { return false; }
+  try { return fs.readdirSync(dir).filter(f => /\.ya?ml$/u.test(f)).some(f => /^[^\S\n\r\u2028\u2029]*runs-on:.*self-hosted/mu.test(readOwn(path.join(dir, f), { root }))); } catch { return false; }
 }
 
 export const median = xs => { const s = [...xs].sort((a, b) => a - b), k = s.length >> 1; return s.length ? (s.length % 2 ? s[k] : Math.round((s[k - 1] + s[k]) / 2)) : null; };
@@ -72,7 +76,7 @@ export function lastMerged(repo, count, gh = ghApi, kept = () => true) {
 // The median wait of the last `count` merged pull requests of `repo`, read through `gh`, and their median billed
 // minutes: { median, read, mark, billed, billedRead }, mark the config's, or undefined where it gives none.
 export function measure({ repo, count = COUNT, mark, gh = ghApi }) {
-  if (!aRepository(repo)) throw new Refused(`${JSON.stringify(String(repo)).slice(0, 80)} names no repository. Mend: name it as <owner>/<name>`);
+  if (!aRepository(repo)) throw new Refused(own`${JSON.stringify(String(repo)).slice(0, 80)} names no repository. Mend: name it as <owner>/<name>`);
   // (a head that is no commit's whole name, as GitHub gives one, is not read: it would name another route than the commit's)
   const runs = lastMerged(repo, count, gh).filter(p => aCommit(p.head?.sha))
     .map(p => parseBounded(gh(`repos/${repo}/commits/${p.head.sha}/check-runs?filter=all&per_page=100`) || "{}").check_runs ?? []);
@@ -99,9 +103,9 @@ function main(argv) {
   const opt = k => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
   const repo = opt("--repo"), count = Number(opt("--count") ?? COUNT);
   if (!aRepository(repo) || !(Number.isInteger(count) && count > 0)) refuse("no repository was named, or the count is no whole number", `run node ${asNamed(import.meta.url)} [<config>] --repo <owner>/<name> [--count <n>]`);
-  const rules = ["core-manifest.md", "AGENTS.md"].find(f => fs.existsSync(f)), at = named ?? where(rules ? fs.readFileSync(rules, "utf8") : "");
+  const rules = rulesFile(), at = named ?? where(rules ? andHidden(".", rules, readOwn(rules)) : "");
   let mark;
-  try { mark = fs.existsSync(notLinked(at)) ? parseConfig(fs.readFileSync(at, "utf8"), at).wait : undefined; } catch { mark = undefined; }
+  try { mark = fs.existsSync(notLinked(at)) ? parseConfig(readOwn(at), at).wait : undefined; } catch { mark = undefined; }
   const m = measure({ repo, count, mark });
   console.log(`${line(m)}\n${billedLine(m, selfHosted())}`);
   return 0;

@@ -62,8 +62,11 @@ Read in the core by whoever writes or changes a rule, or a size cap: the kind `r
   rewritten for it outside a pruning's proposal. Reason: a rule a check holds need not be given to a session ahead of
   its work once release 7 (#692) begins, and is kept whether or not it is read, while one held by reading costs every
   session that reads it. Held, for the pruning, by `scripts/pruning.mjs`, whose test reads that the list gives each rule
-  with no holder its checkable form or the reason it has none, or says it has neither yet; for the design check, by no
-  check, since none can tell without guessing whether a form exists.
+  with no holder its checkable form or the reason it has none, or says it has neither yet, and whose `--record` refuses
+  to end a pruning while a case, a move or a removal has neither; for the reason, in the core's own repository, by the
+  description check (`scripts/pr-form.mjs`), which fails a pull request that adds or changes a rule no check (named by the
+  path of a script, test, workflow or setup file, or by a setting `scripts/holder-form.mjs` lists: #1708) or staged case holds without a line `Reading only: <its lead>: <why>` under "What holds it"; whether a form exists, by no check,
+  since none can tell without guessing.
 - **A rule is written to one pattern.** Whoever writes or changes a rule of the floor, the modules, `AGENTS.md` or
   `core-changes/` writes it in six parts: the default first, then the one condition that changes it; a trigger someone
   can observe ("a trial shows the stack misses a need stated in numbers", never `when performance matters`); one actor
@@ -94,8 +97,88 @@ Read in the core by whoever writes or changes a rule, or a size cap: the kind `r
 - **Rules are written for any project.** The projects that take the core differ in what they build (a game, a program
   people rely on at work), where they are built (the cloud, the owner's own computer), who can read them (anyone, the
   owner alone) and how they release (every merge, a tagged build). A rule reads true in each, what differs is a slot,
-  and what holds for one kind alone goes in a module of its own. `scripts/general.mjs` fails a word in the floor or the
+  and what holds for one kind alone goes in a module of its own once its lines earn one ("A fact earns a module of its
+  own by the measure"). `scripts/general.mjs` fails a word in the floor or the
   modules that fits only some (`scripts/general.json`); a word a project finds untrue for it joins that list in the PR
   that rewords it. The owner is never "he" or "his" in new text: the same check reads each line a PR adds under
   `archive/` and `reports/` for a gendered pronoun, a line quoted with `>` (the owner's own words) and a record moved
   word for word aside, while the older records stay as they were.
+- **A fact earns a module of its own by the measure** (#692, point 3). By default a line that holds for one fact about
+  a project alone (a private repository, a host other than GitHub, an agent tool) or one kind of project (a product
+  that is sold) stands in the module whose task it serves, beside the lines that hold everywhere. The one condition that
+  changes it: the measure of what a session reads (`scripts/applies.mjs`, #692's point 1), taken again, names a fact
+  or kind with no file of its own whose lines elsewhere come to 4 KB or more as earning one. Then whoever took the
+  measure files it, and the builder of its line gathers those lines into a module of their own, read where the fact is
+  read to be so ("What can be read is never asked or declared"), as `tasks/hosts.md` is for the host, never by a
+  setting a project gives. It does not mean a module for a line or two, nor that a module that stands goes when its
+  fact falls under the mark, nor that a game's rule moves by it ("A rule of a game's kind moves to the core once a
+  second game needs it"). Reason: on 28 November 2026 the measure found a private repository's lines at 1.4 KB in two
+  files and a sold product's at 0.2 KB in one, while every file opened is a cost of its own. Held by `scripts/applies.mjs`,
+  which names each fact or kind past the mark when the measure is taken, and its test; that the module is made and
+  read where its fact is, by the review guidelines ("A rule file changed").
+- **Where a file stands says whom it is for** (#692, point 2). By default each rule file of the core stands in one of
+  three places, told apart by folder: what every project and the core read (`floor/`, `roles/`, `tasks/` and `tools/`,
+  the folder for a kind of project that #484's point 11 makes among them); what a project reads and the core does not
+  (`setup/`: how a project takes the core in and keeps in step with it, and how the machine its agents run on is set
+  up, its rule files in `setup/rules/`, which the reading script reads in a project alone); and what the core alone
+  reads (`core-changes/`). Whoever adds a rule file to the core, or moves one, puts it in
+  the place of those who read it, and a file of `core-changes/` opens "Read in the core by", as no file of the first
+  place does. The one condition that changes it: a file that holds lines for two of the places stands where it does
+  until "A file is taken or left whole" splits it, and until no file of `core-changes/` holds a line a project reads,
+  the copy carries the folder as the core's text; once none does, `.gitattributes` keeps it out of the copy as it
+  keeps `reports/`, `words/` and `tests/`. It does not mean that a file of the first place names no file of
+  `core-changes/`: it names it as the core's, read in the core's own repository; nor that a record, a script or a
+  template moves. Reason: on 28 November 2026 #692's measure found lines for the core alone inside modules every
+  project takes (`tasks/tools.md`, `tasks/ways.md`, `tasks/cleaning.md` among them), and where a file stood told no
+  reader whether it was for them. Held, in part, by `scripts/reading.mjs --check`, which fails a file whose folder and
+  opening disagree.
+- **Rules are rendered for a project only where the layout is not enough** (#692, point 4). By default a project's
+  sessions read the core's rule files as its copy under `core/` holds them ("A file is taken or left whole") and look
+  each placeholder up in the manifest. The one condition that changes it: the measure of what a session reads
+  (`scripts/applies.mjs`), taken again in a project by the builder of #692's point 5 once its splits stand, the last
+  change to the layout, finds more than a fifth of the bytes of the core's text a builder reads at its start not about
+  that project or behind a placeholder. Then that builder files it, and the builder of its line
+  weighs first the tool of #692's point 9, which gives one rule whole, its placeholders filled, when a check fires or a
+  task touches its ground; what must still stand in a file at a session's start it renders: a script writes one file
+  for each role from the exact copy and the manifest, the placeholders filled with the project's own paths and names
+  and only the modules of the kinds the project is, and a check fails a rendered file that differs from what the
+  script gives, while the copy under `core/` stays the source and the proof that it is the core's. It does not mean a
+  copy cut by hand for a project, a template language in the rules or a setting an owner gives for
+  what is read, nor that a rendering goes out before point 13's trial finds the change to what sessions read ahead.
+  Reason: on 28 November 2026 the measure found a builder's start in each of the owner's projects 19% not about it or
+  behind a placeholder (0.5 KB and 5.4 KB of 30.9 KB), while a rendering is a part written by hand, with a check of its
+  own and a second move of paths in every project. Held, in part, by `scripts/applies.mjs`, which says in a project's
+  run whether a builder's start passes the mark, and its test; that the rendering is then built, by the review
+  guidelines ("A rule file changed").
+- **A file is taken or left whole** (#692, point 5). By default the reading script and a project's manifest take or
+  leave each rule file of the core whole, and no rule file holds a condition, a mark or a template that a script reads
+  to keep or leave a part of it. The one condition that changes it: the measure of what a session reads
+  (`scripts/applies.mjs`), taken again, names a file whose lines are for two of the places of "Where a file stands says
+  whom it is for". Then whoever took the measure files it, and the builder of its line splits each file it names, each
+  place's lines into a file of that place's folder, read by those who read them before and at the same moment, where
+  what the core's readers and a project's read together goes down, each file opened counted, even where a reader opens
+  one file more, and no reader loses a file it read before: the core's half as "A cut or a join lowers the total read"
+  (`tasks/cleaning.md`) sums it, a project's by the same sum taken as a project's copy reads it (`read-total.mjs`;
+  #1778). It does not mean a template language in the rules, nor a split for a
+  kind's or a fact's lines, which point 3's mark decides ("A fact earns a module of its own by the measure"), nor a
+  split of the floor or the review guidelines but on the owner's yes to the list the measure gives (floor rule 3; #692,
+  points 6 and 11), nor that a split goes out before point 13's trial finds the change to what sessions read ahead.
+  Reason: on 30 November 2026 the measure found 16 of the core's rule files holding lines for two places, 16.4 KB for
+  the core alone in files a project reads and 14.1 KB for a project alone in files the core reads, while a condition
+  inside a file would have every reader of it, and every check that reads the rules, read a template; and a split is
+  weighed by what everyone reads as a whole (#469). Held, in part, by `scripts/applies.mjs`, which names each such file
+  with its places' bytes when the measure is taken, and its test, and by `read-total.mjs --compare` in the core's size
+  workflow, which fails a split by place where the two halves' sum does not go down or a reader loses a file it read;
+  that the split is made, by the review guidelines ("A rule file changed").
+- **The floor's start file keeps what any task can break and no check catches then** (#692, point 6). By default a line
+  of `floor/security.md` stays where every session reads it at its start. The one condition that changes it: whoever
+  adds or changes a line there, or takes the measure again, asks of each line whether a task in any case could break it
+  and whether a check would catch the breach whole at that moment, before the act, with its mend, in every project, on
+  no setting of the owner's; a line that no task, or only a task in a case it names and knows it is in before it acts,
+  can break, or whose breach such a check catches, is a candidate for the floor's topics, read when a task is in its
+  case, and the answers go in a dated record (`reports/<date>-the-floor-s-start-file-measured.md`). A candidate moves
+  only on the owner's yes to the list of them, quoted in the pull request that moves it (floor rule 3), and goes out
+  with the change to what sessions read once #692's point 13 finds it ahead. It does not mean a rule binds less where it
+  is read later. Reason: on 30 November 2026 the measure found 3.5 KB of the file's 10.3 KB candidates, every one a line
+  no task, or only one case, can break. Held by `tests/start-measured-test.mjs`, which fails a line no record measures;
+  that a line leaves only on the owner's yes, by `scripts/pr-description.mjs`.

@@ -13,10 +13,14 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { UNRUN_WORDS } from "./mend.mjs";
+import { MIB, ownText } from "./own-read.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
 import { evaluate, fill, holds, str } from "./workflow-expressions.mjs";
 import { installKey, keepInstall, takeInstall } from "./workflow-install.mjs";
 import { inNeedsOrder, needsOf } from "./workflow-needs.mjs";
+import { guardProcess } from "./revision.mjs";
+guardProcess();
 
 // (the expressions, for those that import them from the runner, check.mjs among them)
 export { evaluate, fill, holds };
@@ -74,9 +78,12 @@ function entries(raw, what, contexts) {
 const same = (a, b) => (isMapping(a) && isMapping(b) ? Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]))
   : Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, k) => same(x, b[k])) : a === b);
 
+// A file a step writes (GITHUB_OUTPUT, GITHUB_ENV) as text, or "" where there is none: up to 64 mebibytes, as much as
+// a step may write there.
+const readIf = file => ownText(file, { root: path.dirname(file), bound: 64 * MIB }) ?? "";
 const outputsOf = file => {
   const out = {};
-  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n") : [];
+  const lines = readIf(file).split("\n");
   for (let k = 0; k < lines.length; k++) {
     const heredoc = /^([\w-]+)<<(.+)$/.exec(lines[k]);
     if (heredoc) { const end = lines.indexOf(heredoc[2], k + 1); out[heredoc[1]] = lines.slice(k + 1, end).join("\n"); k = end; continue; }
@@ -167,7 +174,7 @@ function shellOf(step, job, defaults, id) {
 // it, as GitHub sets it; the file is emptied for the next step.
 function carryEnv(file, env, id) {
   if (!fs.existsSync(file)) return;
-  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/u);
+  const lines = readIf(file).split(/\r?\n/u);
   for (const [i, line] of lines.entries()) {
     if (!line) continue;
     const at = line.indexOf("=");
@@ -203,9 +210,13 @@ function callInputs(wf, inputs, secrets) {
 // `sayUnread`, for check.mjs (#1263, point 1): a job, or a combination of its matrix, that this cannot read is given
 // `unread`, why, in place of throwing, and the other jobs run on, each keeping its own verdict; a job that needs one
 // unread measured nothing, and is unread too, never given a guessed result. Without it, it throws, as above.
-export function runWorkflow(text, { inputs = {}, secrets = {}, github, base, workspace, uses, runner = {}, dry = false, until = null, stop = null, temp = os.tmpdir(), once = null, installed = null, machine = null, sayUnread = false }) {
+//
+// `token`, for a test that stands in for GitHub's API (#2265, point 8): a function of a job's permissions, as the job or
+// else the workflow asks them, whose answer is that job's github.token, so the stand-in can answer only what the token
+// may read; without it, github.token is as the caller gave it.
+export function runWorkflow(text, { inputs = {}, secrets = {}, github, base, workspace, uses, runner = {}, dry = false, until = null, stop = null, temp = os.tmpdir(), once = null, installed = null, machine = null, sayUnread = false, token = null }) {
   const wf = parseYaml(text);
-  const rt = { defaults: wf.defaults?.run?.shell, github, base, workspace, uses, runner, dry, until, stop, temp, once, installed, machine, sayUnread };
+  const rt = { defaults: wf.defaults?.run?.shell, github, base, workspace, uses, runner, dry, until, stop, temp, once, installed, machine, sayUnread, token, permissions: wf.permissions };
   const given = callInputs(wf, inputs, secrets);
   const results = [], done = {}, stopped = new Set(), unread = new Set();
   for (const [id, job] of inNeedsOrder(wf.jobs ?? {})) {
@@ -232,7 +243,8 @@ function runOne(rt, { id, job, given, secrets, done, stopped }, results) {
   // (the needs context; a job whose condition asks no status is skipped where a need did not succeed, and is
   // `stopped` where one failed or was stopped and its own condition held: #1245, points 2 and 3)
   const needs = Object.fromEntries(needsOf(job).map(n => [n, done[n]]));
-  const top = { github: rt.github, inputs: given, secrets, vars: {}, needs };
+  const github = rt.token ? { ...rt.github, token: rt.token(job.permissions ?? rt.permissions) } : rt.github;
+  const top = { github, inputs: given, secrets, vars: {}, needs };
   if (!holds(job.if, top, { failed: Object.values(needs).some(n => n.result !== "success") })) {
     const behind = needsOf(job).some(n => done[n].result === "failure" || stopped.has(n)) && holds(job.if, top, { failed: false });
     if (behind) stopped.add(id);
@@ -356,7 +368,7 @@ export function onPath(name, env = process.env) {
 // whose script differs runs it; null for a step that `once` does not name.
 function onceKey(rt, text, cwd, env) {
   if (!rt.once?.pattern.test(text)) return null;
-  const programs = [...text.matchAll(/\bscripts\/[\w.-]+\.sh\b/gu)].map(([f]) => { try { return fs.readFileSync(path.join(cwd, env.CORE_AT ?? "", f), "utf8"); } catch { return null; } });
+  const programs = [...text.matchAll(/\bscripts\/[\w.-]+\.sh\b/gu)].map(([f]) => ownText(path.join(cwd, env.CORE_AT ?? "", f), { root: cwd }));
   return JSON.stringify([text, env, programs]);
 }
 
@@ -365,8 +377,6 @@ function outcome(ctx, step, passed, outputs) {
   if (step.id) ctx.steps[step.id] = { outputs, outcome: passed ? "success" : "failure", conclusion: passed ? "success" : "failure" };
 }
 
-// A file's text, or "" where there is none.
-const readIf = file => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 
 // A `once` step that ran before: its result and its GITHUB_ENV lines, taken as if it had run now.
 function replay(jr, step, name, seen) {
@@ -401,7 +411,8 @@ function runScript(jr, step, name, env) {
     GITHUB_WORKSPACE: dir, GITHUB_REPOSITORY: str(rt.github.repository), GITHUB_EVENT_NAME: str(rt.github.event_name), RUNNER_TEMP: kept ? rt.once.temp : tmp, RUNNER_OS: ctx.runner.os } });
   const passed = r.status === 0;
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`, outputs = outputsOf(output);
-  // (a program this machine lacks, as bash says it, or as Node says it of one a script of the core's could not start,
+  // (a program this machine lacks, as bash says it, or as Node says it of one a script of the core's could not start, or
+  // what checks.mjs says it lacks, the .NET SDK band a global.json pins included,
   // which then exits 127 as bash does, kept with a result replayed: #1245, point 9; #1361, point 19)
   const missing = r.status === 127 ? lacks(out) : undefined;
   if (kept) rt.once.store.set(kept, { passed, out, outputs, missing, env: readIf(path.join(tmp, "env")) });
@@ -412,9 +423,11 @@ function runScript(jr, step, name, env) {
   if (!passed) failed(state, result, rt.stop, name);
 }
 
-// The programs a step's output says are not on this machine: each command bash found not, and each Node could not spawn
-// (ENOENT), joined; undefined where it names none.
-const lacks = out => [...new Set([...out.matchAll(/: ([^\s:]+): (?:command )?not found|\bspawn(?:Sync)? ([^\s()]+) ENOENT\b/gu)].map(m => m[1] ?? m[2]))].join(", ") || undefined;
+// What a step's output says this machine lacks: each program bash found not, each Node could not spawn (ENOENT) and what
+// checks.mjs says it lacks where checks could not run (a program, or the .NET SDK band a global.json pins: #1435), joined;
+// undefined where it names none.
+const LACKS = new RegExp(`: ([^\\s:]+): (?:command )?not found|\\bspawn(?:Sync)? ([^\\s()]+) ENOENT\\b|\\b${UNRUN_WORDS.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")} ([^:\\n]+): `, "gu");
+const lacks = out => [...new Set([...out.matchAll(LACKS)].flatMap(m => (m[1] ?? m[2] ?? m[3]).split(", ")))].join(", ") || undefined;
 
 // A step that failed: its job fails, and, where `stop` holds for its name, the rest of the job is cancelled.
 function failed(state, result, stop, name) {

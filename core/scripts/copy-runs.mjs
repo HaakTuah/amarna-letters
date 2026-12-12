@@ -11,10 +11,15 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { shown } from "./step-checks.mjs";
 import { lookOnlyOnPath } from "./workflow-run.mjs";
+import { MIB, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // (no program is looked for in the folder it is started in, which the project fills, as check.mjs holds it, for each
 // process that loads this file: the steps, attached.mjs, and the copy's scripts they run)
@@ -32,14 +37,15 @@ const inside = (base, f) => base !== null && f !== null && (f === base || f.star
 function held(dir) {
   let listed;
   try {
-    listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...LOADED], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
+    listed = gitExec(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...LOADED], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
   } catch { return null; }
   const out = new Map();
   for (const f of listed) {
     const at = path.join(dir, f);
     let stat;
     try { stat = fs.lstatSync(at); } catch { continue; } // (a tracked file taken away: not there)
-    try { out.set(f, stat.isSymbolicLink() ? `link ${fs.readlinkSync(at)}` : stat.isFile() ? `file ${crypto.createHash("sha256").update(fs.readFileSync(at)).digest("hex")}` : stat.isDirectory() ? "folder" : "other"); } catch { return null; }
+    // (a file read inside `dir`, within 64 mebibytes, since .packages holds the lock files, which grow)
+    try { out.set(f, stat.isSymbolicLink() ? `link ${fs.readlinkSync(at)}` : stat.isFile() ? `file ${crypto.createHash("sha256").update(readOwn(at, { root: dir, bytes: true, bound: 64 * MIB, linked: false })).digest("hex")}` : stat.isDirectory() ? "folder" : "other"); } catch { return null; }
   }
   return out;
 }
@@ -49,7 +55,7 @@ let own;
 // their real places, in the project's own tree; else why not, with the mend. A copy outside it is never run.
 export function outside(root, at) {
   const base = real(root);
-  return inside(base, real(path.join(root, at))) && inside(base, real(path.join(root, at, "scripts"))) ? null : `${shown(at)} or its scripts lie outside the project, so none of them was run from here. Mend: keep the copy in the project's own tree, as the sync writes it`;
+  return inside(base, real(path.join(root, at))) && inside(base, real(path.join(root, at, "scripts"))) ? null : ownMend`${shown(at)} or its scripts lie outside the project, so none of them was run from here. Mend: keep the copy in the project's own tree, as the sync writes it`;
 }
 
 // Null where the copy at `at` may be run from here; else why not, with the mend, naming no path outside the project:
@@ -63,7 +69,7 @@ export function copyRefused(root, at, mend = `run the steps from the project's c
   const off = own && copy ? [...new Set([...own.keys(), ...copy.keys()])].sort().find(f => own.get(f) !== copy.get(f)) : null;
   if (own && copy && off === undefined) return null;
   const which = !own ? "the core running these steps is no work tree git lists" : !copy ? `${shown(at)} could not be listed and read` : `${shown(`${at}${off}`)} ${!copy.has(off) ? "is missing" : !own.has(off) ? "is not the core's" : "is changed"}`;
-  return `${shown(at)}'s scripts and packages are not those of the core running these steps (${which}), so none of them was run from here. Mend: ${mend}`;
+  return ownMend`${shown(at)}'s scripts and packages are not those of the core running these steps (${which}), so none of them was run from here. Mend: ${mend}`;
 }
 
 // A script of the copy at `at` run from the project's root `root`, from where it resolves once checked, given ten

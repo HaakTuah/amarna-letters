@@ -25,9 +25,12 @@ import { CORE } from "./core-address.mjs";
 import { aRepository, leadsOut, oneLine } from "./guards.mjs";
 import { ghApi } from "./labels.mjs";
 import { coreOwn, override } from "./merge-line.mjs";
+import { ownText, readOwn } from "./own-read.mjs";
+import { MANIFEST, rulesFile } from "./core-path.mjs";
 import { loadSync } from "./packages.mjs";
 import { started } from "./started.mjs";
 import { LONGEST } from "./yaml-keys.mjs";
+import { own } from "./own-mend.mjs";
 
 const WHERE = ["hosted", "self-hosted", "local"];
 const ON = ["pull_request", "pull_request_target", "push", "merge_group"];
@@ -39,7 +42,7 @@ const triggers = on => typeof on === "string" ? [on] : Array.isArray(on) ? on.fi
 // `${{ matrix.<key> }}`, the values that key takes: its list, and that key in each `include` entry, a list written as
 // `${{ fromJSON('...') }}` read from the lists its literals hold. Read to a depth and a count, and each object once, so a
 // file whose anchors refer to themselves reads as far as it goes and no further.
-function labelsOf(job) {
+export function labelsOf(job) {
   const out = [], seen = new Set();
   const walk = (v, depth) => {
     if (out.length > 500 || depth > 8 || v === null || v === undefined) return;
@@ -104,11 +107,10 @@ export function workflowsIn(dir, parse = loadSync("yaml").parse) {
   // point 5): one whose real place, its links followed, lies outside the checkout, a device, a pipe, a folder and one past
   // the size are not read, and are named in `unread`)
   for (const f of files) {
-    const at = path.join(dir, f);
+    const text = ownText(path.join(dir, f), { root, bound: LONGEST });
     try {
-      const st = leadsOut(root, at) ? null : fs.statSync(at);
-      if (!st?.isFile() || st.size > LONGEST) throw new Error("not read");
-      read[f] = parse(fs.readFileSync(at, "utf8"));
+      if (text === null) throw new Error("not read");
+      read[f] = parse(text);
     } catch { out.unread.push(f); }
   }
   const seen = reached(read);
@@ -171,6 +173,18 @@ function unseen(job, read, seen) {
 
 // A workflow's jobs, as a list; none where it holds no mapping of them.
 const jobsOf = wf => (wf?.jobs && typeof wf.jobs === "object" ? Object.values(wf.jobs) : []);
+
+// The platforms of the host's runners a job runs on, each once, as `linux`, `windows` or `macos` (tasks/tests.md, "The
+// slow suites run once per batch, wherever they run"; #2216), read exactly: its runs-on the host's own labels, or
+// `${{ matrix.<key> }}` whose values the matrix lists plainly, an `include` a list and no `exclude`; null where it
+// runs on a runner of the owner's own or one not read so, as a matrix an expression chooses by the event.
+const PLATFORMS = { ubuntu: "linux", windows: "windows", macos: "macos" };
+export function platformsOf(job) {
+  const on = job?.["runs-on"], matrix = job?.strategy?.matrix;
+  if (typeof on === "string" && /\$\{\{/u.test(on) && (!matrix || typeof matrix !== "object" || "exclude" in matrix || (matrix.include !== undefined && !Array.isArray(matrix.include)))) return null;
+  if (runnerOf(job) !== "hosted") return null;
+  return [...new Set(labelsOf(job).labels.map(l => PLATFORMS[HOSTED.exec(l)[1]]))];
+}
 
 // The manifest's row *test runners*, or undefined where none holds a value it takes.
 export function runnersRow(manifest) {
@@ -238,9 +252,9 @@ export function read({ repo, dir = ".github/workflows", manifest = null, gh = gh
 
 export function main(argv, { gh = ghApi, say = console.log } = {}) {
   const i = argv.indexOf("--repo"), repo = i >= 0 ? argv[i + 1] : undefined;
-  if (!aRepository(repo)) { console.error("FAIL: no repository was named. Mend: run node core/scripts/runners.mjs --repo <owner>/<name> from the project's root"); return 1; }
+  if (!aRepository(repo)) { console.error(own`FAIL: no repository was named. Mend: run node core/scripts/runners.mjs --repo <owner>/<name> from the project's root`); return 1; }
   // (the core's own repository holds no manifest: its slots stand in its AGENTS.md, read as merge-line.mjs reads them)
-  const manifest = fs.existsSync("core-manifest.md") ? fs.readFileSync("core-manifest.md", "utf8") : coreOwn();
+  const manifest = rulesFile() === MANIFEST ? readOwn(MANIFEST) : coreOwn();
   const r = read({ repo, manifest, gh });
   say([`Where ${repo}'s tests run and who pays:`, ...r.said.map(s => `- ${s}`),
     r.cadence === "merge" ? `The slow and platform suites run ${r.when}, and in full before each release (the core's tasks/tests.md).`

@@ -6,7 +6,6 @@
 // project's rule text but a pointer's path and the manifest's module lines, nor a file with changes not yet committed
 // (`held`), nor through a link. The writers that run a check's own writer run the project's copy of it, as the steps
 // read them. Git and Node's own modules only.
-import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { leadsOut } from "./guards.mjs";
@@ -20,10 +19,14 @@ import { runCopy } from "./copy-runs.mjs";
 import { MOVED_GLOB, MOVED_GLOBS, moved, namers, partCut, readsOldAlone, sure } from "./step-checks-moved.mjs";
 import { rewritten } from "./step-checks-modules.mjs";
 import { MANIFEST, pinsOnly } from "./sync-pins.mjs";
-import { HERE, plain, shown } from "./step-checks.mjs";
+import { plain, shown } from "./step-checks.mjs";
 import { Unread, copyAt } from "./workflow-calls.mjs";
-import { installed } from "./packages.mjs";
+import { guardedStep, installed } from "./packages.mjs";
 import { asLF, asMended, reads as workflowsRead } from "./workflows.mjs";
+import { coreText } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec, gitSync } from "./git-entry.mjs";
+guardProcess();
 
 /** A writer that could not run: it wrote nothing, and its message says why; a check that reads with a writer's pieces
  * throws it as workflow-calls.mjs's `Unread`, which it is. */
@@ -36,7 +39,7 @@ export class Busy extends Unwritten { constructor(message, file) { super(message
 // a file the sync changed in its pins alone, in the index and the tree, the manifest's `Core:` line (#1094) or a call
 // to one of the core's workflows (#1248, point 4), which the writers write around and setAside puts back (sync-pins.mjs).
 export function held(root) {
-  const out = execFileSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  const out = gitExec(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
   const busy = new Set(out.split("\0").filter(Boolean).map(l => l.slice(3)));
   for (const f of busy) if (pinsOnly(root, f)) busy.delete(f);
   return busy;
@@ -52,7 +55,7 @@ export function writable(p, f, busy) {
   if (st && !st.isFile()) throw new Unwritten(`\`${shown(f)}\` is no regular file`);
   // (the manifest's, beyond its `Core:` line, which a sync's move alone `held` lets through: #1248, point 2)
   if (busy.has(f)) throw new Busy(`\`${shown(f)}\` has changes not yet committed${f === MANIFEST ? " beyond its `Core:` line, whose move by the sync alone is let through" : ""}: commit them or set them aside, then run it again`, f);
-  if (spawnSync("git", ["check-ignore", "-q", "--", f], { cwd: p.root }).status === 0) throw new Unwritten(`git ignores \`${shown(f)}\`: take it out of the ignore list and commit it, then run it again`);
+  if (gitSync(["check-ignore", "-q", "--", f], { cwd: p.root }).status === 0) throw new Unwritten(`git ignores \`${shown(f)}\`: take it out of the ignore list and commit it, then run it again`);
 }
 
 // A file's own line ends (#1238), from its raw text (`p.read` turns CRLF into LF): CRLF where every line ends so, else
@@ -151,7 +154,7 @@ export function writeShape(p, busy) {
   let text = p.read(at);
   if (text === null) {
     writable(p, at, busy);
-    text = fs.readFileSync(path.join(HERE, "setup/template/shape.json.tmpl"), "utf8");
+    text = coreText("setup/template/shape.json.tmpl");
   }
   let config;
   try { config = parseConfig(text, at); } catch (e) { throw new Unwritten(`the shape check cannot read \`${shown(at)}\` (${plain(String(e.message).split(". Mend: ")[0], p.root)})`); }
@@ -198,7 +201,7 @@ export function writeHolders(p, busy) {
 export function writeBreaks(p, busy) {
   const found = workflowsRead(p.files, copyAt(p)).filter(f => /[\u0085\u2028\u2029]/u.test(p.read(f) ?? ""));
   if (!found.length) return [];
-  if (!installed("yaml")) throw new Unwritten(`the YAML package, which tells a break inside a double-quoted string, is not installed beside the copy: run node ${copyAt(p)}scripts/install.mjs all, then this again`);
+  if (!installed("yaml")) throw new Unwritten(`the YAML package, which tells a break inside a double-quoted string, is not installed beside the copy: run ${guardedStep(`${copyAt(p)}scripts/install.mjs`, "all")}, then this again`);
   const writes = found.map(f => {
     const text = p.read(f), mended = asMended(text).text;
     if (/[\u0085\u2028\u2029]/u.test(mended) || mended === asLF(text).text && /"[^"\n]*[\u0085\u2028\u2029]/u.test(text)) throw new Unwritten(`the workflow check could not cut \`${shown(f)}\` into its strings`);
@@ -220,7 +223,7 @@ export function writeBreaks(p, busy) {
 export const OLD_PATHS = "Paths: in the core's files, one into floor/, modules/, scripts/, setup/ or archive/ is under core/; any other is ours.";
 const quoted = f => f.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 // The old paths of `map` as a pattern: `core/<old>` alone, never inside a longer name (`hardcore/`, `<old>.bak`).
-export const oldPathsIn = map => Object.keys(map).length ? new RegExp(`(?<![\\w-])core/(${Object.keys(map).map(quoted).join("|")})(?![\\w/-]|\\.\\w)`, "gu") : null;
+export const oldPathsIn = (map, sep = "/") => Object.keys(map).length ? new RegExp(`(?<![\\w-])core${quoted(sep)}(${Object.keys(map).map(k => quoted(k).replaceAll("/", quoted(sep))).join("|")})(?![\\w${quoted(sep)}-]|\\.\\w)`, "gu") : null;
 export function writeMoved(p, busy) {
   const map = moved(), copy = copyAt(p), writes = [];
   const oldPath = oldPathsIn(map);
@@ -247,11 +250,70 @@ function movedIn(text, map, oldPath, part = [], f = "") {
   if (!oldPath) return text;
   const apart = moved.apart(), exact = old => !(apart[old]?.length);
   const led = Object.entries(apart).reduce((t, [old, parts]) => parts.reduce((u, a) => u.split(`\`core/${old}\`, "${a.lead}"`).join(`\`core/${a.to}\`, "${a.lead}"`), t), text);
-  const next = led.replace(oldPath, (all, old, at, whole) => exact(old) && (!map[old].endsWith("/") || leadsAlone(f, whole, at, all.length)) ? `core/${map[old]}` : all);
+  const write = sep => (all, old, at, whole) => {
+    const key = old.split(sep).join("/");
+    return exact(key) && (sep === "/" ? !map[key].endsWith("/") || leadsAlone(f, whole, at, all.length) : !map[key].endsWith("/")) ? `core${sep}${map[key].replaceAll("/", sep)}` : all;
+  };
+  // (a path spelled with "\\", as a Windows project writes one, is written with "\\", and one inside a string with each
+  // backslash doubled, as C#, JSON or Python write it, with each doubled; #2265, point 4)
+  const next = led.replace(oldPath, write("/")).replace(oldPathsIn(map, "\\\\"), write("\\\\")).replace(oldPathsIn(map, "\\"), write("\\"));
   if (next === text) return text;
-  const was = text.split("\n"), now = next.split("\n");
+  const was = text.split("\n"), now = next.split("\n").map((l, i) => (was[i] === l ? l : onceInLine(l)));
   const twice = (l, i) => (now.indexOf(l) < i && !(was[i] === l && was.indexOf(l) < i)) || (was[i] !== l && part.includes(l.replace(/\r$/u, "")));
-  return now.filter((l, i) => !(/^\s*(?:@|#\[\[file:)/u.test(l) && twice(l, i))).join("\n");
+  // (a pull-in, or a list item that is nothing but the path, which two old paths now leading to one make a second time)
+  const again = repeatedItems(now);
+  return now.filter((l, i) => !(/^\s*(?:@|#\[\[file:)/u.test(l) && twice(l, i)) && !(again.has(i) && twice(l, i))).join("\n");
+}
+
+// The lines that are a list item naming nothing but a core path, which an earlier item of the same list, at the same depth
+// under the same parent, names too: one pass, each depth's items kept until a line that is no item, or an item of a
+// shallower depth, ends that list.
+function repeatedItems(lines) {
+  const out = new Set(), lists = new Map();
+  lines.forEach((l, i) => {
+    const m = /^([ \t]*)(?:[-*+]|\d+\.)[ \t]+(?![ \t])(.*)$/u.exec(l);
+    if (!m) { if (l.trim() !== "") lists.clear(); return; }
+    for (const d of lists.keys()) if (d > m[1].length) lists.delete(d);
+    const items = lists.get(m[1].length) ?? lists.set(m[1].length, new Set()).get(m[1].length);
+    if (/^`?core[/\\][^\s`]+`?\s*$/u.test(m[2]) && items.has(l)) out.add(i);
+    items.add(l);
+  });
+  return out;
+}
+
+// A line with each core path a move made it name twice named once, with the "," or "and" that led to the second left out:
+// "`core/a.md` and `core/a.md`" is "`core/a.md`".
+// The path is found alone and its lead is read backwards from it, one step a character, so no text makes the search
+// take time out of step with its length.
+function onceInLine(line) {
+  // (a repeat counts only inside the list of its first mention: the paths named with nothing but "," and "and" between)
+  let chain = new Set(), end = -1;
+  const cut = [], only = /^(?:\s|,|and(?=\s))*$/u;
+  for (const m of line.matchAll(/(`?)(?<![\w./\\-])(core(?:[/\\][\w.-]+)+\.md)\1(?![\w/\\-]|\.\w)/gu)) {
+    if (end < 0 || !only.test(line.slice(end, m.index))) chain = new Set();
+    end = m.index + m[0].length;
+    if (!chain.has(m[2])) { chain.add(m[2]); continue; }
+    const after = /\s*(?:$|[,.;:!?)]|and\s)/uy;
+    after.lastIndex = m.index + m[0].length;
+    if (!after.test(line)) continue;
+    const from = leadStart(line, m.index);
+    if (from >= 0) cut.push([from, m.index + m[0].length]);
+  }
+  const kept = [];
+  let at = 0;
+  for (const [a, b] of cut) { kept.push(line.slice(at, a)); at = b; }
+  kept.push(line.slice(at));
+  return kept.join("");
+}
+
+// Where the "," or "and" that leads to the path at `at` starts, the white space before it with it, or -1 where none leads.
+function leadStart(line, at) {
+  const back = j => { while (j > 0 && /\s/u.test(line[j - 1])) j--; return j; };
+  const j = back(at);
+  if (line[j - 1] === ",") return back(j - 1);
+  if (j === at || !line.slice(0, j).endsWith("and") || j <= 3 || !/\s/u.test(line[j - 4])) return -1;
+  const k = back(j - 3);
+  return line[k - 1] === "," ? back(k - 1) : k;
 }
 
 // The size marks' text with each file under "read" at an old path that leads to one file named as that file, two that
@@ -274,7 +336,7 @@ function marksMoved(text, map) {
 // The manifest's "Paths:" line of releases 1 to 5, word for word, written as the kit writes it now, into `writes`.
 function pathsLine(p, writes) {
   const before = writes.find(([f]) => f === "core-manifest.md"), manifest = before?.[1] ?? p.read("core-manifest.md");
-  const now = /^Paths: .*$/mu.exec(fs.readFileSync(path.join(HERE, "setup/template/core-manifest.md.tmpl"), "utf8"))?.[0];
+  const now = /^Paths: .*$/mu.exec(coreText("setup/template/core-manifest.md.tmpl"))?.[0];
   if (!now || manifest === null || !new RegExp(`^${quoted(OLD_PATHS)}\\r?$`, "mu").test(manifest)) return;
   if (before) before[1] = manifest.replace(OLD_PATHS, now);
   else writes.push(["core-manifest.md", manifest.replace(OLD_PATHS, now)]);

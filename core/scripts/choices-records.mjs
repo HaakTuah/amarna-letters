@@ -11,6 +11,7 @@
 // modules.
 import fs from "node:fs";
 import path from "node:path";
+import { ownText, readOwn } from "./own-read.mjs";
 
 export const KIT = "docs/choices.md";
 
@@ -27,11 +28,14 @@ const trimmed = text => text.replace(/\r?\n$/u, "");
 // project's files alike).
 export const inFolder = (names, read) => names.filter(n => n.endsWith(".md")).sort().map(n => trimmed(String(read(n) ?? "")));
 
+// Whether `name` is a plain path inside the project (a name a slot may give; outline.mjs reads it as well).
+export const plainPath = name => /^[\w][\w.-]*(\/[\w][\w.-]*)*$/u.test(name);
+
 // The path a project's rules name for its *choice records* (the manifest's row, or a line of the core's AGENTS.md that
 // gives the slot), else KIT; null where the name is no plain path inside the project.
 export function where(rules) {
   const named = /\*choice records\*\s*(?:\|\s*|:\s*)`([^`\n]+)`/u.exec(String(rules ?? ""))?.[1] ?? KIT;
-  return /^[\w][\w.-]*(\/[\w][\w.-]*)*$/u.test(named) ? named : null;
+  return plainPath(named) ? named : null;
 }
 
 // (control characters, and those that reorder or hide text, so a name reads as its bytes)
@@ -82,7 +86,7 @@ const closesGaps = body => {
 const labelled = label => { const l = label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"); return `^[ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*${l}\\*\\*|${l}(?!\\*))[ \\t]*`; };
 const opens = (body, label) => new RegExp(`${labelled(label)}\\S`, "mu").test(body);
 
-// The heading's end of the record of what a project would be built on today (tasks/choices.md, "What the project would
+// The heading's end of the record of what a project would be built on today (tasks/moves.md, "What the project would
 // be built on today"; #515), whose line "The suggestion:" names the issue filed to the project's owner.
 export const TODAY = /judged again as if written today\s*$/u;
 
@@ -122,9 +126,9 @@ export function records(rules, root = ".") {
     if (i === parts.length && !stat.isFile()) return { file, unread: `${file} is no regular file (a folder)` };
     if (i === parts.length && stat.size > MOST) return { file, unread: `${file} is past ${MOST} bytes` };
   }
-  let text, unread = null, total = 0;
-  try { text = fs.readFileSync(path.join(root, file), "utf8"); } catch { return { file, unread: `${file} could not be read` }; }
-  total = Buffer.byteLength(text);
+  let text = ownText(path.join(root, file), { root, bound: MOST, linked: false }), unread = null;
+  if (text === null) return { file, unread: `${file} could not be read` };
+  let total = Buffer.byteLength(text);
   text = wholeOf(text, folder => {
     const at = folder.split("/");
     try {
@@ -135,7 +139,7 @@ export function records(rules, root = ".") {
       const names = fs.readdirSync(path.join(root, folder), { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
       return inFolder(names, name => {
         if ((total += fs.statSync(path.join(root, folder, name)).size) > MOST) throw new RangeError("past");
-        return fs.readFileSync(path.join(root, folder, name), "utf8");
+        return readOwn(path.join(root, folder, name), { root, bound: MOST });
       });
     } catch (e) {
       unread ??= e instanceof RangeError ? `${file} with ${folder}/ is past ${MOST} bytes` : `${folder}/ is no plain folder, or could not be read (a link, or none, stands on its way)`;

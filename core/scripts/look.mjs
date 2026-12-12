@@ -39,6 +39,12 @@
 //     (release-due.mjs; #1413, point 4); and of the
 //     choices that are hard to undo (choices.mjs), the pass over them twice a year, and a sign written in a measure the
 //     shape check keeps, while it holds.
+//   - Ready pull requests that wait past the mark (merge-wait.mjs; #2217): while the median hours from the last merged
+//     pull requests' marking ready to their merge stand past the shape check's mark "merge-wait", in the core and in
+//     every project, with where the hours of those past it went; the orchestrator starts no new lane while it stands.
+//   - Bugs left open past the mark (bug-age.mjs; #2222): while an open bug stands past the shape check's mark "bug-age"
+//     in days with no fix in flight, as the open pull requests listed above show, and a state that does not say it
+//     waits, in the core and in every project, oldest first, those that wait apart.
 //   - The orchestrator's lease (lease.mjs; #1106), where one stands: renewed by two sessions, or its holder's wakes more
 //     than an hour apart while builders ran; and a commit of its holder's session that changes more than the progress
 //     file (built-itself.mjs; #1118).
@@ -51,8 +57,9 @@
 // orchestrator's hourly wake makes one look a day. Where this repository's issues cannot be read and written
 // (inbox.mjs), what it would open goes to the folder inbox/ instead, one file each: written by --inbox, which a session
 // then commits in a pull request of its own; else printed, with that mend. It writes issues and, with --inbox, files
-// in inbox/, nothing else, and fails nothing (exit 0), save where it is not run from a repository's root or is given a
-// wrong option. gh, git and Node's own modules.
+// in inbox/, nothing else, and fails nothing (exit 0; a repository that tracks both the core's own script and a
+// manifest with a "Core:" line is named in the summary, core-both.mjs), save where it is not run from a repository's root
+// or is given a wrong option. gh, git and Node's own modules.
 //
 //   node core/scripts/look.mjs            the look (GITHUB_REPOSITORY and GH_TOKEN set by GitHub's job; else the
 //                                         clone's origin and gh's own sign-in)
@@ -60,7 +67,6 @@
 //   node core/scripts/look.mjs --now      a session's run though the record shows one less than SOON hours before
 //   node core/scripts/look.mjs --inbox    where issues cannot be reached, writes what it would open to inbox/
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { look as choicesDue, signs } from "./choices.mjs";
@@ -68,6 +74,8 @@ import { report as citedReport } from "./cited.mjs";
 import { report as outcomesReport } from "./outcomes-read.mjs";
 import { auditIsDue, cleaningDue } from "./dose.mjs";
 import { asked, FOLDER, repoOf } from "./inbox.mjs";
+import { coreItself } from "./core-path.mjs";
+import { bothSignals } from "./core-both.mjs";
 import { check, gather, ghApi, pagesOf, report as labelsReport, sinceHere } from "./labels.mjs";
 import { settingsOf, settingsTask } from "./host.mjs";
 import { hostOf, recordRead, scanningOf, staleOf } from "./look-host.mjs";
@@ -82,6 +90,8 @@ import { dueIssue as trialDue } from "./release-due.mjs";
 import { dueIssue as leaseDue } from "./lease.mjs";
 import { dueIssue as builtItself } from "./built-itself.mjs";
 import { dueIssue as stagedCases } from "./staged.mjs";
+import { dueIssue as mergeWaitDue, reportLine as readyLine } from "./merge-wait.mjs";
+import { dueIssue as bugAgeDue, reportLine as bugsLine } from "./bug-age.mjs";
 import { line as blindLine, reader as blindSample, shareNow, TITLE as BLIND } from "./blind-sample.mjs";
 import { ownReport } from "./holders.mjs";
 import { before as monthBefore, copies, monthOf, pushWait, readCounts, shape, body as stateReport, TITLE as REPORT } from "./state-report.mjs";
@@ -92,6 +102,10 @@ import { orderFinding } from "./look-order.mjs";
 import { lateFinding, redFinding, staleFinding } from "./look-checks.mjs";
 import { keepIssues, lastRun, mine, RECORD, slug, toFolder } from "./look-keep.mjs";
 import { parseBounded } from "./guards.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 // What the look is made of stands in the files beside this one, each read for one thing: look-kinds.mjs (the title of
 // each kind of issue), look-pulls.mjs (the pull requests: idle, and the work standing still), look-checks.mjs (the
@@ -115,14 +129,16 @@ const ownHeld = scripts => { try { return ownReport(process.cwd(), scripts); } c
 // (built-itself.mjs); a file past the split mark whose question stands
 // (look-split.mjs); the pass over
 // the choices that are hard to undo and a sign of theirs that has tripped (choices.mjs); and the cleaning and the audit
-// the dose makes due (dose.mjs); and the blind sample (blind-sample.mjs), whose draw is laid out on the first run of
-// each month. One that says `owner`, true or false, has its issue's state label kept to it:
+// the dose makes due (dose.mjs); the blind sample (blind-sample.mjs), whose draw is laid out on the first run of
+// each month; the wait from ready to merge past its mark (merge-wait.mjs; #2217); and the bugs left open past theirs (bug-age.mjs; #2222). One that says `owner`, true or false, has its issue's state label kept to it:
 // needs-owner where true, else queued; one that gives `requeue`, the key of a line of its lists, has it put back to
 // queued where an update brings a key the issue did not hold (`updating`).
-export const DUE = [stagedCases, capPassed, trialDue, leaseDue, builtItself, splitAsked, choicesDue, signs, cleaningDue, auditIsDue, blindSample];
+export const DUE = [stagedCases, capPassed, trialDue, leaseDue, builtItself, splitAsked, choicesDue, signs, cleaningDue, auditIsDue, blindSample, mergeWaitDue, bugAgeDue];
 
-// What the look gives each reader of what is due: its repository, manifest, time and the owner's account.
-export const dueContext = ({ repo, manifest, at, owner }) => ({ repo, manifest, at, owner });
+// What the look gives each reader of what is due: its repository, manifest, time, the owner's account, the open pull
+// requests it listed (null where it could not) and whether it reads the issues (`issues`, its reach; else the inbox's
+// files).
+export const dueContext = ({ repo, manifest, at, owner, pulls = null, issues = true }) => ({ repo, manifest, at, owner, pulls, issues });
 
 export const dueNow = (ctx, readers = DUE) => readers.map(read => read(ctx)).filter(Boolean).map(d => ({ title: d.title, what: d.body, unread: d.unread ?? null, owner: d.owner, ...(typeof d.requeue === "function" ? { requeue: d.requeue } : {}) }));
 
@@ -141,12 +157,14 @@ function optionsOf(args) {
   return { dry: args.includes("--dry"), now: args.includes("--now"), toInbox: args.includes("--inbox") };
 }
 
-// The manifest, read as the steps read it (own-files.mjs): { manifest }, null in the core itself; or { refused }, the
-// line to fail with, where one is there but no file of the project's own.
-function manifestHere() {
-  const manifest = ownFiles(".").read("core-manifest.md", true);
-  if (manifest !== null || !fs.lstatSync("core-manifest.md", { throwIfNoEntry: false })) return { manifest };
-  return { refused: `FAIL: core-manifest.md is no regular file of the project's own of at most ${READ_MOST} bytes (a link that leads out of the project, a device, a folder, or a file too large), so nothing was looked at. Mend: make it the project's own manifest, a file tracked in git, as the starter kit writes it` };
+// The manifest, read as the steps read it (own-files.mjs): { manifest }, null in the core itself, whatever manifest stands at
+// its root (core-path.mjs's coreItself, #1821); or { refused }, the line to fail with, where one is there but no file of the
+// project's own.
+export function manifestHere(root = ".") {
+  if (coreItself(root)) return { manifest: null };
+  const manifest = ownFiles(root).read("core-manifest.md", true);
+  if (manifest !== null || !fs.lstatSync(path.join(root, "core-manifest.md"), { throwIfNoEntry: false })) return { manifest };
+  return { refused: own`FAIL: core-manifest.md is no regular file of the project's own of at most ${READ_MOST} bytes (a link that leads out of the project, a device, a folder, or a file too large), so nothing was looked at. Mend: make it the project's own manifest, a file tracked in git, as the starter kit writes it` };
 }
 
 // Where the look runs, with its options: GitHub's job or a session's run, the time, the manifest (null in the core),
@@ -156,7 +174,7 @@ function settingOf(options, manifest) {
   const carrier = job ? "GitHub's daily job" : "a session's run";
   const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   const repo = job && /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_REPOSITORY ?? "") ? process.env.GITHUB_REPOSITORY
-    : repoOf(spawnSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout);
+    : repoOf(gitSync(["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout);
   const owner = ownerOf(manifest ?? "") ?? repo?.split("/")[0] ?? "";
   const scripts = manifest === null ? "scripts" : `${pathIn(manifest)}scripts`;
   const say = line => { console.log(line); if (job && process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`); };
@@ -178,7 +196,8 @@ function findingsOf(ctx, reach, last) {
   const add = (title, what, unread = null) => findings.push({ title, what, unread });
   const { host, refused } = hostOf(ctx, reach);
   // pull requests that stand idle, the work standing still, those that would merge out of order, and late review findings
-  orderFinding({ repo, manifest, pulls: idleFinding(repo, add, manifest, owner) }, add);
+  ctx.pulls = idleFinding(repo, add, manifest, owner);
+  orderFinding({ repo, manifest, pulls: ctx.pulls }, add);
   lateFinding(repo, add, at);
   // checks failed on the default branch
   redFinding(repo, add);
@@ -208,7 +227,7 @@ function findingsOf(ctx, reach, last) {
   // a missed run
   if (last && hoursBetween(last, at) > MISSED) add(TITLES.missed, `The look before this one ran at ${last}, ${hoursBetween(last, at)} h before this run at ${at}: over ${MISSED} h. Find why and mend it, then close this issue: GitHub switches a scheduled workflow off after 60 days with no activity in the repository (\`gh workflow enable\` turns it back on, as an orchestrator's wake does), a run can fail, and an orchestrator that carries the look may not have woken.`);
   // what else is due, as each rule that sets it comes
-  findings.push(...dueNow(dueContext(ctx)));
+  findings.push(...dueNow(dueContext({ ...ctx, issues: reach.yes })));
   return { findings, stepsLeft };
 }
 
@@ -216,18 +235,18 @@ function findingsOf(ctx, reach, last) {
 const reopenedSince = (repo, i) => { try { return pagesOf(`repos/${repo}/issues/${i.number}/events`).filter(e => e.event === "reopened").map(e => e.created_at).sort().at(-1) ?? i.created_at; } catch { return i.created_at; } };
 
 // The state report, once a month: its title, its file in the inbox, and `monthly`, its body where it is due, else null.
-function monthlyOf({ repo, owner, manifest, at, scripts }, reach, kept, stepsLeft) {
+function monthlyOf({ repo, owner, manifest, at, scripts, pulls }, reach, kept, stepsLeft) {
   const month = monthOf(at), reportTitle = `${REPORT}, ${month}`;
   let monthly = null;
   // (in the inbox, a month's report is written once: while no commit has held its file)
   const reportFile = path.join(FOLDER, slug(reportTitle));
-  const written = !reach.yes && spawnSync("git", ["log", "--all", "--format=%H", "-1", "--", reportFile], { encoding: "utf8" }).stdout.trim() !== "";
+  const written = !reach.yes && gitSync(["log", "--all", "--format=%H", "-1", "--", reportFile], { encoding: "utf8" }).stdout.trim() !== "";
   if (reach.yes ? !kept.has(reportTitle) : !written && !fs.existsSync(reportFile)) {
     const previous = [...kept.entries()].filter(([t]) => t.startsWith(`${REPORT}, `) && t < reportTitle).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1] ?? null;
     const overdue = [...kept.entries()].filter(([t, i]) => i.state === "open" && t !== RECORD && !t.startsWith(`${REPORT}, `) && hoursBetween(i.created_at, at) > 7 * 24)
       .map(([t, i]) => ({ number: i.number, title: t, since: reopenedSince(repo, i) })).filter(o => hoursBetween(o.since, at) > 7 * 24);
     const counts = manifest === null ? null : readCounts({ repo, manifest, month, steps: stepsLeft }), last = previous?.body ?? null;
-    monthly = stateReport({ core: manifest === null, month, measures: copies(process.cwd(), manifest), shape: shape(process.cwd(), manifest), wait: pushWait(repo, process.cwd(), manifest), previous: last, overdue, counts, cited: citedReport({ repo, month: monthBefore(month) }), outcomes: outcomesReport({ repo, month: monthBefore(month), manifest, previous: last, blind: blindLine(shareNow(repo, kept.get(BLIND), owner)) }), ...(manifest === null ? {} : { holders: ownHeld(scripts) }), scripts });
+    monthly = stateReport({ core: manifest === null, month, measures: copies(process.cwd(), manifest), shape: shape(process.cwd(), manifest), wait: pushWait(repo, process.cwd(), manifest), ready: readyLine(repo, process.cwd(), manifest), bugs: bugsLine(repo, process.cwd(), manifest, pulls, { issues: reach.yes, owner }), previous: last, overdue, counts, cited: citedReport({ repo, month: monthBefore(month) }), outcomes: outcomesReport({ repo, month: monthBefore(month), manifest, previous: last, blind: blindLine(shareNow(repo, kept.get(BLIND), owner)) }), ...(manifest === null ? {} : { holders: ownHeld(scripts) }), scripts });
   }
   return { reportTitle, reportFile, monthly };
 }
@@ -235,12 +254,14 @@ function monthlyOf({ repo, owner, manifest, at, scripts }, reach, kept, stepsLef
 function main(args) {
   const options = optionsOf(args);
   if (!options) return 1;
-  const below = spawnSync("git", ["rev-parse", "--show-prefix"], { encoding: "utf8" });
+  const below = gitSync(["rev-parse", "--show-prefix"], { encoding: "utf8" });
   if (below.status !== 0 || below.stdout.trim() !== "") { console.error("FAIL: run it from the root of the project's git repository"); return 1; }
   const { manifest, refused } = manifestHere();
   if (refused) { console.error(refused); return 1; }
   const ctx = settingOf(options, manifest);
   const { job, now, at, repo, owner, scripts, say } = ctx;
+  const both = bothSignals();
+  if (both) say(`Note: ${both}.`);
 
   // whether issues can be read and written here, as inbox.mjs asks it: no answer, nothing is done
   const reach = reachOf(repo);
