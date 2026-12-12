@@ -1,6 +1,6 @@
 # First whole reading against the core · 12 December 2026
 
-Of the 489 rules Amarna Letters takes from release 9, **89 need follow-up**. The most immediate conflict is where to keep results. The shared rule reserves the queue for work in order. The builder rules still ask for completed work, decisions and a running table there. PR #1067 moved the old results to the archive but left the instruction and an empty table. See R136 and O30, O33 and O44.
+Of the 489 rules Amarna Letters takes from release 9, **88 need follow-up**. The most immediate conflict is where to keep results. The shared rule reserves the queue for work in order. The builder rules still ask for completed work, decisions and a running table there. PR #1067 moved the old results to the archive but left the instruction and an empty table. See R136 and O30, O33 and O44.
 
 Two descriptions also disagree with the game. The digest’s wake list leaves out the start of a siege and impending surrender (D159). The player guide gives Arzawa river gold where the design and economy dossier point to timber (D206).
 
@@ -8,7 +8,7 @@ Two descriptions also disagree with the game. The digest’s wake list leaves ou
 
 | Reading | Answers | Verdicts |
 | --- | ---: | --- |
-| Rules | 489 | 279 met, 75 partly, 14 not met, 121 not applicable |
+| Rules | 489 | 280 met, 74 partly, 14 not met, 121 not applicable |
 | Duplicate candidates | 402 | 231 different, 159 same, 10 stricter or narrower, 2 contradicting, 0 unsure |
 | Local overlaps | 90 | 32 different, 14 same, 41 stricter or narrower, 3 contradicting, 0 unsure |
 
@@ -27,14 +27,14 @@ Both counts: six sections from `git show 2ad3b3f:docs/audits/2026-12-12-core-rea
 
 1. **Opening totals.** The original 276 met, 86 partly, 17 not met and 110 not applicable added to 489. The revised counts above also add to 489.
 2. **Readings taken.** A task normally finishes under the rules it started with (R333, `core/tasks/planning.md:163–171`). The floor and checks on the current base still apply. The release 5 copy behind #1023 and #1025 (`1160d72b^1`) lacked the screens module, the acceptance check and the wait declaration. At `0520e03d` the description script still lacked the opening markers for bugs and issue closure. Today `.github/workflows/pr-description.yml` uses `core/scripts/pr-description.mjs:141–156,255–262` to check the opening date and which rules the base held then.
-3. **Open findings.** The first index matched all 103 flagged IDs. Of these, 15 no longer count as gaps. The challenge added R332. The revised index has 89 distinct entries.
-4. **Rules.** R144, R171, R341 and R356 moved from partly to met. R156, R175–R177, R248–R249, R330 and R401 moved from partly to not applicable, as did R178, R400 and R402 from not met. These cases had no qualifying example. R332 moved from met to partly after checking the record history. R255, R268 and R407 now distinguish the game measurements, draw timing and type coverage more precisely.
+3. **Open findings.** The first index matched all 103 flagged IDs. Of these, 16 no longer count as gaps. The challenge added R332. The revised index has 88 distinct entries.
+4. **Rules.** R144, R171, R217, R341 and R356 moved from partly to met. R156, R175–R177, R248–R249, R330 and R401 moved from partly to not applicable, as did R178, R400 and R402 from not met. The not applicable cases had no qualifying example. The monthly reports for R217 are in the issue bodies. R332 moved from met to partly after checking the record history. R255, R268 and R407 now distinguish the game measurements, draw timing and type coverage more precisely.
 5. **Duplicate candidates.** Nothing missing. All 402 locations and copy classifications matched. The two contradictory descriptions stand.
 6. **Local overlaps.** The simulation kit is a third source for O63. O53 now separates the shared policy from the game’s additions.
 
 ## Open findings
 
-Both counts: 89 rules marked partly or not met and 89 distinct rule IDs in this index. The 28 groups below bring related work together. Each ID occurs once. To count directly, use `grep -Ec '^\| R[0-9]+ \| .* \| (partly|\*\*not met\*\*) \|' docs/audits/2026-12-12-core-reading.md` on this report.
+Both counts: 88 rules marked partly or not met and 88 distinct rule IDs in this index. The 27 groups below bring related work together. Each ID occurs once. To count directly, use `grep -Ec '^\| R[0-9]+ \| .* \| (partly|\*\*not met\*\*) \|' docs/audits/2026-12-12-core-reading.md` on this report.
 
 | What remains to establish | Rule IDs | Partly | Not met |
 | --- | --- | --- | --- |
@@ -45,7 +45,6 @@ Both counts: 89 rules marked partly or not met and 89 distinct rule IDs in this 
 | Check assignees, state, sender and the status of stand-in recommendations. | R133, R134, R138 | 3 | 0 |
 | Reconcile decision records with the archive. | R143 | 1 | 0 |
 | Show polish changes at both sizes and watch a full game at top speed. | R166, R284 | 2 | 0 |
-| Publish the monthly outcome reports. | R217 | 1 | 0 |
 | Define systems, interfaces, allowed dependencies, kinds and the systems each task touches. | R224, R225, R226, R227, R228, R231, R232, R271 | 5 | 3 |
 | Assess the handwritten option parser and keep comments focused on rationale. | R237, R244 | 2 | 0 |
 | Measure test strength, prove new tests catch the fault and account for retained and skipped tests. | R240, R404, R406, R408, R422 | 3 | 2 |
@@ -435,7 +434,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R214 | Sources of coverage | met | check in part | #1038 specifies core-reading.mjs --rules, a source that follows the pinned manifest and modules. This pass uses its output. |
 | R215 | An inventory or an audit is challenged once for what it missed | met | review | The independent reading of the first draft is recorded under Readings taken. #1071 also records its challenge. |
 | R216 | A pass is a sweep | met | review | This pass uses the counts from core-reading.mjs --rules and twice.mjs --all. Their two ordered series supply the rows. |
-| R217 | The state report leads with the outcomes | partly | check in part | .github/workflows/look.yml issues #1045 and #1054 request the November and December state reports. Neither project report is in the fixed checkout yet. |
+| R217 | The state report leads with the outcomes | met | check in part | The scheduled look published the November and December reports in #1045 and #1054. Both lead with the five outcomes, identify missing measures, give ranges and longer periods for small counts, then show cost. No active stack move was identified. |
 | R218 | No process number is a builder's goal | met | review | #666's 4 ms map work targets player-visible delay. #1049 shows the cleaning share as a report. No builder quota on those examples. |
 | R219 | When to split | met | check and review | scripts/sizes.json sets the split mark at 51,200 bytes. The 2026-11-12 split report records why state.ts stays whole and batch.ts splits. |
 | R220 | A cut or a join lowers the total read | not applicable | nothing | #1069 syncs an upstream copy. This rule covers restructuring the core's own rule files upstream. |
