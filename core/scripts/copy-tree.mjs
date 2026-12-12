@@ -13,8 +13,11 @@
 // the core's. This is the one place that reason is written; core.yml and pure-sync.mjs point here. Git and Node's own modules only; proven by copy-tree-test.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { inBare } from "./releases.mjs";
+import { SAFE, guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 export const KEPT = ["reports", "words", "tests"];
 const git = (args, gitDir, input) =>
@@ -54,7 +57,7 @@ export function recordModes(dir, pin, gitDir) {
   const file = (f) => { try { return fs.lstatSync(f).isFile() && fs.realpathSync.native(f) === path.join(root, path.relative(dir, f)); } catch { return false; } };
   const marked = git(["ls-tree", "-r", "-z", pin], gitDir).split("\0").filter((e) => e.startsWith("100755 blob ")).map((e) => `${dir}/${e.slice(e.indexOf("\t") + 1)}`).filter(file);
   // (with core.fsmonitor off, as own-files.mjs reads the index: no command of the project's settings runs)
-  const run = (args) => execFileSync("git", ["-c", "core.fsmonitor=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
+  const run = (args) => gitExec([...SAFE, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
   // (x wherever r, as git checks out a 100755 file; a file system that keeps no bit leaves it to the index)
   const chmod = (f, on) => { try { const m = fs.lstatSync(f).mode & 0o777; fs.chmodSync(f, on ? m | ((m & 0o444) >> 2) : m & ~0o111); } catch { /* (no bit kept) */ } };
   try {
@@ -64,7 +67,7 @@ export function recordModes(dir, pin, gitDir) {
     if (marked.length) run(["update-index", "--add", "--chmod=+x", "--", ...marked]);
     if (stray.length) run(["update-index", "--chmod=-x", "--", ...stray]);
   } catch {
-    console.log(`note the copy is written, but git did not record the executable bits the core marks (git refused the update of its index). Mend: run \`git update-index --add --chmod=+x -- ${marked.join(" ")}\` from the project's root.`);
+    console.log(own`note the copy is written, but git did not record the executable bits the core marks (git refused the update of its index). Mend: run \`git update-index --add --chmod=+x -- ${marked.join(" ")}\` from the project's root.`);
   }
 }
 

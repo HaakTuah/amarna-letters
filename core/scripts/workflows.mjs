@@ -11,7 +11,7 @@
 // audits it for the rest of rule 2 and more (untrusted text in a script, an action not pinned, a token kept past its
 // step), and actionlint, which reads it as GitHub does, refusing a key given twice in one mapping, which GitHub's reader
 // refuses, running none of the file's jobs (#393), whatever line break or spelling hides it, and an expression that
-// names what does not exist; each with the core's policy as its config, fetched at set-up and never in a session
+// names what does not exist, and runs ShellCheck over each step's script, its errors only (#590); each with the core's policy as its config, fetched at set-up and never in a session
 // (workflow-tools.sh), and where one was not fetched the check says it did not run and decides nothing by it. Nothing
 // locks a project (AGENTS.md of the core): with WORKFLOWS_BASE set to the pull request's base (as the copies workflow
 // sets it), the tools run on the base's files too, and of each kind of finding in a file as many as the base held are
@@ -44,12 +44,11 @@
 // which reads a workflow as GitHub runs it (README.md, "Setting up"); that workflow_run checks the run's head repository,
 // by the reviews. The copy of the core (core/, or where the manifest names it) is checked in the
 // core, which runs this on itself. Reads only; git, Node's own modules and the YAML package the core installs
-// (packages.mjs), and the two tools. It checks the project it lies in, whatever the directory it is started from. Run by
+// (packages.mjs), and the tools. It checks the project it lies in, whatever the directory it is started from. Run by
 // the copies workflow (.github/workflows/copies.yml), after its step that fetches the tools.
 //
 //   node core/scripts/workflows.mjs           from a project's root, as the copies workflow runs it
 //   node scripts/workflows.mjs --core         in the core's own repository
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,11 +56,16 @@ import { fileURLToPath } from "node:url";
 import { logged, opener } from "./guards.mjs";
 import { DEEPEST, LONGEST, pruned, twice } from "./yaml-keys.mjs";
 import { didNotRun, installed, loadSync, unreached } from "./packages.mjs";
-import { copyAside, projectAt } from "./core-path.mjs";
+import { copyAside, projectAt, underCopy } from "./core-path.mjs";
 import { CORE } from "./core-address.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
 import { compared, run } from "./workflow-tools.mjs";
-import { guard } from "./mend.mjs";
+import { guard, saysMend } from "./mend.mjs";
+import { MIB, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 const WORD = "pull_request_target";
 const BREAK = "\\r\\n|[\\r\\n\\u0085\\u2028\\u2029]"; // every line break YAML 1.1 or 1.2 knows
@@ -216,14 +220,14 @@ export function foreignBroken(files, before) {
     const found = foreignBreaks(text);
     if (!found) continue;
     const old = !before || before(file) === text;
-    (old ? notes : fails).push(`${old ? "note" : "FAIL"} ${file}:${found.line}: the file holds the line break ${found.code}${found.count > 1 ? ` and ${found.count - 1} more` : ""}, which YAML 1.1 reads as a line end and the YAML package does not, so a reader of one kind sees the file otherwise than a reader of the other${old && before ? ", as on the base" : ""}. Mend: replace each with an ordinary line feed, or, inside a double-quoted string, with the escape of its own code (\\u0085, \\u2028 or \\u2029)`);
+    (old ? notes : fails).push(own`${old ? "note" : "FAIL"} ${file}:${found.line}: the file holds the line break ${found.code}${found.count > 1 ? ` and ${found.count - 1} more` : ""}, which YAML 1.1 reads as a line end and the YAML package does not, so a reader of one kind sees the file otherwise than a reader of the other${old && before ? ", as on the base" : ""}. Mend: replace each with an ordinary line feed, or, inside a double-quoted string, with the escape of its own code (\\u0085, \\u2028 or \\u2029)`);
   }
   return { fails, notes };
 }
 
 // The files the check reads, of those git tracks: the project's own, the copy of the core aside, where its manifest names
 // it (`copy`, core-path.mjs's copyAside; core/ where it names none, null in the core's own repository).
-export const reads = (files, copy = "core/") => files.filter(f => !(copy && f.startsWith(copy)) && !f.split("/").includes("node_modules") &&
+export const reads = (files, copy = "core/") => files.filter(f => !underCopy(f, copy) && !f.split("/").includes("node_modules") &&
   (/^\.github\/(workflows\/[^/]+|actions\/.+)\.ya?ml$/iu.test(f) || /(^|\/)action\.ya?ml$/iu.test(f)));
 // What may be no link, of those git tracks: what the check reads, and .github itself with everything in it.
 export const unlinked = (files, copy) => { const read = new Set(reads(files, copy)); return files.filter(f => read.has(f) || /^\.github(\/|$)/iu.test(f)); };
@@ -326,14 +330,14 @@ export function unreadied(files, before) {
     // lost ready_for_review behind the length; one unchanged, or read with no base, is noted: #752)
     const base = baseOf(before, file, text);
     if (text.length > LONGEST) {
-      if (!before || base.same) notes.push(`note ${file}: the file is longer than ${LONGEST} characters, so whether a call of one of the core's checks that is skipped on a draft has ready_for_review among its types is not read${before ? ", as on the base" : ""}. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own`);
-      else fails.push(`FAIL ${file}: the file is longer than ${LONGEST} characters and differs from the base, so this check cannot tell whether a call of one of the core's checks that is skipped on a draft has ready_for_review among its types. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own, and mend what this check then says of it`);
+      if (!before || base.same) notes.push(own`note ${file}: the file is longer than ${LONGEST} characters, so whether a call of one of the core's checks that is skipped on a draft has ready_for_review among its types is not read${before ? ", as on the base" : ""}. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own`);
+      else fails.push(own`FAIL ${file}: the file is longer than ${LONGEST} characters and differs from the base, so this check cannot tell whether a call of one of the core's checks that is skipped on a draft has ready_for_review among its types. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own, and mend what this check then says of it`);
       continue;
     }
     const held = new Set(base.read === null ? [] : draftHoles(base.read));
     for (const job of draftHoles(text)) {
       const old = !before || base.unknown || held.has(job);
-      (old ? notes : fails).push(`${old ? "note" : "FAIL"} ${file}: its job ${JSON.stringify(job)} calls one of the core's checks that is skipped on a draft, and its pull_request trigger leaves out ready_for_review, so once a pull request is marked ready the check runs on no head and the draft's skip reads as passed${old && base.unknown ? UNKNOWN : old && before ? ", as on the base" : ""}. Mend: add ready_for_review to the types: under pull_request: (where it lists none, types: [opened, reopened, synchronize, ready_for_review])`);
+      (old ? notes : fails).push(own`${old ? "note" : "FAIL"} ${file}: its job ${JSON.stringify(job)} calls one of the core's checks that is skipped on a draft, and its pull_request trigger leaves out ready_for_review, so once a pull request is marked ready the check runs on no head and the draft's skip reads as passed${old && base.unknown ? UNKNOWN : old && before ? ", as on the base" : ""}. Mend: add ready_for_review to the types: under pull_request: (where it lists none, types: [opened, reopened, synchronize, ready_for_review])`);
     }
   }
   return { fails, notes };
@@ -350,7 +354,7 @@ export function unparsed(files) {
       const at = e?.linePos?.[0], first = String(e?.message ?? e).split("\n")[0].replace(/ at line \d+, column \d+:?$/u, "");
       const mend = { DUPLICATE_KEY: "rename one of the two keys that read as one value, or quote both", MULTIPLE_DOCS: "take out the \"---\" and the second document",
         BLOCK_AS_IMPLICIT_KEY: "put the whole value in quotes, since a \": \" inside an unquoted value starts a mapping" }[e?.code] ?? `correct the YAML as the line says, ${again}`;
-      fails.push(`FAIL ${file}${at ? `:${at.line}:${at.col}` : ""}: the core's reader cannot read it as YAML, so every reader of workflows sees it with no steps (${e?.code ? `${e.code}: ` : ""}${first})${/Mend:/u.test(first) ? "" : `. Mend: ${mend}`}`);
+      fails.push(`FAIL ${file}${at ? `:${at.line}:${at.col}` : ""}: the core's reader cannot read it as YAML, so every reader of workflows sees it with no steps (${e?.code ? `${e.code}: ` : ""}${first})${saysMend(first) ? "" : own`. Mend: ${mend}`}`);
     }
   }
   return { fails };
@@ -362,9 +366,9 @@ export function unparsed(files) {
 export function twiceUnfetched(files) {
   const fails = [];
   for (const { file, text } of files) for (const k of keysTwice(text)) fails.push(k.key === null
-    ? (k.size ? `FAIL ${file}:${k.line}: the file is longer than ${LONGEST} characters, past what the core's reader reads, so a key given twice in it cannot be seen. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own`
-      : `FAIL ${file}:${k.line}: the file nests its lists or mappings more than ${DEEPEST} deep, past what the core's reader reads, so a key given twice in that part cannot be seen. Mend: nest it no deeper than a workflow needs, a few levels`)
-    : `FAIL ${file}:${k.line}: the key ${JSON.stringify(k.key)} is given twice in one mapping${k.first ? `, first on line ${k.first}` : ""}, and GitHub refuses the workflow or reads one value alone. Mend: rename one of the two keys, or take one out`);
+    ? (k.size ? own`FAIL ${file}:${k.line}: the file is longer than ${LONGEST} characters, past what the core's reader reads, so a key given twice in it cannot be seen. Mend: cut the file to under ${LONGEST} characters, the steps it repeats moved to a script or a workflow of their own`
+      : own`FAIL ${file}:${k.line}: the file nests its lists or mappings more than ${DEEPEST} deep, past what the core's reader reads, so a key given twice in that part cannot be seen. Mend: nest it no deeper than a workflow needs, a few levels`)
+    : own`FAIL ${file}:${k.line}: the key ${JSON.stringify(k.key)} is given twice in one mapping${k.first ? `, first on line ${k.first}` : ""}, and GitHub refuses the workflow or reads one value alone. Mend: rename one of the two keys, or take one out`);
   return { fails };
 }
 
@@ -373,12 +377,12 @@ export function twiceUnfetched(files) {
 // findings the head has, and a defect that stood would read as new.
 export function baseFolder(under) {
   const dir = fs.mkdtempSync(path.join(under, "workflows-base-"));
-  try { execFileSync("git", ["init", "-q", dir], { stdio: "ignore" }); } catch { /* (no git: the base is read as it can be, and the head's run says what fails) */ }
+  try { gitExec(["init", "-q", dir], { stdio: "ignore" }); } catch { /* (no git: the base is read as it can be, and the head's run says what fails) */ }
   return dir;
 }
 
 if (guard(import.meta.url)) {
-  const git = args => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
+  const git = args => gitExec(args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
   process.chdir(fileURLToPath(new URL(".", import.meta.url)));
   process.chdir(projectAt(process.cwd()).root || git(["rev-parse", "--show-toplevel"]).trim()); // (a carried core's project too: core-path.mjs)
   const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean), copy = copyAside("."), files = reads(tracked, copy);
@@ -392,16 +396,17 @@ if (guard(import.meta.url)) {
   const links = new Set(kinds.keys());
   let failed = links.size;
   const texts = [];
-  for (const [file, s] of kinds) console.log(`FAIL ${logged(file)}: ${s.isSymbolicLink() ? "a link" : "a folder or submodule"}, not a file, and the check reads the project's own text only. Mend: put the file itself there in its place`);
+  for (const [file, s] of kinds) console.log(own`FAIL ${logged(file)}: ${s.isSymbolicLink() ? "a link" : "a folder or submodule"}, not a file, and the check reads the project's own text only. Mend: put the file itself there in its place`);
   for (const file of files) {
     if (links.has(file)) continue;
-    const raw = fs.readFileSync(file, "utf8"), found = lines(raw);
+    // (a file past what its YAML's readers take is still read whole, up to 64 mebibytes, so that what it holds is said)
+    const raw = readOwn(file, { bound: 64 * MIB }), found = lines(raw);
     const text = plain(raw);
     texts.push({ file, text });
-    if (!readable(text)) { failed++; console.log(`FAIL ${logged(file)}: not UTF-8 text, so it cannot be searched. Mend: save it as UTF-8`); }
+    if (!readable(text)) { failed++; console.log(own`FAIL ${logged(file)}: not UTF-8 text, so it cannot be searched. Mend: save it as UTF-8`); }
     failed += found.length;
-    for (const line of found.slice(0, 5)) console.log(`FAIL ${logged(file)}:${line}: ${WORD} runs a pull request with the repository's own token and secrets. Mend: take the word out, in a comment too, and trigger the workflow on pull_request, which runs one without them`);
-    if (found.length > 5) console.log(`FAIL ${logged(file)}: and on ${found.length - 5} more lines. Mend: take the word out of each, as above`);
+    for (const line of found.slice(0, 5)) console.log(own`FAIL ${logged(file)}:${line}: ${WORD} runs a pull request with the repository's own token and secrets. Mend: take the word out, in a comment too, and trigger the workflow on pull_request, which runs one without them`);
+    if (found.length > 5) console.log(own`FAIL ${logged(file)}: and on ${found.length - 5} more lines. Mend: take the word out of each, as above`);
   }
   // (where the YAML package could not be installed, in a project's job or where the core's install could not reach the
   // registry, the calls a draft skips, which it reads, did not run, said as a warning; every failure above still fails:
@@ -412,9 +417,9 @@ if (guard(import.meta.url)) {
   const ready = skipped ? { fails: [], notes: [] } : unreadied(texts, against);
   const bad = core && !skipped ? unparsed(texts) : { fails: [] };
   const odd = foreignBroken(texts, against); // (no package is read for it, so it runs where the install did not)
-  // (the two tools, on the files the search could read, and on the base's text of each where a base is told, written to a
+  // (the tools, on the files the search could read, and on the base's text of each where a base is told, written to a
   // folder of this run's own; where a tool was not fetched here, it did not run, and decides nothing: #580)
-  const tools = { zizmor: process.env.ZIZMOR || "", actionlint: process.env.ACTIONLINT || "" }, toRead = texts.filter(t => readable(t.text)).map(t => t.file);
+  const tools = { zizmor: process.env.ZIZMOR || "", actionlint: process.env.ACTIONLINT || "", shellcheck: process.env.SHELLCHECK || "" }, toRead = texts.filter(t => readable(t.text)).map(t => t.file);
   const head = run(".", toRead, tools);
   let held = core ? [] : null;
   if (!core && base && head.unrun.length < 2) {
@@ -425,10 +430,11 @@ if (guard(import.meta.url)) {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
   const found = compared(head.found, held), twice = core && !skipped && head.unrun.includes("actionlint") ? twiceUnfetched(texts) : { fails: [] };
-  for (const name of head.unrun) console.log(`${opener("warning")}The workflow check did not run ${name}: it was not fetched here, which only the job's set-up step does (core/scripts/workflow-tools.sh), so its findings decide nothing in this run. Mend: none in a session; the pull request's checks run it`);
+  if (head.bare) console.log(own`${opener("warning")}The workflow check did not run ShellCheck over the steps' scripts: it was not fetched here, which only the job's set-up step does (core/scripts/workflow-tools.sh), so the scripts' errors decide nothing in this run. Mend: none in a session; the pull request's checks run it on a runner whose system has a ShellCheck pin in scripts/workflow-tools.sh`);
+  for (const name of head.unrun) console.log(own`${opener("warning")}The workflow check did not run ${name}: it was not fetched here, which only the job's set-up step does (core/scripts/workflow-tools.sh), so its findings decide nothing in this run. Mend: none in a session; the pull request's checks run it`);
   for (const line of [...ready.notes, ...odd.notes, ...found.notes, ...bad.fails, ...ready.fails, ...odd.fails, ...found.fails, ...twice.fails]) console.log(logged(line));
   failed += bad.fails.length + ready.fails.length + odd.fails.length + found.fails.length + twice.fails.length;
   const noted = ready.notes.length + odd.notes.length + found.notes.length;
-  console.log(`${failed ? "FAIL" : "ok  "} ${files.length} workflows and actions of the project's own read: ${failed} failing${noted ? `, ${noted} noted` : ""}${failed ? ". Mend: mend each line above as it says" : ""}`);
+  console.log(`${failed ? "FAIL" : "ok  "} ${files.length} workflows and actions of the project's own read: ${failed} failing${noted ? `, ${noted} noted` : ""}${failed ? own`. Mend: mend each line above as it says` : ""}`);
   process.exit(failed ? 1 : 0);
 }

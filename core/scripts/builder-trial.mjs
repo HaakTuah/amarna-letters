@@ -22,12 +22,14 @@
 // It reads; it writes nothing. Git, gh and Node's own modules.
 //
 //   node core/scripts/builder-trial.mjs [--since YYYY-MM-DD] [--effort --since YYYY-MM-DD] [--owner login]
-import { execFileSync } from "node:child_process";
 import { DAY, grid, priced, readings } from "./core-cost.mjs";
-import { REVIEWS, bugs, gather, perPull, reviewEvents } from "./review-record.mjs";
+import { FIVE, bugs, findingsOf, gather, perPull, reviewEvents } from "./review-record.mjs";
 import { roundsOf } from "./review-rounds.mjs";
 import { started } from "./started.mjs";
 import { pages } from "./stand-in-record.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+guardProcess();
 
 export const SINCE = "2026-11-18", WANTED = 20;
 export const KINDS = ["bug fix", "tests"], BUILDERS = ["Sonnet", "Opus"];
@@ -41,15 +43,10 @@ const lines = body => String(body ?? "").replaceAll("\r", "").split("\n");
 // The one of `names` that `text` names, or null where it names none or more than one.
 const oneOf = (text, names = BUILDERS) => { const said = names.filter(b => new RegExp(`\\b${b}\\b`, "iu").test(text)); return said.length === 1 ? said[0] : null; };
 
-// The blocking points of a pull request's reviews (review-record.mjs's perPull), and all its findings, blocking and
-// other: each null where a review that ran was not read for it, since an unknown is never counted as none.
-// The reviews counted, each once: review-record.mjs's rows of the posted code review by its stance are of that review,
-// so they are left out, and any review added there is counted.
-const BY_STANCE = ["postedAdversarial", "postedRegular"];
-export const FIVE = REVIEWS.map(([key]) => key).filter(key => !BY_STANCE.includes(key));
+// The blocking points of a pull request's reviews (review-record.mjs's perPull, its reviews each counted once: FIVE),
+// null where a review that ran was not read for them, since an unknown is never counted as none; all its findings,
+// blocking and other: review-record.mjs's findingsOf.
 export const blockingOf = reviews => FIVE.some(key => reviews[key].blocked === "unread") ? null : FIVE.reduce((s, key) => s + reviews[key].points, 0);
-export const findingsOf = reviews => blockingOf(reviews) === null || FIVE.some(key => reviews[key].otherUnread) ? null
-  : FIVE.reduce((s, key) => s + reviews[key].points + reviews[key].other, 0);
 
 // The effort a builder's first line names ("on Sonnet at medium"), "medium" or "high", or null.
 export const effortOf = body => { const said = [...(lines(body).find(l => l.trim()) ?? "").matchAll(/\bat (medium|high)\b/giu)].map(m => m[1].toLowerCase());
@@ -58,12 +55,16 @@ export const effortOf = body => { const said = [...(lines(body).find(l => l.trim
 // The group a pull request (with its model and effort) stands in, of GROUPS' `mode`, or null where it stands in none.
 export const groupOf = (p, mode) => mode === "effort" ? (p.model === "Sonnet" && p.effort ? `Sonnet at ${p.effort}` : null) : p.model;
 
+// What stands between the first "(" from `at` and the ")" after it, or null where none closes.
+const within = (s, at = 0) => { const i = s.indexOf("(", at), j = i < 0 ? -1 : s.indexOf(")", i); return j < 0 ? null : s.slice(i + 1, j); };
+
 // Who built a pull request, from its description: the first line's builder, else the cost line's, else null.
 export function builderOf(body) {
   const first = lines(body).find(l => l.trim()) ?? "";
   const cost = lines(body).find(l => l.startsWith("Session so far: "));
-  const families = cost && (/This pull request: [\d,]+ answers \(([^)]*)\)/u.exec(cost) ?? /\(([^)]*)\)/u.exec(cost));
-  return oneOf(first) ?? (cost ? oneOf(families?.[1] ?? "") : null);
+  const head = cost && /This pull request: [\d,]+ answers \(/u.exec(cost);
+  const families = cost && ((head ? within(cost, head.index + head[0].length - 1) : null) ?? within(cost));
+  return oneOf(first) ?? (cost ? oneOf(families ?? "") : null);
 }
 
 // The kind of a pull request's work, from its description, the issues labelled `bug` (a Set of their numbers) and the
@@ -134,7 +135,7 @@ function options(args, fail) {
 // for all of them (gather's answer, the descriptions, the costs, the bugs labelled and those tied to each).
 function trialRow(m, mode, read) {
   const body = read.bodies.get(m.number) ?? "";
-  const kind = kindOf(body, read.bugSet, changedOf(execFileSync("git", ["diff", "--numstat", "--no-renames", `${m.sha}^1`, m.sha], { encoding: "utf8" })));
+  const kind = kindOf(body, read.bugSet, changedOf(gitExec(["diff", "--numstat", "--no-renames", `${m.sha}^1`, m.sha], { encoding: "utf8" })));
   if (!kind) return null;
   const reviews = perPull(...read.of(m)), commits = read.commitsOf(m.number), cost = read.took.get(m.number) ?? null;
   return { number: m.number, kind, group: groupOf({ model: builderOf(body), effort: effortOf(body) }, mode),

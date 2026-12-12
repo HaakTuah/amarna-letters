@@ -6,15 +6,18 @@
 // changed one was failed until its question was answered, and one no change touched asks nothing (tasks/cleaning.md,
 // "Size asks"). In every project: the marks are read where its run of the reading-size check reads them
 // (check-configs.mjs), in the core its own. Git and Node's own modules.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { marksConfig } from "./check-configs.mjs";
 import { corePath, floorCopy } from "./core-path.mjs";
-import { sizeOf } from "./file-size.mjs";
-import { leadsOut, noSignIn, parseBounded } from "./guards.mjs";
+import { counted } from "./file-size.mjs";
+import { noSignIn, parseBounded } from "./guards.mjs";
+import { MIB, ownText, readOwn } from "./own-read.mjs";
 import { project } from "./steps.mjs";
 import { entryFor, unanswered } from "./split-mark.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+guardProcess();
 
 export const ASKED_SINCE = "2026-11-27";
 export const SPLIT_TITLE = "A file past the split mark asks how a split lets someone read less";
@@ -28,7 +31,7 @@ function marksAt(manifest, root) {
   const file = path.join(root, config);
   if (!fs.existsSync(file)) return null;
   let marks;
-  try { marks = parseBounded(fs.readFileSync(file, "utf8")); } catch { return { unread: `\`${config}\` could not be read as JSON` }; }
+  try { marks = parseBounded(readOwn(file, { root })); } catch { return { unread: `\`${config}\` could not be read as JSON` }; }
   if (!Number.isInteger(marks?.split) || marks.split <= 0) return { unread: `\`${config}\` holds no "split"` };
   const past = marks.past && typeof marks.past === "object" && !Array.isArray(marks.past) ? marks.past : {};
   return { config, marks, past };
@@ -60,17 +63,19 @@ const shown = f => noSignIn(f).replace(/[`\p{C}]/gu, "?");
 
 // The line of the issue for a changed file whose question stands, or null.
 function lineFor(root, f, { marks, past, before }, skip) {
-  const at = path.join(root, f);
-  if (skip.some(s => f.startsWith(s)) || leadsOut(root, at) || !fs.statSync(at, { throwIfNoEntry: false })?.isFile()) return null;
-  if (fs.statSync(at).size <= marks.split || fs.readFileSync(at).subarray(0, 8000).includes(0)) return null;
-  const n = sizeOf(at), why = n > marks.split && unanswered(n, past[f], past[f] === before[f]);
+  if (skip.some(s => f.startsWith(s))) return null;
+  // (read as own-read.mjs reads a file inside the project, up to 64 MB: a link that leads out of it, what is no regular
+  // file and a file past that are not listed, nor is one that holds a NUL byte in its first 8,000 bytes, a binary file)
+  const bytes = ownText(path.join(root, f), { root, bytes: true, bound: 64 * MIB });
+  if (bytes === null || bytes.subarray(0, 8000).includes(0)) return null;
+  const n = counted(bytes), why = n > marks.split && unanswered(n, past[f], past[f] === before[f]);
   return why ? `- \`${shown(f)}\`, ${n} bytes: ${why}. Its line, once no split lets anyone read less: \`${entryFor(n)}\`.` : null;
 }
 
 // The look's reader, ({ manifest, root }) => { title, body } (a body of null closes the issue) or { title, unread }
 // (leaving it as it stands), where the marks or the history cannot be read; null where no repository or marks stand.
 export function splitAsked({ manifest, root = "." }) {
-  const git = args => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
+  const git = args => gitExec(["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
   // (no repository here: no history, so nothing changed asks anything)
   try { git(["rev-parse", "--is-inside-work-tree"]); } catch { return null; }
   const read = marksAt(manifest, root);

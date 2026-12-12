@@ -7,7 +7,8 @@
 // what it would ask of a project (the sync notes it carries, each with roughly what it costs a project where it is not
 // done yet: steps.mjs, beside this file) and how a copy older than release-1 would take it, and cuts nothing; with
 // --cut it says the same, and how such a copy takes it once it is cut. The owner tags nothing by hand: the release
-// workflow (.github/workflows/release.yml) runs the cut, started by a session on the owner's word, once its own jobs of
+// workflow (.github/workflows/release.yml) runs the cut, started by itself as the trial's record merges on main, or by
+// the owner by hand (#2355), and held while the owner's stop switch stands (stopSwitch), once its own jobs of
 // the upgrade test on Windows have passed on that commit (#715), and hands it that commit and GitHub's list of the
 // checks that ran there; the cut is refused where that commit is no commit of main's or does not follow the newest
 // release, where a check on it has not passed; and, once the staged cases hold a release (staged.mjs, beside this
@@ -36,7 +37,6 @@
 //                                     each pair, with --draft, the file with what trial-draft.mjs printed of the draft
 //                                     of its sync, or of why none was opened (its `none` form), the
 //                                     owner's own projects each given one (#1334)
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -44,14 +44,18 @@ import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
 import { FOLDER, NOTICE } from "./sync-notes.mjs";
 import { aCommit } from "./guards.mjs";
+import { MIB, ownText } from "./own-read.mjs";
 import { NOTES, OWN, RELEASE, asksBetween, fetchCore, held, inBare, namedReleases, past, plainEnv, releasesIn } from "./releases.mjs";
 import { atRelease } from "./staged.mjs";
 import { TRIAL, trial, trialAt } from "./release-trial.mjs";
 import { FULL, NARROWED } from "./tests-parts.mjs";
 import { started } from "./started.mjs";
 import { STEPS } from "./steps.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+guardProcess();
 
-const git = (args, cwd) => execFileSync("git", args, { cwd, env: plainEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const git = (args, cwd) => gitExec(args, { cwd, env: plainEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The next release in a repository that holds the core's main and its tags: its name, the commit it would stand on,
 // the release before it (null: the first), and what a sync from that one to it asks of a project. It stands on the
@@ -75,7 +79,7 @@ export function next(dir, at = null) {
 // one the trial's record on main names where that follows `before`, the newest release, else main's newest.
 function standsOn(dir, at, tip, before) {
   if (at !== null) {
-    if (!past(at, tip, dir)) throw new Error(`${String(at).slice(0, 7)} is no commit of main's: start the release again once the trial's record on main names a commit of main`);
+    if (!past(at, tip, dir)) throw new Error(`${String(at).slice(0, 7)} is no commit of main's: record a trial on a commit of main, whose record's merge starts the release again`);
     return at;
   }
   const named = tried(dir);
@@ -137,7 +141,7 @@ const lastOf = runs => runs.reduce((a, b) => (startOf(b) > startOf(a) || (startO
 // never one that named the parts it ran; one by hand whose name is neither counts only where it did not pass, so a name
 // GitHub gives otherwise can hold a release and never let one stand (tests-parts.mjs, FULL; #954).
 const byHand = r => r?.display_title === FULL || (r?.conclusion !== "success" && !String(r?.display_title ?? "").startsWith(NARROWED));
-const inFull = list => (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter(r => r?.path === TESTS
+export const inFull = list => (Array.isArray(list?.workflow_runs) ? list.workflow_runs : []).filter(r => r?.path === TESTS
   && (r?.event === "schedule" || (r?.event === "workflow_dispatch" && byHand(r))));
 // (it holds while any full run on the commit is unfinished, and reads the newest: an hourly run skips only where none
 // other is going and the newest passed, so a skipped one is the newest only where nothing started after it)
@@ -146,8 +150,8 @@ const inFull = list => (Array.isArray(list?.workflow_runs) ? list.workflow_runs 
 export function fullRun(list, behind = false) {
   const runs = inFull(list);
   if (!runs.length) return behind
-    ? "the tests have not run in full on it, the Windows suites with them, and main has moved on from it, so no run can be started there any more: try the release on a newer commit of main whose tests in full have passed, record that trial, and start the release again"
-    : "the tests have not run in full on it yet, the Windows suites with them: start the tests workflow on main by hand (its page under Actions), naming no part, or wait for its hourly run, and start the release again once it has passed";
+    ? "the tests have not run in full on it, the Windows suites with them, and main has moved on from it, so no run can be started there any more: try the release on a newer commit of main whose tests in full have passed, record that trial, whose record's merge starts the release again"
+    : "the tests have not run in full on it yet, the Windows suites with them: start the tests workflow on main by hand (its page under Actions), naming no part, or wait for its hourly run; once it has passed, the release workflow tries the cut again by itself in its daily run, or at once where the owner starts it (its page under Actions)";
   const going = runs.find(r => r?.status !== "completed");
   if (going) return `the tests in full (their ${going?.event === "schedule" ? "hourly" : "hand-started"} run): ${going?.status ?? "unreadable"}`;
   const last = lastOf(runs), how = last?.event === "schedule" ? "hourly" : "hand-started";
@@ -157,11 +161,29 @@ export function fullRun(list, behind = false) {
 function whyNot(name, sha, tip, staged, trialed, runs, fullFile) {
   if (staged.held) return `${name} is not cut: ${staged.held}.`;
   if (trialed.held) return `${name} is not cut: ${trialed.held}.`;
-  const readList = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+  // (the workflow's own answers from GitHub, each in a file of its temporary folder, at most the 64 MB of an answer)
+  const readList = f => { try { return JSON.parse(ownText(f, { root: path.dirname(f), bound: 64 * MIB })); } catch { return null; } };
   const list = readList(runs), full = readList(fullFile);
   const notFull = Array.isArray(full?.workflow_runs) ? fullRun(full, sha !== tip) : "the tests' runs on it could not be read";
   const reasons = [...held(list), ...notFull ? [notFull] : []];
-  return reasons.length ? `${name} is not cut: the checks on ${sha.slice(0, 7)} have not all passed. Start the release again once they have.\n${reasons.map(r => `  ${r}`).join("\n")}` : null;
+  return reasons.length ? `${name} is not cut: the checks on ${sha.slice(0, 7)} have not all passed. Once they have, the release workflow tries the cut again by itself in its daily run, or at once where the owner starts it (its page under Actions).\n${reasons.map(r => `  ${r}`).join("\n")}` : null;
+}
+
+// The owner's stop switch on the core's repository (#2355, point 2; roles/shared/work-flow.md): why the cut is held while
+// the branch stands, or null where it does not. Read with git at `url`, the core's own; a read that fails throws, so
+// nothing read is never taken for no switch.
+export const STOP = "agents-stop";
+export function stopSwitch(dir, url = `https://github.com/${CORE}`) {
+  const stands = inBare(dir, ["ls-remote", "--heads", url, `refs/heads/${STOP}`]).trim() !== "";
+  return stands ? `the owner's stop switch, the branch ${STOP}, stands on the core's repository, so the release workflow cuts nothing. Once the owner deletes it, the release workflow tries the cut again by itself in its daily run, or at once where the owner starts it (its page under Actions)` : null;
+}
+
+// What the cut does once `name` is read, from the stop switch's `hold` and the checks' `stop` (whyNot), each null where
+// it does not stand: the switch first, a hold the run passes on, saying so; then a check that holds it, a failure with
+// its mend; else the cut (#2355, points 1 and 2).
+export function decide(name, hold, stop) {
+  if (hold) return { cut: false, said: `${name} is not cut: ${hold}.` };
+  return stop ? { cut: false, failed: stop } : { cut: true };
 }
 
 // Prints what the release is, what it asks of a project, and what the staged cases and the trial on a real project say
@@ -201,9 +223,12 @@ function main(argv) {
     if (!release) { console.log(`the newest release, ${releasesIn(dir)[0].name}, already stands on the commit a release would stand on: nothing to release`); return; }
     const { name, sha } = release;
     const { staged, trialed } = told(release, dir);
-    if (!cut) { console.log(older(name, sha)); console.log("Not cut: the release workflow cuts it, started on the owner's word."); return; }
-    const stop = whyNot(name, sha, release.tip, staged, trialed, runs, full);
-    if (stop) return fail(stop);
+    if (!cut) { console.log(older(name, sha)); console.log("Not cut: the release workflow cuts it by itself once the trial's record for it merges on main."); return; }
+    const hold = stopSwitch(dir);
+    const what = decide(name, hold, hold ? null : whyNot(name, sha, release.tip, staged, trialed, runs, full));
+    if (what.said) console.log(what.said);
+    if (what.failed) fail(what.failed);
+    if (!what.cut) return;
     // (the commit goes straight to the new tag on the core's repository: a tag that exists is never moved)
     inBare(dir, ["push", "--quiet", `https://github.com/${CORE}`, `${sha}:refs/tags/${name}`]);
     console.log(`${name} is cut.`);

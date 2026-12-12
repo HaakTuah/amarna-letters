@@ -35,11 +35,15 @@
 //         node scripts/power.mjs --list [<folder>]   prints the set of a folder on disk (the repository's root by
 //                                                   default), a path a line with what brought it in (a seed's power,
 //                                                   place, calls or unread; runs, a file that may run beside a seed)
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { MIB, ownText, readOwn } from "./own-read.mjs";
 import { RUNS_TOO } from "./runs-by-itself.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 const SHA = /^[0-9a-f]{40}$/u;
 // a file of text, data or a picture, which runs nothing by itself (an action's own action.yml aside)
@@ -52,7 +56,7 @@ const ACTION = /(?:^|\/)action\.ya?ml$/iu;
 // scope quoted or not, the value after a tag or an anchor, or on the next line), write-all, or the secrets in any form
 // (`secrets.NAME`, an index, `inherit`, a declared one, `toJSON(secrets)`) but the token the job's own permissions
 // bound (secrets.GITHUB_TOKEN)
-const POWERED = /(?:^|\n)[ \t]*[^#\n][^\n]*?(?:\bwrite-all\b|\b[a-z-]+["']?[ \t]*:(?:[ \t]*#[^\n]*)?\s*(?:[!&][^\s]*\s+)*["']?write["']?[ \t]*(?:[,}#]|\n|$)|\bsecrets\b(?!\.GITHUB_TOKEN\b))/iu;
+const POWERED = /(?:^|\n)[^#\n][^\n]*?(?:\bwrite-all\b|\b[a-z-]+["']?[ \t]*:(?:[ \t]*#(?:[^\n]*?write["']?[ \t]*(?:[,}#]|\n|$)|[^\n]*\n\s*(?:[!&][^\s]*\s+)*["']?write["']?[ \t]*(?:[,}#]|\n|$))|\s*(?:[!&][^\s]*\s+)*["']?write["']?[ \t]*(?:[,}#]|\n|$))|\bsecrets\b(?!\.GITHUB_TOKEN\b))/iu;
 const PERMISSIONS = /(?:^|\n)permissions[ \t]*:/u;
 // a call to GitHub, the network or `git push`, as a script's text shows it
 export const CALLS = /\bfetch[ \t]*\(|\bnode:(?:https?|http2|net|tls|dgram)\b|\b(?:require\([ \t]*|from[ \t]+|import[ \t]+)["'](?:https?|http2|net|tls|dgram)["']|\bXMLHttpRequest\b|\bWebSocket\b|\bcurl\b|\bwget\b|\bInvoke-(?:WebRequest|RestMethod)\b|\burllib\b|\bsocket\b|\bhttp\.client\b|\bhttpx\b|\baiohttp\b|\bNet::HTTP\b|["']net\/http["']|\bjava\.net\b|\bSystem\.Net\b|\bHttpClient\b|\breqwest\b|\bURLSession\b|\b(?:ssh|scp|rsync|nc)[ \t]+|\brequests\.(?:get|post|put|patch|delete|request)\b|\bgh[ \t]+(?:api|pr|issue|release|run|repo|workflow|auth|secret|label|search)\b|["']gh["']|api\.github\.com|\bGH_TOKEN\b|\bGITHUB_TOKEN\b|\bgit[ \t]+(?:push|fetch|clone|pull|ls-remote)\b|["'](?:push|fetch|clone|pull|ls-remote)["']/u;
@@ -64,7 +68,7 @@ export const CALLS = /\bfetch[ \t]*\(|\bnode:(?:https?|http2|net|tls|dgram)\b|\b
 const LOCAL = new Set(["assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto", "diagnostics_channel", "events", "fs", "module", "os", "path", "perf_hooks", "process", "querystring", "readline", "stream", "string_decoder", "test", "timers", "tty", "url", "util", "v8", "vm", "worker_threads", "zlib"]);
 function outward(text) {
   const strings = [], marked = text.replace(STRING, (...string) => { strings.push(string[1] ?? string[2] ?? string[3]); return `\u0001${strings.length - 1}\u0001`; });
-  return UNPLACED.test(bare(text)) || [...marked.matchAll(/(?:(?:^|[^\w$.])from|(?:^|[^\w$])(?:import|require))\s*\(?\s*\u0001(\d+)\u0001/gu)].map(([, at]) => strings[Number(at)])
+  return UNPLACED.test(bare(text)) || [...marked.matchAll(/(?:(?:^|[^\w$.])from|(?:^|[^\w$])(?:import|require))\s*(?:\(\s*)?\u0001(\d+)\u0001/gu)].map(([, at]) => strings[Number(at)])
     .some((name) => /^[^\s\\]+$/u.test(name) && !/^(?:\.{0,2}\/|#|file:)/u.test(name) && !LOCAL.has(name.replace(/^node:/u, "").split("/")[0]));
 }
 // a module loaded by a name built at run time that does not start as a path or a file's URL: an import( or require(
@@ -134,13 +138,11 @@ export function diskTree(root) {
     }
   };
   walk("");
-  const read = (name) => {
-    try { const file = path.join(root, name); return statSync(file).size > LARGEST ? null : readFileSync(file, "utf8"); } catch { return null; }
-  };
+  const read = (name) => ownText(path.join(root, name), { root, bound: LARGEST });
   return { paths, read };
 }
 
-const git = (args, cwd, input) => execFileSync("git", args, { cwd, input, encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
+const git = (args, cwd, input) => gitExec(args, { cwd, input, encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
 // A tree of a commit in the git repository at `cwd`, its texts read in one call of git's, never checked out; a
 // submodule's pointer (a gitlink) is a path of it, among its `links`.
 export function gitTree(commit, cwd) {
@@ -154,7 +156,7 @@ export function gitTree(commit, cwd) {
   const texts = new Map();
   const small = wanted.filter((entry) => entry.size <= LARGEST);
   if (small.length) {
-    const out = execFileSync("git", ["cat-file", "--batch"], { cwd, input: small.map((entry) => entry.sha).join("\n") + "\n", maxBuffer: 1 << 28 });
+    const out = gitExec(["cat-file", "--batch"], { cwd, input: small.map((entry) => entry.sha).join("\n") + "\n", maxBuffer: 1 << 28 });
     let at = 0;
     for (const entry of small) {
       const end = out.indexOf(10, at);
@@ -194,7 +196,7 @@ export function lightOf(commits, { setAt, changed, deadline = Infinity, now = Da
 
 if (started(import.meta.url)) {
   const args = process.argv.slice(2);
-  const fail = (why, mend) => { console.error(`FAIL: scripts/power.mjs ${why}. Mend: ${mend}`); process.exit(1); };
+  const fail = (why, mend) => { console.error(ownMend`FAIL: scripts/power.mjs ${why}. Mend: ${mend}`); process.exit(1); };
   if (args[0] === "--list") {
     const root = args[1] ?? ".";
     if (!existsSync(root)) fail(`found no folder ${root}`, "give the folder of a repository's checkout, or none for the one you stand in");
@@ -209,7 +211,9 @@ if (started(import.meta.url)) {
     process.exit(2);
   }
   const read = (file) => {
-    try { return JSON.parse(readFileSync(file, "utf8")); }
+    // (a file the workflow wrote from GitHub's answer, read in its own folder, at most 256 mebibytes, since the pull
+    // request's files with their patches can be large)
+    try { return JSON.parse(readOwn(file, { root: path.dirname(file), bound: 256 * MIB })); }
     catch (e) { return fail(`could not read ${file} as JSON (${e.code ?? e.name})`, "write it again from the GitHub API, as the security-review workflow does, and run the check again"); }
   };
   const pull = read(pullFile), commits = read(commitsFile), files = read(filesFile);
