@@ -35,7 +35,7 @@ keep the decisions and reports.
 | #1036 | Trusted builder | |
 | #1037 | Trusted builder | |
 | #1038 | Trusted builder and auditor | |
-| #1058 | Workshop lane | Release 9 sync |
+| #1058 | Workshop lane | |
 | #1028 | Balance investigator, measurement only | |
 | #672 | Item lane | Item 18's current parts |
 | #766 | Item lane | #672 |
