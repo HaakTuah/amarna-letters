@@ -1,6 +1,6 @@
 # First whole reading against the core · 12 December 2026
 
-Of the 489 rules Amarna Letters takes from release 9, **103 need follow-up**. The most immediate conflict is where to keep results. The shared rule reserves the queue for work in order. The builder rules still ask for completed work, decisions and a running table there. PR #1067 moved the old results to the archive but left the instruction and an empty table. See R136 and O30, O33 and O44.
+Of the 489 rules Amarna Letters takes from release 9, **89 need follow-up**. The most immediate conflict is where to keep results. The shared rule reserves the queue for work in order. The builder rules still ask for completed work, decisions and a running table there. PR #1067 moved the old results to the archive but left the instruction and an empty table. See R136 and O30, O33 and O44.
 
 Two descriptions also disagree with the game. The digest’s wake list leaves out the start of a siege and impending surrender (D159). The player guide gives Arzawa river gold where the design and economy dossier point to timber (D206).
 
@@ -8,7 +8,7 @@ Two descriptions also disagree with the game. The digest’s wake list leaves ou
 
 | Reading | Answers | Verdicts |
 | --- | ---: | --- |
-| Rules | 489 | 276 met, 86 partly, 17 not met, 110 not applicable |
+| Rules | 489 | 279 met, 75 partly, 14 not met, 121 not applicable |
 | Duplicate candidates | 402 | 231 different, 159 same, 10 stricter or narrower, 2 contradicting, 0 unsure |
 | Local overlaps | 90 | 32 different, 14 same, 41 stricter or narrower, 3 contradicting, 0 unsure |
 
@@ -21,38 +21,47 @@ A fresh auditor read the project for #1038 at `ae1e825433921cfeaf07a94f8e1879b96
 - The rule and comparison tables answer different questions. Some local comparisons also appear in the duplicate list. The three local contradictions concern the one queue conflict. The totals measure coverage and cannot be added to count separate tasks.
 - Keep one source for duplicate instructions that are still in force. Preserve local additions and route changes to generated text through the design refresh. Changing the floor or the protected paid-model rule requires the owner’s word. This reading changes no rules, checks, game text or play. It proposes no new check.
 
+Challenged 2026-12-12 by an independent reader of draft `2ad3b3f`. The six answers below include the builder’s checks of comparable examples.
+
+Both counts: six sections from `git show 2ad3b3f:docs/audits/2026-12-12-core-reading.md | grep -Ec '^#{1,2} '` and six answers.
+
+1. **Opening totals.** The original 276 met, 86 partly, 17 not met and 110 not applicable added to 489. The revised counts above also add to 489.
+2. **Readings taken.** A task normally finishes under the rules it started with (R333, `core/tasks/planning.md:163–171`). The floor and checks on the current base still apply. The release 5 copy behind #1023 and #1025 (`1160d72b^1`) lacked the screens module, the acceptance check and the wait declaration. At `0520e03d` the description script still lacked the opening markers for bugs and issue closure. Today `.github/workflows/pr-description.yml` uses `core/scripts/pr-description.mjs:141–156,255–262` to check the opening date and which rules the base held then.
+3. **Open findings.** The first index matched all 103 flagged IDs. Of these, 15 no longer count as gaps. The challenge added R332. The revised index has 89 distinct entries.
+4. **Rules.** R144, R171, R341 and R356 moved from partly to met. R156, R175–R177, R248–R249, R330 and R401 moved from partly to not applicable, as did R178, R400 and R402 from not met. These cases had no qualifying example. R332 moved from met to partly after checking the record history. R255, R268 and R407 now distinguish the game measurements, draw timing and type coverage more precisely.
+5. **Duplicate candidates.** Nothing missing. All 402 locations and copy classifications matched. The two contradictory descriptions stand.
+6. **Local overlaps.** The simulation kit is a third source for O63. O53 now separates the shared policy from the game’s additions.
+
 ## Open findings
 
-Both counts: 103 rules marked partly or not met and 103 distinct rule IDs in this index. The 30 groups below bring related work together. Each ID occurs once. To count directly, use `grep -Ec '^\| R[0-9]+ \| .* \| (partly|\*\*not met\*\*) \|' docs/audits/2026-12-12-core-reading.md` on this report.
+Both counts: 89 rules marked partly or not met and 89 distinct rule IDs in this index. The 28 groups below bring related work together. Each ID occurs once. To count directly, use `grep -Ec '^\| R[0-9]+ \| .* \| (partly|\*\*not met\*\*) \|' docs/audits/2026-12-12-core-reading.md` on this report.
 
 | What remains to establish | Rule IDs | Partly | Not met |
 | --- | --- | --- | --- |
 | Finish the remaining release adoption steps for project policy. | R24, R26, R29 | 3 | 0 |
-| Identify the builder and tier, state what a PR waits on and distinguish partial work from closure. | R91, R171, R330, R381 | 4 | 0 |
+| Identify the builder, tool, model and effort when the tier map is unavailable. | R91, R381 | 2 | 0 |
 | Record durable choices, reassess the existing stack and price a move separately. | R115, R180, R193, R318 | 2 | 2 |
 | Give each instruction one home and resolve what belongs in the queue. | R121, R122, R126, R136 | 4 | 0 |
 | Check assignees, state, sender and the status of stand-in recommendations. | R133, R134, R138 | 3 | 0 |
 | Reconcile decision records with the archive. | R143 | 1 | 0 |
-| Apply the current trial for omitting scores on routine reviews. | R144, R356 | 2 | 0 |
-| Record each screen’s purpose, pictures and independent critique. | R156, R341, R400, R401, R402 | 3 | 2 |
 | Show polish changes at both sizes and watch a full game at top speed. | R166, R284 | 2 | 0 |
-| On new bug fixes, document reproduction, cause, related cases and what let the fault through. | R175, R176, R177, R178 | 3 | 1 |
 | Publish the monthly outcome reports. | R217 | 1 | 0 |
 | Define systems, interfaces, allowed dependencies, kinds and the systems each task touches. | R224, R225, R226, R227, R228, R231, R232, R271 | 5 | 3 |
 | Assess the handwritten option parser and keep comments focused on rationale. | R237, R244 | 2 | 0 |
 | Measure test strength, prove new tests catch the fault and account for retained and skipped tests. | R240, R404, R406, R408, R422 | 3 | 2 |
-| State acceptance conditions and show the results of using the feature. | R247, R248, R249 | 3 | 0 |
+| Ask for acceptance conditions and proof in the feature issue template. | R247 | 1 | 0 |
 | Complete the game overview with recall, teaching, first-choice timing and applicable game kinds. | R254, R259, R272, R273 | 4 | 0 |
-| Measure always using a feature alongside selective use and ignoring it. Track play outcomes and unused features. | R255, R256, R257, R264 | 4 | 0 |
+| Compare selective, constant and no use. Include rare cases, counterplay and the game-wide outcomes. | R255, R256, R257, R264 | 4 | 0 |
 | Verify publication, live play and what changed for players. | R282, R303, R309, R313 | 3 | 1 |
 | Carry replay inputs and their versions forward and allow older saves to continue. | R283, R310 | 2 | 0 |
 | Measure response, motion, busy scenes and load against common budgets. | R287, R288, R289, R290, R316, R390, R391 | 7 | 0 |
 | Check persistent settings and audible cues. | R291, R293 | 2 | 0 |
 | Record which errors can safely be ignored. | R311 | 1 | 0 |
+| Split the two busy records into one file per entry. | R332 | 1 | 0 |
 | Name and order the milestones. | R324 | 1 | 0 |
 | Schedule tests by change and release, reuse results and measure waiting time. | R371, R405, R409, R410, R413, R424, R425 | 3 | 4 |
 | Record the screen design, states, sizing, controls, wording and age of facts. | R385, R386, R389, R392, R393, R394, R396, R397 | 8 | 0 |
-| Complete the type checks. | R407 | 1 | 0 |
+| Complete type coverage of JavaScript, TypeScript and Python. | R407 | 1 | 0 |
 | Record ownership and one retry when a check fails on the default branch. | R416 | 1 | 0 |
 | Test pause semantics with a controlled clock. | R420, R421 | 1 | 1 |
 | Point builders to the reading command and track tool support. | R429, R432 | 2 | 0 |
@@ -241,7 +250,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R88 | Hands over, gets back | met | review | #1062 pairs lanes with PRs including #1067. #1067 confirms the orchestrator supplied the queue order. |
 | R89 | One project | met | nothing | #1062 tracks this project's queue. #1069 references the upstream trial and moves the local copy. |
 | R90 | It reports where it works | met | review | #1062 keeps lane status in the project, and PRs #1066–67 keep their results there. |
-| R91 | The builders | partly | nothing | #1066, #1067 and #1069 have separate branches and builder attributions, but their opening lines describe the work without naming the builder. |
+| R91 | The builders | partly | nothing | At 0520e03d, core/roles/orchestrator.md:38 already asked for the builder on the first line. #1066, #1067 and #1069 name the builder elsewhere. |
 | R92 | Small points of one issue that share a file go in one pull request | met | review | #1067 groups the progress-file trim, its queue links and size mark. #1038 assigns separate scope to labels and the whole reading. |
 | R93 | It builds nothing itself | met | nothing | #1067 records the builder receiving the orchestrator's order, and #1069 records the orchestrator's separate verification. |
 | R94 | On every wake | met | check in part | #1062 has four lease entries through 17:47 UTC on 12 December. #1069 synced the core. A lease does not evidence every wake action. |
@@ -326,7 +335,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 
 | ID | Subject | Verdict | Holder | Evidence |
 | --- | --- | --- | --- | --- |
-| R144 | Every reviewer | partly | review | #1067's regular code review of 16b14b04 scored 10. The revision on dd21a969 reported no blocking finding and omitted the score under the current trial. |
+| R144 | Every reviewer | met | review | The first #1067 code review of 16b14b04 gave a score as required by core/roles/shared/review-guidelines.md:8–11 and core/tasks/reviews.md:122–131 at 0520e03d. See R356 for the later trial. |
 | R145 | A finding names its rule | not applicable | nothing | #1067's two sampled code reviews reported no blocking finding. No rule-breaking finding identified to label. |
 | R146 | A reviewer does four jobs | met | review | #1023's report distinguishes design compliance and unforeseen faults. #1067 supplies a clean review record. The four private checks cannot be inferred from a clean result. |
 | R147 | Its stance is its brief's | met | check in part | Both #1067 code reviews declare regular stance. code-review-wait.mjs checks the declaration. |
@@ -338,7 +347,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R153 | A mark on what every session reads | met | check and review | #1067 trimmed the queue from 19,697 to 4,744 bytes before adding its 5,120 byte mark in scripts/sizes.json. |
 | R154 | A trim is valid | not applicable | review | #1067 trimmed the queue. The release sample contains no local trim of standing rules to test for preserved meaning. |
 | R155 | A brief written in a pull request | not applicable | review | #1067 and #1069 supplied a hand-off and a pure sync respectively. Neither authored a new template for handing out work. |
-| R156 | A screen changed | partly | review | #1023 and its linked report carry pictures and stand-in notes. They lack the full fixed-question critique and three-line comparison now requested. |
+| R156 | A screen changed | not applicable | review | No screen PR under this requirement in the sample. #1023 predates the screen review rules. The shared guidelines now require a critique, pictures and comparison against the stated aim. |
 | R157 | A rule file changed | met | review | docs/review-guidelines.md points to archive item 206 and the shared test. #1069 takes the upstream rules as a unit. |
 
 #### `roles/shared/teams.md`
@@ -363,7 +372,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R168 | Sessions | met | review | #1069 records baseline licence tests before and after sync. #1067 leaves a hand-off with its test status and next review. |
 | R169 | A session condenses and goes on | met | nothing | #1067 supplies a Hand-off and dd21a969 a Next line. The actual reread after condensation leaves no trace here. |
 | R170 | Work from `main` | met | review | #1066, #1067 and #1069 target main, each on its own branch. All three appear as first-parent merges. |
-| R171 | Nothing waits silently | partly | check in part | #1067, #1069 and active draft #1074 use Waits on. Open item PR #1025 lacked it in the 12 December metadata sample. |
+| R171 | Nothing waits silently | met | check in part | The eligible examples #1067, #1069 and #1074 show their waits. #1025 opened under release 5, before the declaration was required. |
 | R172 | A description is written in as few edits as the work allows | met | nothing | #1070 and #1072 show the short draft form. #1067 shows a full hand-off with later status. Edit counts cannot be reconstructed from final bodies. |
 | R173 | Push after every commit | met | check in part | The five newest non-merge commits through ae1e8254 each have a Next line. stalled.mjs reads that evidence. Push timing remains unverified. |
 | R174 | Updates, Dependabot and CodeQL | met | check | .github/dependabot.yml and .github/workflows/codeql.yml and versions.yml cover all three paths. |
@@ -374,10 +383,10 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 
 | ID | Subject | Verdict | Holder | Evidence |
 | --- | --- | --- | --- | --- |
-| R175 | A bug is made to happen before it is mended | partly | review | #1052 and #1064 document the link failure, #1066 reports 144 links clear. That pre-release-9 PR lacks the present `No test` line or a changed test. |
-| R176 | A bug is mended at its cause | partly | review | #1066 explains the redirect and changes the shared title in 2c868adf. No separate Cause line in that historical example. |
-| R177 | A bug's siblings are looked for | partly | review | #1066 rechecked both cards and all 144 links. The current Siblings declaration is absent from the pre-sync sample. |
-| R178 | What let a bug through is named | **not met** | review | #1066 names the weekly link check without the current three-part What let it through section. It predates #1069. Apply the form prospectively. |
+| R175 | A bug is made to happen before it is mended | not applicable | check in part and review | No eligible bug fix in the sample. For later qualifying fixes pr-bugs.mjs:40–41 checks for a changed test or an explanation. Review assesses reproduction. |
+| R176 | A bug is mended at its cause | not applicable | check in part and review | The redirect fix #1066 predates this form. For eligible fixes pr-bugs.mjs:38 checks for a cause and review assesses the diagnosis. |
+| R177 | A bug's siblings are looked for | not applicable | check in part and review | #1066 predates the requirement. For eligible fixes pr-bugs.mjs:39 checks the declaration of related cases. Review judges the search. |
+| R178 | What let a bug through is named | not applicable | check in part and review | No qualifying example after the sync. For eligible fixes pr-bugs.mjs:42 checks the heading on what let the bug through. Review assesses the three answers. |
 | R179 | A bug report says how to make it happen | met | review | #1064 uses the observed, expected, reproduction and environment sections in .github/ISSUE_TEMPLATE/bug_report.md. |
 
 #### `tasks/choices.md`
@@ -424,7 +433,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R212 | Its question, for each rule it is given | met | review | Every key from the fixed copy is the subject of a verdict, its holder and evidence in this reading. |
 | R213 | The reading asks what a project holds twice | met | check and review | twice.mjs --all returned 402 candidates at ae1e8254. The second part of this reading covers them and project rules and checks by meaning. |
 | R214 | Sources of coverage | met | check in part | #1038 specifies core-reading.mjs --rules, a source that follows the pinned manifest and modules. This pass uses its output. |
-| R215 | An inventory or an audit is challenged once for what it missed | met | review | #1071 reports an independent challenge and #1062 records that status. The challenge of this reading is a separate step. |
+| R215 | An inventory or an audit is challenged once for what it missed | met | review | The independent reading of the first draft is recorded under Readings taken. #1071 also records its challenge. |
 | R216 | A pass is a sweep | met | review | This pass uses the counts from core-reading.mjs --rules and twice.mjs --all. Their two ordered series supply the rows. |
 | R217 | The state report leads with the outcomes | partly | check in part | .github/workflows/look.yml issues #1045 and #1054 request the November and December state reports. Neither project report is in the fixed checkout yet. |
 | R218 | No process number is a builder's goal | met | review | #666's 4 ms map work targets player-visible delay. #1049 shows the cleaning share as a report. No builder quota on those examples. |
@@ -469,8 +478,8 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | ID | Subject | Verdict | Holder | Evidence |
 | --- | --- | --- | --- | --- |
 | R247 | An entry says how done will be judged | partly | check in part | .github/ISSUE_TEMPLATE/feature_request.md asks for a solution and rough cost. It lacks Done when, Proof, Out of scope and a feature-kind prompt. |
-| R248 | Where an entry has none, the builder writes them before any code | partly | check in part | The shared description workflow carries the form. #1023 describes a feature without a Done when section. Its draft predates #1069. |
-| R249 | The builder proves the change by using it | partly | review | #1023 records pictures and play. It lacks the present Proved by use section with Ran and Saw against each condition. |
+| R248 | Where an entry has none, the builder writes them before any code | not applicable | check in part and review | No qualifying feature issue in the sample. #1023 predates the condition on the base at opening in pr-description.mjs:141. The description check reads the criteria and review judges when they were written. |
+| R249 | The builder proves the change by using it | not applicable | check in part and review | The same condition as R248 excludes #1023. For eligible features done-when.mjs checks the report of use against each condition. Design review judges the proof. |
 | R250 | No more than the change needs | not applicable | check in part | No feature with the formal Done when lines in the recent PR sample. The inherited done-when.mjs limits the count when supplied. |
 | R251 | Questions before a larger feature | met | nothing | The design session supplied the multipart screen plan in #1010 before #1023. Private question order is not verifiable in the project. |
 
@@ -483,10 +492,10 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R252 | The computer players never know who is a person | met | test and review | Design pillar 7 gives every seat the same interface. src/game/test/bot.test.ts line 77 checks that the same view yields the same orders. |
 | R253 | The computer players never cheat | met | test and review | docs/review-guidelines.md requires review of each seat's knowledge. src/engine/test/view-timing.test.ts line 123 checks older reports and src/web/test/season-brief.test.ts compares views. |
 | R254 | What must be remembered is decided once for each game | partly | test and review | The game in one page discusses character memory. leader-memory.test.ts covers summaries. An explicit decision on whether player recall is a skill is still missing there. |
-| R255 | Using a feature must pay, measured three ways | partly | review | core-manifest.md and docs/BUILD-PROGRESS.md acknowledge that the always-use scripts and chance threshold are queued. The archived table compares use with ignore. |
+| R255 | Using a feature must pay, measured three ways | partly | review | docs/rounds/2026-11-12-balance-pass-f3-rest.md:14–18 estimates the effect of chance from matched runs. The queue still calls for always-use scripts and a standing threshold. The comparison also needs rare cases replayed with and without use, and opponents playing each counter (core/tasks/game-design.md:36–37). |
 | R256 | Standing measures from the simulations, for every game | partly | review | src/game/src/batch-report.ts counts wins and time to first fall. The F3 reports lack the complete five targets, including idle turns and whether one sensible move remains. |
 | R257 | No feature only people use | partly | test and review | src/game/test/vassal-play.test.ts and languages-play.test.ts exercise script play. The F3-rest report still records unpaid features and #980 remains open. |
-| R258 | No rule untaught | met | test and review | docs/design/01-rules-as-implemented.md lines 59–84 connects resolution and refusals to the rulebook. README.md directs players there. |
+| R258 | No rule untaught | met | test and review | docs/design/01-rules-as-implemented.md lines 59–84 connect resolution and refusals to the rulebook. README.md directs players there. |
 | R259 | Teaching has an order | partly | review | docs/design/62-the-players-screen.md offers a smaller first game and an ordered brief. No target or observed time to the first real choice on the game page. |
 | R260 | A loss explains itself | met | test and review | StandingsPanel.tsx gives final scores and history. src/engine/test/battle-reason.test.ts and docs/design/01-rules-as-implemented.md cover explanations of failed moves. |
 | R261 | Strong computer players | met | test and review | src/game/test/bot.test.ts covers distinct characters. The 2026-11-12 F3-rest report records trials of changes to play. The first game changes setup, keeping the rules. |
@@ -495,8 +504,8 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R264 | No solutions, only trade-offs | partly | review | The use-against-ignore archive has wins and reversals, including winter and trade. The missing always-use comparison leaves dominance untested. |
 | R265 | Reality first | met | test and review | docs/review-guidelines.md requires dossier support. src/engine/test/history-anchors.test.ts checks the links to that record. |
 | R266 | Effects from causes, as deep as pays | met | test and review | docs/design/22-harvests-and-answers.md derives harvest from hands and seasons. src/engine/test/people.test.ts line 93 checks resulting scarcity. |
-| R267 | Player choices | met | review | docs/design/22-harvests-and-answers.md lines 39–44 gives players a choice to carry food before variable winter losses. |
-| R268 | Chance comes before the choice where it can | met | review | The same harvest note shows the visible granary and reaping interval before provisioning. Its winter draw follows a decision that can change the risk. |
+| R267 | Player choices | met | review | docs/design/22-harvests-and-answers.md:39–44 describes the choice to carry food before variable winter losses. |
+| R268 | Chance comes before the choice where it can | met | review | src/engine/src/turn/people.ts:360–385 draws floods before flood season and drought before the next year. Holders hear at the draw, before food and tax choices. See docs/design/19-people-at-home.md:82–87 and docs/design/22-harvests-and-answers.md:26–32. |
 | R269 | Different data, same rules | met | test and review | The first game changes absent powers in rules/first-game.ts. docs/design/62-the-players-screen.md retains the full game's rules. first-game-settings.test.ts checks the result. |
 | R270 | The order of resolution never decides | met | test | src/engine/test/adjudicator.test.ts lines 22 and 86 resolve tied simultaneous moves symmetrically. season-order.test.ts separately covers a player's listed order. |
 | R271 | Everything new belongs | partly | review | #1023 feeds a shared season brief to the model and screen. checks/shape.json still lacks the dedicated computer-players system and entrances. |
@@ -518,7 +527,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R287 | How a game answers a player | partly | review | #1023 and the phone reports address feedback. core-manifest.md has no screen checks row. The following rows distinguish the observed gaps. |
 | R288 | Every action is answered within a tenth of a second | partly | review | docs/design/60-the-phones-frames.md measures frame delay. No end-to-end 100 ms input acknowledgement result is reported. |
 | R289 | An effect is sized to the event and returns to rest | partly | review | src/web/src/styles/playback.css ends scene effects and handles reduced motion. Timing uses local values without a declared common motion scale. |
-| R290 | The display is judged over the busiest scene | partly | review | #1023's images show a fourth-season brief and a tapped battle line. No identified busiest-scene fixture or its readability comparison. |
+| R290 | The display is judged over the busiest scene | partly | review | src/web/shots.mjs:15–50 captures the opening map and later play at two sizes. No fixed busiest scene with a readability comparison was identified. |
 | R291 | A player's settings are remembered | partly | test | src/web/src/audio/settings.ts stores separate volumes. audio-settings.test.ts tests defaults. No full remapping, text-size, effect and reopen coverage identified. |
 | R292 | Nothing is told by sound alone | met | test and review | docs/design/45-the-music-and-the-sounds.md lines 174–200 derives event sounds from events the seat saw. audio-mix.test.ts checks the seat scope. |
 | R293 | Sound has jobs | partly | test and review | audio-mix.test.ts lines 15 and 38 limit simultaneous sounds and put both layers under music. The design note lacks a three-job cue list and audibility check. |
@@ -590,9 +599,9 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R327 | Choose work before starting builders | met | review | #1062 records work on the failing links job #1052 and the active balance question #1028. #1067 reports the queue's free lines. |
 | R328 | Order of merges | met | check in part | docs/BUILD-PROGRESS.md orders item 18 merges and allows 18b alongside. #1024 and #1025 are separate concurrent trials for one merge. |
 | R329 | Every merge leaves `main` releasable | not applicable | nothing | core-manifest.md has no releasable main setting of yes. The live publication requirements remain in hosts. |
-| R330 | A pull request that completes its line's issue closes it | partly | check in part | #1066 closes #1064. #1067 describes the progress step of #1038 without the formal `Part of` line. Both began before the #1069 sync. |
+| R330 | A pull request that completes its line's issue closes it | not applicable | check in part and review | No qualifying case. The base of #1066 and #1067 lacked LINE_SINCE. pr-description.mjs:155–156,262 and pr-line.mjs check later descriptions. Review determines whether the issue is complete. |
 | R331 | Finding out is a task of its own | met | review | The queue limits #1028 to measurement and gives the par decision to design. Its investigation is separate in #1063. |
-| R332 | Each entry of a busy record stands in a file of its own | met | review | docs/rounds/ has a file per item report, and #1067 separates historical measurements from ordered lines. No twice-added shared record identified for this period. |
+| R332 | Each entry of a busy record stands in a file of its own | partly | review | docs/rounds/ normally separates reports. On 13 November #1004 and #1005 added entries to 2026-10-31-polish-lane.md:112–113. On 14 November #1009 and #1010 added 21 and 34 lines to docs/archive/instructions/2026-11-14.md. Both meet the one-week test within 31 days (core/tasks/planning.md:149–162, sync note 741). |
 | R333 | A task finishes under the copy of the core it began with | met | nothing | #1069 records the immediate floor sync. #1062 notes builder notification and #1067 records the release-9 verification of its final revision. |
 
 #### `tasks/repositories.md`
@@ -613,7 +622,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 
 | ID | Subject | Verdict | Holder | Evidence |
 | --- | --- | --- | --- | --- |
-| R341 | Review types | partly | review | #1067 has code and security verdicts. #1023's report has design and stand-in readings but lacks the full screen critique now required. |
+| R341 | Review types | met | review | #1067 has the relevant code and security verdicts. #1023 had design and stand-in feedback under the earlier rules. The sample contains no screen change subject to the newer critique. |
 | R342 | Ask by the first way there is | met | nothing | #1067 records a posted Codex revision review. #1023 used the host request. Available paths at each historical request are not recorded. |
 | R343 | One review session a revision, Codex the second | met | review | #1067's dd21a969 revision has separate code and security comments three seconds apart. Session identity cannot be established from the record. |
 | R344 | A review's stance follows the kind of change | met | review | #1067's two code reviews say regular for the routine queue trim. No competing-approach claim in that PR. |
@@ -628,7 +637,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R353 | A fix of a nit gets no new review | not applicable | nothing | The #1067 revision changed the #1058 release hold. It received a fresh reading and did not claim a nit exception. |
 | R354 | A pull request of the *progress file* alone needs no review of its own | not applicable | check in part | #1067 also touched the archive table and scripts/sizes.json. The exemption did not apply and the PR received reviews. |
 | R355 | What a posted review declares | met | check in part | The 17:19 UTC comments on #1067 name kind and commit and declare no blocking and no other findings. |
-| R356 | A routine pull request's reviews leave the score out, on trial | partly | review | Both #1067 code comments have regular stance. The first scored 10 and the later omitted the score. The branch began before the #1069 sync. |
+| R356 | A routine pull request's reviews leave the score out, on trial | met | review | The later regular review on dd21a969 in #1067 omitted the score under the release 9 trial. The earlier score belonged to the previous rule (R144). |
 | R357 | The design check | met | review | #1023 and its linked 2026-11-19 report name a fresh design checker, its findings and disposition. |
 | R358 | It goes down the lines | not applicable | nothing | No formal Done when entries in #1023. The line-by-line design check trigger is absent. |
 | R359 | It asks whether the approach was known | met | review | The trial-2 brief identifies what the first comparison could not settle and starts a matched comparison in #1024 and #1025. |
@@ -658,7 +667,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R378 | A file for each role | met | check | The role files under core/roles/ each have a start. reading.mjs auditor --tool codex supplied the expected auditor list. |
 | R379 | Tools are preferences | met | nothing | core-manifest.md sets no Tools override. #1067 used Codex and #1023 had a design reviewer. Tool availability at the time is not recorded. |
 | R380 | No session reviews its own work | met | nothing | #1023 explicitly reports fresh design and stand-in sessions. #1069 names separate orchestrator proof. A shared posting account cannot establish identity. |
-| R381 | Tiers and effort | partly | review | core/tasks/roles.md uses tiers. #1066, #1067 and #1069 name Codex but omit model and effort while its tier map is pending. |
+| R381 | Tiers and effort | partly | review | core/tasks/roles.md:60–63 already asked for tool, model and effort at 0520e03d where no tier map applies. #1066, #1067 and #1069 identify Codex alone. |
 | R382 | Planning design | not applicable | nothing | core-manifest.md names script kings' planning. #1066, #1067 and #1069 affect other work. |
 | R383 | Escalation | met | nothing | #1066 changed approach after two stopped local runs. No third pass with the same method or unsupported escalation shown. |
 
@@ -672,11 +681,11 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R385 | A direction, stated once, before any screen | partly | review | app.css opens with the museum-map palette and README.md names phone-first play. No recorded direction choice with one comparison screen identified. |
 | R386 | One system | partly | review | app.css centralizes role colours. Lines 177–185 and 207–217 set local type and spacing values, with no unified scales in the manifest. |
 | R387 | Hierarchy | met | review | GameChoice.tsx presents the first game first. Home.tsx line 661 marks the start button as primary. #1023 records before and after. |
-| R388 | Restraint | met | review | The 2026-11-19 screen report lines 15–18 explains the brief's icons and words as links to a place and response. |
-| R389 | Real content and every state | partly | review | #1023 shows real games. The report covers the start, season and tapped state without an inventory of reachable states or a fixed set of difficult content. |
-| R390 | Motion with a purpose | partly | review | playback.css lines 18 and 27 handle reduced motion. #1023 lacks the corresponding comparison images with reduced motion on. |
+| R388 | Restraint | met | review | The 19 November screen report, lines 15–18, explains how the brief’s icons and text link to a place and a response. |
+| R389 | Real content and every state | partly | review | src/web/shots.mjs:15–50 shows actual play at several zoom levels. The examples lack a common inventory of reachable states and difficult content. |
+| R390 | Motion with a purpose | partly | review | playback.css lines 18 and 27 support reduced motion. src/web/shots.mjs:15–17 varies viewport and colour scheme without a reduced-motion comparison. |
 | R391 | Speed and waiting | partly | review | The 50 ms frame study in docs/design/44-the-crash-and-speed.md measures a busy game. It does not establish the first response, load, layout shift and long-wait progress limits. |
-| R392 | Every control has its states | partly | review | app.css lines 207–218 cover hover, disabled and focus states. GameChoice.tsx has radio state. No full keyboard walk appears in #1023. |
+| R392 | Every control has its states | partly | review | app.css lines 207–218 cover hover, disabled and focus states. GameChoice.tsx has radio state. The sampled smoke and picture runs do not establish keyboard access through an entire task. |
 | R393 | An accessibility floor, in numbers | partly | review | app.css lines 167–174 set a 15 px base size below the 16 px threshold. Its opening explains emblems and borders that work without colour. |
 | R394 | Each size it is used at | partly | test | src/web/smoke.mjs lines 291–293 and shots.mjs use 390 and 1280 px. No continuous sweep between widths in the sample. |
 | R395 | Familiar first | met | review | Home.tsx uses buttons and grouped controls. GameChoice.tsx lines 23–26 identifies a radio group and checked state. |
@@ -684,9 +693,9 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R397 | Readable and true | partly | test and review | dated.test.ts and season-brief.test.ts cover dates and equal ordering. The progress file still calls for a pass on the age of displayed facts. |
 | R398 | In keeping with the product | met | review | app.css ties ink, clay and emblems to the setting. docs/review-guidelines.md adds voice-of-the-age checks to the screen text. |
 | R399 | On a desktop | not applicable | nothing | The product is a site opened on desktop, explicitly excluded under point 15. README.md links the browser build. |
-| R400 | Intent before the screen | **not met** | review | #1023 describes the part and its intended use, without a distinct statement of screen purpose, primary action and exclusion in the three required lines. |
-| R401 | The builder looks before it asks | partly | review | The 2026-11-19 screen report supplies 13 before and after images at phone and desktop sizes. No reduced-motion series or complete named state list. |
-| R402 | A critique by fixed questions | **not met** | review | The #1023 description and report give design and stand-in feedback. No posted answers to the twelve screen questions and the extra game questions identified. |
+| R400 | Intent before the screen | not applicable | review | No sampled PR creating or repurposing a screen under point 16 of core/tasks/screens.md. #1023 predates the three-line statement. |
+| R401 | The builder looks before it asks | not applicable | review | No sampled screen PR reached review under point 17. The earlier 19 November report has 13 pictures and predates the new coverage requirements. |
+| R402 | A critique by fixed questions | not applicable | review | No qualifying screen revision under point 18. A future one requires a fresh critic’s fixed questions and the additional game questions. #1023 belonged to the earlier process. |
 | R403 | What stays out | met | review | The museum-map palette lives in the game's app.css. core-manifest.md sets no universal named style or mandated design tool. |
 
 ### Tests
@@ -698,7 +707,7 @@ A holder is what supports a rule here. **Check in part** covers only the part sh
 | R404 | Each test is measured | partly | review | pages.yml records four Vitest shards. No per-file mutation and failure history on main. The #1050 audit is in progress as of 12 December 2026. |
 | R405 | A pull request runs the tests its change can reach | partly | check | pages.yml separates docs, core-copy readers and web changes, then shards Vitest directly. checks/shape.json has no select.proof or select.whole map. |
 | R406 | A test is seen to fail first | **not met** | nothing | pages.yml runs Vitest only on the changed tree. No base run of changed Vitest files for the fail-first report appears there. |
-| R407 | Types are checked where the language has a checker | partly | check | package.json typechecks the main and web TypeScript projects. The sync PR #1069 lists the Python type baseline among steps set aside. |
+| R407 | Types are checked where the language has a checker | partly | check | The two tsc projects in package.json cover the main packages and web source and tests. Their `--listFilesOnly` outputs omit 30 tracked JavaScript files outside core/ and five TypeScript files (three under scripts/ and the Vite and Vitest configs). Neither .github/types.json nor checks/types-baseline.json stands. #1069 also lists Python work. |
 | R408 | A test keeps its place by one of three | partly | review | The #552 batch test opens with its regression. No per-file retention decision table on main at ae1e8254. #1050 covers this audit. |
 | R409 | A time mark measures and never fails | **not met** | nothing | checks/shape.json names no suites or marks. pages.yml invokes Vitest without code-shape.mjs --suite timing. |
 | R410 | No test run on a draft | **not met** | nothing | pages.yml listens on opened and synchronize without a draft exclusion. It omits `ready_for_review` from its PR events. |
@@ -1347,7 +1356,7 @@ The auditor added 47 observations beyond that list. These cover 21 further instr
 | O50 | same | AGENTS.md:76–80 and docs/for-developers.md:20–32 give the same setup, test, smoke and replay commands. Keep a single explanation and preserve quick access to commands. |
 | O51 | same | .claude/agents/Explore.md:8–9 repeats rule R117 and the manifest's 50 KB mark. Its repository map and output restrictions are specific to the helper. |
 | O52 | same | .claude/agents/Explore.md:13–14 repeats core/tasks/helpers.md:11 on reporting file locations and conclusions. Its ban on edits and running tests still adds a local limit. |
-| O53 | stricter or narrower | docs/SIMULATION-PROMPT.md:11–12 applies the model-game limit to this subscription simulation. docs/builder-rules.md:7 separately allows a free local test model. Keep the protected constraint. |
+| O53 | stricter or narrower | sim/README.md:98–102, docs/PLAY-PROMPT.md:28–33 and docs/SIMULATION-PROMPT.md:30–35 share the general §14 policy and add game-specific stop points. The simulation prompt at lines 11–12 also applies the protected model limit in docs/builder-rules.md:7. |
 | O54 | different | docs/PLAY-PROMPT.md:3–12 is addressed to an owner playing locally. It is distinct from the builder's paid-run limit. sim/README.md is its setup reference. |
 | O55 | same | docs/review-guidelines.md:7–8 and 10–11 give the same missing-source block. The design brief must additionally include dossier passages. |
 | O56 | same | docs/intent/overview/design-pillars.md:11 expressly points to rule R279 by name. That pointer serves the one authoritative statement. |
@@ -1357,7 +1366,7 @@ The auditor added 47 observations beyond that list. These cover 21 further instr
 | O60 | stricter or narrower | docs/intent/overview/design-pillars.md:23–31 supplies carriers, skills, evidence, conserved stocks, location and incentives under rules R263–R269. |
 | O61 | same | docs/intent/overview/design-pillars.md:32 points to rule R265 by naming the period as the relevant reality. The shared rule is authoritative. |
 | O62 | same | docs/intent/overview/the-game-in-one-page.md:9–10 summarizes the location and decision principles also in design-pillars.md:23–24,29. These are sections of an owner-controlled design export. |
-| O63 | same | docs/PLAY-PROMPT.md and docs/SIMULATION-PROMPT.md share session and preflight directions in twice findings D5–D7. Their different rosters in D8–D10 require separate parameters. |
+| O63 | same | sim/README.md:46–53 provides the common home for the rule on checking completion without relaying messages in docs/PLAY-PROMPT.md:34–38 and docs/SIMULATION-PROMPT.md:37–41 (D5). The prompts also share D6–D7. Their rosters in D8–D10 differ. |
 | O64 | different | docs/rounds/2026-11-10-shared-core-step-3.md:57–75 is a dated inventory, as are the archive and round sources in the twice findings. Rule 122 explicitly preserves dated records. |
 
 ### Checks and integrations
