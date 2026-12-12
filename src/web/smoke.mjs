@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { beginScriptGame } from "./script-game.mjs";
 
 // Playwright is the machine's own (cloud sessions have it installed globally), not a dependency of the project.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -143,11 +144,33 @@ async function namesClear(p, name) {
   }
 }
 
+// The timebar can appear while the renderer is still drawing the opening map in slices. Earlier name
+// placements can precede even the cities. Wait for the last measured layer, the courts and a placement.
+async function openingDrawn(p) {
+  await p.waitForFunction(() => {
+    const life = performance.getEntriesByName("map:life").at(-1);
+    const names = performance.getEntriesByName("map:names").at(-1);
+    return life && names && names.startTime >= life.startTime + life.duration && document.querySelector('[data-layer="courts"] > *') !== null;
+  }, null, { timeout: 15000 });
+}
+
+async function playSeason(p, name) {
+  const before = await seasons(p);
+  try {
+    await p.click('button[aria-label="Play one season"]');
+    await p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 });
+  } catch (e) {
+    const phase = await p.locator(".when .phase").textContent({ timeout: 1000 }).catch(() => null);
+    throw new Error(`${name}, Play one season from ${before}: ${phase ?? "phase unavailable · "}${e.message}`);
+  }
+}
+
 async function watch(viewport, name) {
   const p = await page(viewport, name);
   await p.goto(root);
-  await p.getByRole("button", { name: "Begin the age" }).click();
+  await beginScriptGame(p);
   await p.waitForSelector(".game .timebar", { timeout: 60000 });
+  await openingDrawn(p);
   await shot(p, `${name}-start`);
   await namesClear(p, `${name}, the opening`);
   // Part D: the season's ground lies under the realms' colours, and both under the relief, so no border is drawn over by it.
@@ -155,11 +178,7 @@ async function watch(viewport, name) {
   if (!/map-lower map-ground map-realms map-relief/.test(order)) throw new Error(`${name}: the map's drawings are out of order: ${order}`);
   await slowMotion(p);
   const t0 = Date.now();
-  for (let i = 0; i < 4; i++) {
-    const before = await seasons(p);
-    await p.click('button[aria-label="Play one season"]');
-    await p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 });
-  }
+  for (let i = 0; i < 4; i++) await playSeason(p, name);
   report.push(`${name}: 4 script seasons in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // Item 17+++: each season played out closes with a short line of what changed.
   const closing = await p.waitForSelector(".season-close", { timeout: 20000 }).then((el) => el.textContent()).catch(() => null);

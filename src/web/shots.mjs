@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { serveDist } from "./serve-dist.mjs";
+import { beginScriptGame } from "./script-game.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const out = process.argv[2] ?? "shots";
@@ -19,7 +20,7 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
     p.on("pageerror", (e) => console.log(`${name}: page error: ${e.message}`));
     if (name === "phone") (await ctx.newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
     await p.goto(root);
-    await p.getByRole("button", { name: "Begin the age" }).click();
+    await beginScriptGame(p);
     await p.waitForSelector(".game .timebar", { timeout: 120000 });
     await p.waitForTimeout(1500);
     await p.screenshot({ path: join(out, `${name}-${scheme}-opening.png`) });
