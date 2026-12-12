@@ -34,13 +34,16 @@ describe("A script king reads his envoy's report", () => {
     Assert.false(reported(clauses, "other").belligerence.has("Assyria"));
   });
 
-  test("A king ignoring clauses learns nothing from the reported clauses", () => {
-    const saved = ClausePlay.only;
+  test("Only the kings playing by clauses act on a report of light gold", () => {
+    const saved = { ...ClausePlay };
+    const players = new Set(["Hatti"]);
     try {
-      ClausePlay.only = new Set(["Hatti"]);
+      Object.assign(ClausePlay, { only: players });
       Assert.false(reported([clause("lightGift")]).thieves.has("envoy"));
+      players.add("Egypt");
+      Assert.true(reported([clause("lightGift")]).thieves.has("envoy"));
     } finally {
-      ClausePlay.only = saved;
+      Object.assign(ClausePlay, saved);
     }
   });
 });
