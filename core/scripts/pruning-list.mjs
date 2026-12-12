@@ -4,7 +4,9 @@
 import { NUMBER } from "./outcomes.mjs";
 import { DIRECT, UNHELD, ordered } from "./pruning-record.mjs";
 import { ROOT } from "./rules.mjs";
-import { readEntries } from "./holder-form.mjs";
+import { entryFile, readEntries } from "./holder-form.mjs";
+import { costLines } from "./check-cost.mjs";
+import { own } from "./own-mend.mjs";
 
 export const MARKS = ["check", "case", "move", "goes", "describes"];
 export const EARLY = 20;
@@ -98,7 +100,7 @@ function closing({ all, numbers, now, early, unread }) {
 // brings the folder up to date (core-changes/holders.md, "Rules are pruned by their numbers"; #545).
 export function readUnheld(root = ROOT) {
   const { entries, faults, error } = readEntries(root, UNHELD, ["rule", "mark", "by", "why", "form", "noForm"], `{"rule": "<the rule's file and bold lead>", "mark": "check", "by": "#<issue>", "why": "..."}, beside a case, a move or a removal with its "form" or "noForm"`);
-  if (error) return { proposals: {}, wrong: error.code === "ENOENT" ? null : `\`${UNHELD}/\` cannot be read (${error.message}). Mend: write one file for each rule in it` };
+  if (error) return { proposals: {}, wrong: error.code === "ENOENT" ? null : own`\`${UNHELD}/\` cannot be read (${error.message}). Mend: write one file for each rule in it` };
   return { proposals: Object.fromEntries(entries.map(({ rule, ...x }) => [rule, x])), wrong: faults.length ? faults.join("; ") : null };
 }
 
@@ -112,6 +114,14 @@ const flat = v => String(v ?? "").replace(/\s+/gu, " ").trim();
 const FORM = `a form of the rule a check could hold (\`form\`), or why none exists (\`noForm\`)`;
 const form = x => flat(x.form) ? ` A form a check could hold: ${flat(x.form)}.` : ["check", "describes"].includes(x.mark) ? ""
   : flat(x.noForm) ? ` No form a check could hold: ${flat(x.noForm)}.` : ` No form proposed yet: the session that takes the pruning gives ${FORM}.`;
+
+// What keeps --record from ending a pruning (#896, part 2): each proposal of `proposals` (readUnheld's) for a case, a
+// move or a removal with neither a "form" nor a "noForm", by its rule; the line of what is wrong with its mend, or null
+// where every such proposal carries one.
+export function formsMend(proposals) {
+  const lacking = Object.entries(proposals ?? {}).filter(([, x]) => ["case", "move", "goes"].includes(x?.mark) && !flat(x.form) && !flat(x.noForm)).map(([key]) => key);
+  return lacking.length ? own`the pruning cannot end while ${lacking.length} proposal${lacking.length === 1 ? "" : "s"} for a case, a move or a removal give${lacking.length === 1 ? "s" : ""} neither form nor why none exists: ${lacking.map(k => `${UNHELD}/${entryFile(k)} (${flat(k)})`).join("; ")}. Mend: in each file, add "form", a slightly different form of the rule whose breach a check reads without guessing, or "noForm", why none exists (core-changes/rules.md, "A rule is written in the form a check can hold"), and run --record again` : null;
+}
 
 // The list's leading lines: each rule of `all` whose key `none` (holders.mjs's rules with no holder) names, those
 // `starts` or `toolStarts` (the rules of a tool's part, read at the start of that tool's sessions) names first, each with
@@ -160,6 +170,7 @@ export function list({ all, named, numbers, record, cases, steps, starts, toolSt
     ...first,
     `- Read: the pruning of ${now.at}, against ${p.at(-2)?.at ?? "none before it"}; ${Object.keys(now.without ?? {}).length} staged cases run with their rules taken out; counts from ${now.from ?? "the start"} (\`scripts/pruning.mjs\`).`,
     ...(listed.length ? listed : ["- Nothing listed: no rule shows a sign that it may go."]),
+    ...costLines(p),
     ...closing({ all, numbers, now, early, unread }),
   ];
 }

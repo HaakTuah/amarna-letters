@@ -8,6 +8,7 @@ import { RUNS } from "./runs-by-itself.mjs";
 import { mayRun } from "./power.mjs";
 import { flat } from "./review-codex.mjs";
 import { SHA } from "./review-stands.mjs";
+import { own } from "./own-mend.mjs";
 
 // floor rule 3's two, where what runs with power changed beyond its pins and no proof of comments alone is posted (a
 // pure sync needs neither: floor rule 8). What runs with power is `power`, as power.mjs read it (#1134, point 4); where
@@ -20,7 +21,7 @@ export function floorTwo(verdict, { sha, pull, files, posted, review, bound, pur
   if (!(verdict.done && pure !== true && files !== undefined && (!whole(pull, files) || flat(files).some((file) => withPower(file, copy, power) && !pinsAlone(file))) && !posted.some((comment) => commentsAlone(comment.body, sha)))) return verdict;
   const codexDone = review !== null && typeof review === "object" && review.status === "completed";
   if ((codexDone ? 1 : 0) + posted.length < 2) {
-    const why = `floor rule 3 asks two. Mend: the fallback reviewer reviews, posts the second, or comment-only.mjs's printout for ${sha.slice(0, 7)}`;
+    const why = own`floor rule 3 asks two. Mend: the fallback reviewer reviews, posts the second, or comment-only.mjs's printout for ${sha.slice(0, 7)}`;
     // a pull request whose head does not hold this check as the default branch does stood before it came: reported
     return bound ? { sha, done: false, why } : { sha, done: true, why: `before this check came, so not waited for: ${why}` };
   }
@@ -59,8 +60,8 @@ export function pinsAlone(file, pinned = USES) {
     && hunk["-"].every((line, i) => bare(line) !== undefined && bare(line) === bare(hunk["+"][i]) && pin(line) !== pin(hunk["+"][i])));
 }
 // whether a posted review holds what comment-only.mjs printed on this head: comments and steps' names alone
-const ALONE = /^\s*(?:comments and steps' names alone in \.github\/|nothing changed in \.github\/)/mu;
-export const commentsAlone = (body, sha) => typeof body === "string" && ALONE.test(body) && new RegExp(`^\\s*checked head ${sha}(?![0-9a-f])`, "mu").test(body);
+const ALONE = /^[^\S\n\r\u2028\u2029]*(?:comments and steps' names alone in \.github\/|nothing changed in \.github\/)/mu;
+export const commentsAlone = (body, sha) => typeof body === "string" && ALONE.test(body) && new RegExp(`^[^\\S\\n\\r\\u2028\\u2029]*checked head ${sha}(?![0-9a-f])`, "mu").test(body);
 
 // the commits power.mjs read as light, from the file it wrote (POWER, set by the workflow where it ran), or undefined
 // where it did not run or wrote no list, so that a review stands as before

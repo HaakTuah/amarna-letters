@@ -1,7 +1,8 @@
 # What a change of the core asks of a project
 
 Read in the core by whoever builds what a project's copy runs, a sync note or a step: the paths `scripts/`, `setup/` and
-`.github/workflows/`.
+`.github/workflows/`. A check written or widened there: `core-changes/holders.md`, "A new check says where its full set
+comes from", and `core-changes/parts.md`, "Nothing duplicates the host".
 
 - **Nothing locks a project,** in any owner's project, the core's owner's own included.
   By default, once a project syncs to a release, nothing the release brings stops its work or waits on its owner:
@@ -36,9 +37,10 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   `scripts/converge.mjs` (the kit by the same `converged` of `scripts/core-owned.mjs`), which writes what the core owns
   from the kit's templates at the copy's commit and what the project holds, its kind read from the host (#1095), so both
   end in the same state, and run again changes nothing. The core owns each workflow, Dependabot
-  config, issue form, hooks' settings and tool entry file the kit writes, whole, where it is not there, carries the
-  core's mark or is what a kit writes for the project; and its part of `AGENTS.md` and `CLAUDE.md`, between its marks.
-  A workflow of the core's whose check the one job of the `core.yml` it ends with runs, it takes out (#1083, point 1).
+  config, issue form, hooks' settings, tool entry file and skill of a module read on need (#1116) the kit writes, whole,
+  where it is not there, carries the core's mark or is what a kit writes for the project; and its part of `AGENTS.md`
+  and `CLAUDE.md`, between its marks. A workflow of the core's whose check the one job of the `core.yml` it ends with
+  runs, it takes out (#1083, point 1), and a skill of the core's whose module the kit no longer writes.
   Each value of the project's that lands in a file it writes is held to its form first (floor topic 5), and where one is
   not, it writes nothing and says the mend. The one condition that changes it: a file the project holds that is not
   the core's, or one the manifest's "Differences" names: the process writes nothing of it and names it as a
@@ -56,7 +58,7 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   for a new one. Held by `tests/converge-test.mjs` and `tests/pure-sync-test.mjs` (a render that differs, a word outside
   the core's part changed, a value out of its form, a deletion the one job does not cover, each refused), by `tests/upgrade-test.mjs`, which takes
   projects of the last two releases through the process and finds the core's files and parts as the kit writes them in
-  a new repository of the same kind, and by the copies part's check of
+  a new repository set up as the project is, and by the copies part's check of
   `scripts/checks.mjs`, in `core.yml`'s job and `copies.yml`'s, which fails a pull request that changes a file or part
   the core marks so that it is not as the core writes it.
 - **The core's checks run in a project's own jobs as they stand** (#1093). By default a script of the core that a
@@ -67,7 +69,8 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   the install cannot be made (the registry does not answer, the installer is missing); the script then says, as a
   warning, that it did not run and why, with its mend, and fails nothing. The trigger is a check written or widened
   that a project's own job may run: whoever builds it has it take what it needs so, and every mend that names an
-  install gives the guarded form (`if [ -f core/scripts/install.mjs ]; then …; fi`). It does not mean that a project's
+  install gives the guarded form (`if [ -f core/scripts/install.mjs ]; then …; fi`, and in PowerShell
+  `if (Test-Path core/scripts/install.mjs) { … }`). It does not mean that a project's
   own workflow is rewritten by the core, nor that no step asks where its own lookup stands or what its own suites skip
   (#1093), nor that the core's own repository installs as it runs: its jobs name what
   they install, and a package not there fails there. Reason: #1079 turned a project's sync pull request red over
@@ -113,7 +116,7 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   with its mend, worded so a session acts on it with no rule file open; a check of the project's that fails where it
   is not done; or, where no check reads it, why, held by the staged case `steps`. Every standing entry has one. Every sync
   runs them all (`scripts/sync.mjs`) and prints, for the sync pull request's description, only the steps not done, and
-  every difference from what the starter kit writes for a new project of the same kind but in the project's own words, which the one process keeps (`scripts/fresh.mjs`; #1361, point 27), and the packages it holds gone stale (`scripts/held.mjs`; #1095); where the core's packages cannot be installed it reads no step and says so
+  every difference from what the starter kit writes for a new project set up as this one is (its kind as its files, calls and host give it: its owner, name, package managers, privacy, modules, previews and versions check) but in the project's own words, which the one process keeps (`scripts/fresh.mjs`; #1361, point 27), and the packages it holds gone stale (`scripts/held.mjs`; #1095); where the core's packages cannot be installed it reads no step and says so
   in one line with its mend, and a step only a tool fetched at set-up reads is read where the session fetched it (#1095,
   points 2 and 4); each is
   a task the project's agents take (`roles/orchestrator.md`; with no orchestrator, the session that syncs), a step
@@ -122,8 +125,10 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   or baseline, a pointer's path or the manifest's module lines alone, lists it and sets it aside for the session that
   syncs to commit after the sync's merge, or says why it wrote nothing. The module lines (#1094): where the manifest's
   "Modules:" is a list, each module it neither takes nor leaves out is placed from what `scripts/manifest-reads.mjs`
-  reads exactly, and one no fact decides is taken, as the kit takes it, and named on the line "Modules to confirm:",
-  which the owner answers once while nothing waits. An entry whose step asks nothing of what stands (`asks: "nothing"`)
+  reads exactly (a tool's module by whether the project holds a file of that tool's folder besides those the kit writes:
+  Kiro's, Antigravity's, Copilot's; `teams.md` by how many people the host lets write, as the session passes it: `--writers <n>` to the sync or the steps' writers), and one no
+  fact decides is taken, as the kit takes it, and named on the line "Modules to confirm:", which the owner answers once
+  while nothing waits (#2265, point 2). An entry whose step asks nothing of what stands (`asks: "nothing"`)
   stays in the notes and leaves the report a sync prints. Each release says in one place what it asks and roughly what each ask costs (`scripts/release.mjs`); a project's
   owner may reorder or slow the asks. It does not mean that a sync pull request carries the steps beyond what the core writes (it stays pure), nor
   that a step not done fails or stops anything, nor that a step is told done that no check reads, nor that a step that needs judgement is written by a script, nor that a module the line "Not taken:" names is
@@ -140,19 +145,26 @@ Read in the core by whoever builds what a project's copy runs, a sync note or a 
   a workflow's own step that fails a pull request, fails with a line that says what is wrong and where, then "Mend:"
   and what a session does about it, in words it acts on with no rule file open (the form: `scripts/mend.mjs`). Where
   the mend is a step only the owner can take (a yes floor rule 14 names), it says so, and the session's part is the
-  issue it files for it. Whoever writes or changes a check writes each failure so, and its test runs it where it fails
-  and reads the mend. It does not mean that a project's own checks are asked anything, nor a test's own assertions,
-  which are no check. Reason: a session that met a failing check had to find the rule behind it before it could act,
-  and on 14 November one stopped at a draft for want of a rule that said what came next. Held by
+  issue it files for it. Under the printer the mend reaches a session as a field of its own (#1825): the check
+  writes each literal that says one with the tag `own`, which records it from the check's own words, each value put
+  in among them quoted as data, and the printer gives it apart from the line (`scripts/own-mend.mjs`); there a session acts on that field alone, never on the words
+  a line shows, and a failure that gives none gives no mend, its words found in the check's script. Where no printer
+  runs (a run by hand, the start hook's lines), the mend is read from the line's words, as `scripts/mend.mjs` says.
+  Whoever writes or changes a check writes each failure so, and its test runs it where it fails and reads the mend. It
+  does not mean that a project's own checks are asked anything, nor a test's own assertions, which are no check.
+  Reason: a session that met a failing check had to find the rule behind it before it could act, and on 14 November
+  one stopped at a draft for want of a rule that said what came next; and a mend read back from the words a line shows
+  could be one a project's text planted there, which four stricter readings of the shown words did not end (#1825). Held by
   `tests/mend-test.mjs`, in `.github/workflows/tests.yml`: each script a workflow names, and each workflow with a
   step that fails by itself, is a check with its test, or is listed with why it fails no pull request, and each
-  check's test reads its failures with `mended()`.
+  check's test reads its failures with `mended()`; that the field is the check's own whatever a line shows, by
+  `tests/own-mend-test.mjs`.
 - **A check that read nothing says so** (#459, point 2). By default a check of the core's that reads a project's code
   passes where it finds nothing wrong. The one condition that changes it: it found no file there it could read, the
   shape check where its config is missing, its "code" and "tests" name no file of a language its readers know, or the
   manifest turns it off with `none` and the owner's reason, the tests' strength where the manifest names no *mutation
   tool*, or `none`, or Stryker from a folder that holds no lock file, or the shape check's config, whose files it
-  measures, is missing or names no file it measures, or the licence check where packages stand in a file it does not read (a package.json with no lock file, a yarn.lock, a pnpm-lock.yaml). Then `scripts/read-nothing.mjs` names it, with the rules of the
+  measures, is missing or names no file it measures, or the licence check where packages stand in a file it does not read (a package.json with no lock file, a yarn.lock, a pnpm-lock.yaml), or the run of a bug's test on its base where package.json's test script names a runner other than node or the shape check's config names under "tests" no file node runs by itself, or the manifest's row *test system* names a system other than Linux, where that check runs, or the type check where the project holds TypeScript or JavaScript of its own and no `.github/types.json`, or Python of its own and no `.github/types-python.json`. Then `scripts/read-nothing.mjs` names it, with the rules of the
   modules the project takes that it holds, in the report every sync prints (`scripts/steps.mjs`), and where it cannot
   tell, the report says so. The trigger is such a check, written or widened: whoever builds it gives it its case in
   `read-nothing.mjs` in the same pull request. It does not mean that it fails anything. Reason: a check that passes on

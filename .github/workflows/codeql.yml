@@ -19,6 +19,6 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: HaakTuah/agent-core/.github/workflows/codeql.yml@9f135bebba75738e1d7da4310cecb56e1cef0dc4
+    uses: HaakTuah/agent-core/.github/workflows/codeql.yml@dab15ba00992a1ccf1aead5ad42f92e70b9839de
     with:
       languages: '["actions", "javascript-typescript", "python"]'
