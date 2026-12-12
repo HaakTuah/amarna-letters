@@ -1,6 +1,7 @@
 // The scrub bench of the phone-frames lane (#666): the same seasons drawn again and again, so that a change to the map's
 // drawing can be set against another on one machine, which a soak's two minutes of play (about half a point of noise) cannot.
-//   node src/web/scrub.mjs [--site <dir>] [--desktop] [--season 30] [--steps 10] [--hide <selectors>] [--css <rules>]
+//   node src/web/scrub.mjs [--site <dir>] [--desktop] [--season 28] [--steps 10] [--hide <selectors>] [--css <rules>]
+// Compare like windows only. The default goes from 28 back to 18 and on to 28. The November reports used 30 to 20 and back.
 // Plays seed 1 to --season at Fast with no throttle, pauses, slows the CPU four times (the phone profile, 390x844; --desktop:
 // 1280x800, not slowed), then steps back --steps seasons and on again, tracing each step for 1.5 s. Prints, per season shown,
 // the mean of the main thread's busy time and of the browser's own steps (layerize, style, layout, paint, commit) and of script,
@@ -13,17 +14,19 @@
 // rest, after the drags and at the end.
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { scrubSeason, pauseForScrub } from "./scrub-season.ts";
 import { serveDist } from "./serve-dist.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const flag = (name) => process.argv.indexOf(name);
 const arg = (name, fallback) => (flag(name) > 0 ? process.argv[flag(name) + 1] : fallback);
 const desktop = flag("--desktop") > 0;
-const target = Number(arg("--season", "30"));
 const back = Number(arg("--steps", "10"));
 const hide = arg("--hide", "");
 const css = arg("--css", "");
 const holes = flag("--holes") > 0;
+const target = scrubSeason(arg("--season", null), holes ? 2 : back);
+const run = `${desktop ? "desktop" : "phone"}, seed 1, season ${target}`;
 const shots = arg("--shots", "");
 const site = resolve(arg("--site", `${import.meta.dirname}/dist`)) + "/";
 
@@ -39,17 +42,21 @@ await p.click('summary[aria-label="More"]');
 await p.selectOption("select:has(option[value='50'])", "50");
 await p.click('summary[aria-label="More"]');
 await p.click('button[aria-label="Auto-play"]');
-const wait = Date.now() + 600000;
-while ((await p.evaluate(() => Number(document.querySelector(".slider")?.max ?? -1))) < target) {
-  if (Date.now() > wait) throw new Error(`season ${target} not reached in ten minutes`);
-  await p.waitForTimeout(300);
+try {
+  await p.waitForFunction(pauseForScrub, target, { polling: 300, timeout: 600000 });
+  // Auto-play can pass the requested season between polls. Count only the requested window in the trace.
+  const slider = p.locator(".slider");
+  for (let shown = Number(await slider.inputValue()); shown > target; shown--) await p.click('button[aria-label="One season back"]');
+  await p.waitForTimeout(3000);
+  const shown = Number(await slider.inputValue());
+  if (shown !== target) throw new Error(`expected season ${target}, the map shows season ${shown}`);
+} catch (error) {
+  await close();
+  throw error;
 }
-await p.click('button[aria-label="Pause"]');
-await p.waitForTimeout(3000);
 if (holes) {
   const found = await checkHoles();
-  await browser.close();
-  server.close();
+  await close();
   process.exit(found ? 1 : 0);
 }
 if (!desktop) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -87,11 +94,15 @@ for (const label of labels) {
 }
 const mean = (k) => (rows.reduce((a, r) => a + r[k], 0) / rows.length).toFixed(1);
 console.log(
-  `${desktop ? "desktop" : "phone"}, season ${target}, ${rows.length} steps${hide !== "" ? `, hiding ${hide}` : ""}${css !== "" ? `, css ${css}` : ""}: per season shown, busy ${mean("busy")} ms, ` +
+  `${run}, ${rows.length} steps${hide !== "" ? `, hiding ${hide}` : ""}${css !== "" ? `, css ${css}` : ""}: per season shown, busy ${mean("busy")} ms, ` +
     `tasks over 50 ms ${rows.reduce((a, r) => a + r.long, 0)}, layerize ${mean("layerize")}, style ${mean("style")}, layout ${mean("layout")}, paint ${mean("paint")}, commit ${mean("commit")}, script ${mean("script")}`,
 );
-await browser.close();
-server.close();
+await close();
+
+async function close() {
+  await browser.close();
+  server.close();
+}
 
 /** The --holes checks (see the head of this file). */
 async function checkHoles() {
@@ -174,7 +185,7 @@ async function checkHoles() {
     }
   }
   const bad = results.filter((r) => r.bad.length > 0);
-  console.log(`${desktop ? "desktop" : "phone"}: ${results.length} checks, ${bad.length} with something left out on the screen`);
+  console.log(`${run}: ${results.length} checks, ${bad.length} with something left out on the screen`);
   for (const r of bad.slice(0, 8)) console.log(`  ${r.label} (zoom ${r.zoom}): ${r.bad.slice(0, 4).join("; ")}`);
   return bad.length > 0;
 }
