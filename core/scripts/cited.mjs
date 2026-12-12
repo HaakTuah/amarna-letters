@@ -19,6 +19,7 @@ import { codexs } from "./review-codex.mjs";
 import { WRITERS } from "./review-writers.mjs";
 import { started } from "./started.mjs";
 import { parseBounded } from "./guards.mjs";
+import { own } from "./own-mend.mjs";
 
 export const HEADING = "The rules each role cites";
 // Each opener of labels.json that names a role, with that role's file's name (roles/).
@@ -39,7 +40,7 @@ const MOST = 5;
 // A line that is a heading alone, or a lead in bold alone: a text's frame, which cites nothing. Only a short line is
 // read so, and a carried line is read only to a length a count's line keeps to, so that no long line of a text, which
 // anyone the host lets write may give, costs the look's job more than a moment.
-const HEADING_LINE = /^\s*(?:#{1,6}\s.*|\*\*[^*]+\*\*:?)\s*$/u;
+const HEADING_LINE = /^\s*(?:#{1,6}\s.*(?:[\n\r\u2028\u2029]\s*)?|\*\*[^*]+\*\*:?\s*)$/u;
 const HEADING_MAX = 300, LINE_MAX = 4096;
 const heading = l => l.length <= HEADING_MAX && HEADING_LINE.test(l);
 
@@ -181,7 +182,7 @@ export function citedFrom(text, known) {
     if ((m = /^- Read: the descriptions of (\d{1,7}) pull requests merged in (\d{4}-\d\d) and (\d{1,7}) comments written in it /u.exec(l))) out.push(`cited in ${m[2]}, of ${m[1]} pull requests and ${m[3]} comments`);
     else if ((m = /^- (builder|design|orchestrator|reviewer|stand-in|auditor): no text\.$/u.exec(l))) out.push(`${m[1]} no text`);
     else if ((m = /^- (builder|design|orchestrator|reviewer|stand-in|auditor): (\d{1,7}) texts, (\d{1,7}) citing a rule, (\d{1,5}) rules cited; of the (\d{1,5}) it reads at its start, (\d{1,5}) not cited(?:; the most cited: (.+))?\.$/u.exec(l))) {
-      const most = [...(m[7] ?? "").matchAll(/(.+?) \((\d{1,7})\)(?:, |$)/gu)].filter(x => known.has(x[1])).map(x => `${x[1]} (${x[2]})`);
+      const most = [...(m[7] ?? "").matchAll(/(.+?) \((\d{1,7})\)(?:, |$)/guy)].filter(x => known.has(x[1])).map(x => `${x[1]} (${x[2]})`);
       out.push(`${m[1]} ${m[3]} of ${m[2]} texts citing ${m[4]} rules, ${m[6]} of the ${m[5]} it reads at its start not cited${most.length ? `, the most: ${most.join(", ")}` : ""}`);
     }
   }
@@ -192,7 +193,7 @@ if (started(import.meta.url)) {
   const args = process.argv.slice(2), at = f => args[args.indexOf(f) + 1];
   const repo = at("--repo"), month = at("--month");
   if (!/^[\w-]+\/[\w.-]+$/u.test(repo ?? "") || !/^\d{4}-(?:0[1-9]|1[0-2])$/u.test(month ?? "")) {
-    console.error("FAIL: it takes --repo owner/name and --month YYYY-MM. Mend: name the repository and the month to count, as `node scripts/cited.mjs --repo owner/name --month 2026-10`");
+    console.error(own`FAIL: it takes --repo owner/name and --month YYYY-MM. Mend: name the repository and the month to count, as \`node scripts/cited.mjs --repo owner/name --month 2026-10\``);
     process.exitCode = 1;
   } else console.log(report({ repo, month }).join("\n"));
 }

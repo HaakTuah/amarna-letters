@@ -16,6 +16,7 @@
 // file is read by steps of its own, with no pattern that backtracks: anyone who opens a pull request writes the file.
 // pr-description.mjs, beside this file, asks it; its own test, milestones-test.mjs. Node's own modules only.
 import { ITEM, MOST, closes, shown } from "./done-when.mjs";
+import { own } from "./own-mend.mjs";
 
 export const WORD = "Milestone", TRY = "What the owner can try";
 const lines = text => String(text ?? "").split(/\r\n|\r|\n/u);
@@ -57,10 +58,12 @@ export function milestonesOf(text) {
 }
 
 // The faults of a file's milestones' form, each { key, what }: a heading that names no item, or has no line under it.
-export function formFaults(text) {
+// `what` ends with the check's own mend, then a space and `where` (the rule's place): a value put in after the mend, so
+// the mend's field (own-mend.mjs) holds the check's words and quotes `where` as data.
+export function formFaults(text, where) {
   return milestonesOf(text).flatMap(m => [
-    ...(m.item ? [] : [{ key: `none ${m.words}`, what: `the milestone's heading "${shown(m.words)}" names no issue. Mend: name in it the milestone's issue ("#<n>"), filing one that says the state the owner can use and try there and what is judged there` }]),
-    ...(m.item && !m.lines.length ? [{ key: `empty ${m.item}`, what: `the milestone ${m.item} has no line under its heading. Mend: where this pull request takes out its last line, it reaches the milestone: take the heading out too, close its issue here ("Fixes ${m.item}") and name it under "${TRY}"; where lines still lead to it, put them under it` }] : []),
+    ...(m.item ? [] : [{ key: `none ${m.words}`, what: own`the milestone's heading "${shown(m.words)}" names no issue. Mend: name in it the milestone's issue ("#<n>"), filing one that says the state the owner can use and try there and what is judged there ${where}` }]),
+    ...(m.item && !m.lines.length ? [{ key: `empty ${m.item}`, what: own`the milestone ${m.item} has no line under its heading. Mend: where this pull request takes out its last line, it reaches the milestone: take the heading out too, close its issue here ("Fixes ${m.item}") and name it under "${TRY}"; where lines still lead to it, put them under it ${where}` }] : []),
   ]);
 }
 
@@ -94,26 +97,26 @@ const names = (text, item) => [...String(text ?? "").matchAll(ITEM)].some(m => m
 export function milestoneMends({ body, queue, read, at = "", already = new Set() }) {
   const mends = [], notes = [], where = `(${at}tasks/planning.md)`;
   const before = milestonesOf(queue?.before), after = milestonesOf(queue?.after);
-  const stood = new Set(formFaults(queue?.before).map(f => f.key));
-  for (const f of formFaults(queue?.after)) if (!stood.has(f.key)) mends.push(`${f.what} ${where}`);
+  const stood = new Set(formFaults(queue?.before, where).map(f => f.key));
+  for (const f of formFaults(queue?.after, where)) if (!stood.has(f.key)) mends.push(f.what);
   const had = new Set(before.map(m => m.item).filter(Boolean)), has = new Set(after.map(m => m.item).filter(Boolean));
   const closed = new Set(closes(body).filter(i => had.has(i) || has.has(i)));
   const added = [...has].filter(i => !had.has(i)), gone = [...had].filter(i => !has.has(i) && !closed.has(i));
   // (each item read costs calls on the run's token, and anyone who opens a pull request writes what names them)
   const fresh = new Set([...added, ...gone].filter(i => !already.has(i)));
-  if (fresh.size + already.size > MOST) return { mends: [...mends, `this pull request adds or takes out ${added.length + gone.length} milestones' headings, which with the ${already.size} items it queues or closes are more than the ${MOST} the description check reads. Mend: split it into pull requests that each add, take out, queue or close ${MOST} or fewer ${where}`], notes };
+  if (fresh.size + already.size > MOST) return { mends: [...mends, own`this pull request adds or takes out ${added.length + gone.length} milestones' headings, which with the ${already.size} items it queues or closes are more than the ${MOST} the description check reads. Mend: split it into pull requests that each add, take out, queue or close ${MOST} or fewer ${where}`], notes };
   const stateOf = item => {
     const got = read(item);
-    if (got?.limited) { mends.push(`${item} could not be read: GitHub's rate limit for this repository's token was reached. Mend: run the check again once the hour turns (re-run its job), or later ${where}`); return null; }
+    if (got?.limited) { mends.push(own`${item} could not be read: GitHub's rate limit for this repository's token was reached. Mend: run the check again once the hour turns (re-run its job), or later ${where}`); return null; }
     if (!got) { notes.push(`${item} could not be read, so nothing is asked of it as a milestone`); return null; }
     return String(got.state ?? "");
   };
-  for (const item of added) if (stateOf(item) === "closed") mends.push(`the milestone's heading this pull request adds names ${item}, which is closed. Mend: name the milestone's open issue, filing one where none stands ${where}`);
-  for (const item of gone) if (stateOf(item) === "open") mends.push(`this pull request takes out the heading of the milestone ${item}, whose issue stays open. Mend: where it reaches the milestone, close it here ("Fixes ${item}") and name it under "${TRY}"; where the milestone is dropped, close its issue first, saying why; where it is renamed, keep its issue in the heading ${where}`);
+  for (const item of added) if (stateOf(item) === "closed") mends.push(own`the milestone's heading this pull request adds names ${item}, which is closed. Mend: name the milestone's open issue, filing one where none stands ${where}`);
+  for (const item of gone) if (stateOf(item) === "open") mends.push(own`this pull request takes out the heading of the milestone ${item}, whose issue stays open. Mend: where it reaches the milestone, close it here ("Fixes ${item}") and name it under "${TRY}"; where the milestone is dropped, close its issue first, saying why; where it is renamed, keep its issue in the heading ${where}`);
   const tried = under(body, TRY);
   for (const item of closed) {
-    if (has.has(item)) mends.push(`this pull request closes ${item}, a milestone's issue, and leaves its heading in the progress file. Mend: take the heading out, any line still under it moved under the next milestone ${where}`);
-    if (!names(tried, item)) mends.push(`this pull request closes ${item}, a milestone's issue, and does not name it under "${TRY}". Mend: name ${item} there, with what the owner can now use and try from start to finish ${where}`);
+    if (has.has(item)) mends.push(own`this pull request closes ${item}, a milestone's issue, and leaves its heading in the progress file. Mend: take the heading out, any line still under it moved under the next milestone ${where}`);
+    if (!names(tried, item)) mends.push(own`this pull request closes ${item}, a milestone's issue, and does not name it under "${TRY}". Mend: name ${item} there, with what the owner can now use and try from start to finish ${where}`);
   }
   return { mends, notes };
 }

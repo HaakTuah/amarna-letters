@@ -4,26 +4,36 @@
 // description it is about to write, so that a failure is mended before the host runs them. It makes the merge the
 // host's run checks, the branch's commit merged into the base in a worktree of its own outside the repository, and runs
 // there what the host runs on it:
-//   - in the core's own repository (no core manifest at its root), the steps of own-description.yml's job and size.yml's
+//   - in the core's own repository (coreItself: a manifest at its root does not make it a project, #1821), the steps of own-description.yml's job and size.yml's
 //     as they stand, each with the values the host would give it (EXPRESSIONS) and the description read from the file;
 //     a step that reads the pull request's comments (a raise of a cap, its "Leanness check:") is the host's alone, and
 //     said so;
-//   - in a project, its copy's checks.mjs, with the parts copies (the reading-size check among them) and description,
-//     as its own job runs them.
+//   - in a project, its copy's checks.mjs, the parts copies (the reading-size check among them) and description, each
+//     with the inputs the project's own calls to the core's workflows give it (--from-calls), and never the package
+//     checks, which install or restore the change's packages.
 // It runs the branch's own steps with the session's environment, so it is for the builder's own branch, never another's.
+// It fails a repository that tracks both the core's own script and a manifest with a "Core:" line (core-both.mjs, #1843).
 // Only committed work is read: what is not committed is said, never read. The worktree and its merge go once it ends;
 // the merge's author is a name of this script's, no one's. Git and Node's own modules, and the YAML reader.
 //
 //   node core/scripts/before-ready.mjs <a file that holds the description> [--base <rev>] [--created <the PR's opening, ISO>]
 //        (in the core's own repository: node scripts/before-ready.mjs ...; the base: origin/main, fetched, by default)
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MANIFEST, corePath } from "./core-path.mjs";
-import { MEND } from "./mend.mjs";
+import { fileURLToPath } from "node:url";
+import { bothSignals } from "./core-both.mjs";
+import { MANIFEST, coreItself, corePath } from "./core-path.mjs";
+import { readOwn } from "./own-read.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
+import { hostTime } from "./pr-waits.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec, gitSync } from "./git-entry.mjs";
+import { own, ownParts } from "./own-mend.mjs";
+import { withoutMark } from "./guards.mjs";
+guardProcess();
 
 // The jobs the host runs on the core's own pull requests that this reads: own-description.yml's and size.yml's.
 export const JOBS = [[".github/workflows/own-description.yml", "own-description"], [".github/workflows/size.yml", "size"]];
@@ -36,12 +46,17 @@ export const EXPRESSIONS = {
   "github.token": () => process.env.GH_TOKEN ?? "",
   "github.event_name == 'pull_request' && 'HEAD^1' || ''": () => "HEAD^1",
   "github.event_name == 'pull_request'": () => "true",
+  "github.base_ref == 'main'": v => String(v.baseRef === "main"), // (hidden.mjs's emptiness step: a pull request into main alone; the base `--base` names, as the host's base_ref)
+  "always()": () => "true", // (the host runs a step that says so whatever came before, on a pull request too: #1890)
 };
-// A step the host alone can run: it reads the pull request's comments, through files its first step puts by.
-const HOSTS = /\$RUNNER_TEMP\b/u;
+// A step the host alone can run: it reads the pull request's comments, through files its first step puts by, or
+// another job's result (own-description.yml's step on the job bugs, which runs a bug's tests on the base).
+const HOSTS = /\$RUNNER_TEMP\b|\$\{\{\s*needs\./u;
 
-const fail = (what, mend) => { console.error(`FAIL ${what} ${MEND}${mend}`); process.exit(1); };
-const expr = /\$\{\{\s*(.*?)\s*\}\}/gu;
+const fail = (what, mend) => { console.error(own`FAIL ${what} Mend: ${mend}`); process.exit(1); };
+// (an expression's words between `${{` and `}}`, the blanks around them left out: each blank read once, a run inside
+// the words kept only where words follow it)
+const expr = /\$\{\{\s*(?!\s)((?:(?!\}\})\S|[^\S\n\r\u2028\u2029]+(?!\}\})(?=\S))*)\s*\}\}/gu;
 
 // The steps of the core's two jobs as this runs them: { name, run, env } with each value given, or { name, host: true }
 // for a step the host alone runs; one whose expression stands nowhere in EXPRESSIONS throws, its mend with it.
@@ -49,13 +64,13 @@ export function stepsOf(top, values) {
   const out = [];
   for (const [file, job] of JOBS) {
     let steps;
-    try { steps = parseYaml(fs.readFileSync(path.join(top, file), "utf8")).jobs[job].steps; } catch (e) { throw new Error(`${file}'s job ${job} could not be read (${e.message}). ${MEND}run this from the core's own repository, its workflows as the default branch holds them.`); }
+    try { steps = parseYaml(readOwn(path.join(top, file), { root: top })).jobs[job].steps; } catch (e) { throw new Error(own`${file}'s job ${job} could not be read (${e.message}). Mend: run this from the core's own repository, its workflows as the default branch holds them.`); }
     for (const s of steps) {
       if (typeof s.run !== "string") continue;
       const name = `${file.slice(file.lastIndexOf("/") + 1)}: ${s.name ?? s.run.split("\n")[0]}`;
       if (HOSTS.test(s.run) || Object.values(s.env ?? {}).some(v => HOSTS.test(String(v)))) { out.push({ name, host: true }); continue; }
       const given = text => String(text).replace(expr, (all, e) => {
-        if (!(e in EXPRESSIONS)) throw new Error(`the step "${name}" holds \${{ ${e} }}, which this script does not know the value of. ${MEND}add it to EXPRESSIONS in scripts/before-ready.mjs with the value the host gives it on a pull request, or run the step on the host.`);
+        if (!(e in EXPRESSIONS)) throw new Error(own`the step "${name}" holds \${{ ${e} }}, which this script does not know the value of. Mend: add it to EXPRESSIONS in scripts/before-ready.mjs with the value the host gives it on a pull request, or run the step on the host.`);
         return EXPRESSIONS[e](values);
       });
       if (s.if !== undefined && given(s.if).trim() !== "true") continue;
@@ -68,10 +83,13 @@ export function stepsOf(top, values) {
 // The repository's owner and name, as the host names it, from the address of origin, for the checks that read the host.
 function repoOf(top) {
   if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
-  try { return /([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(\.git)?\/?$/u.exec(execFileSync("git", ["-C", top, "remote", "get-url", "origin"], { encoding: "utf8" }).trim())?.[1] ?? ""; } catch { return ""; }
+  try { return /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(\.git)?\/?$/u.exec(gitExec(["-C", top, "remote", "get-url", "origin"], { encoding: "utf8" }).trim())?.[1] ?? ""; } catch { return ""; }
 }
 
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+// Whether gh can read the repository the description's line checks ask the host about.
+const answers = env => Boolean(env.GITHUB_REPOSITORY) && spawnSync("gh", ["api", `repos/${env.GITHUB_REPOSITORY}`], { env, stdio: "ignore" }).status === 0;
+
+const git = (cwd, ...a) => gitExec(["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const FLAGS = ["--base", "--created"];
 
 // What it was given: { file, body, created, baseName }, or it fails saying how it is run.
@@ -80,10 +98,11 @@ function given(args) {
   const file = args.find((a, i) => !a.startsWith("--") && !FLAGS.includes(args[i - 1]));
   if (!file || args.some(a => a.startsWith("--") && !FLAGS.includes(a)) || FLAGS.some(f => args.includes(f) && !at(f))) fail("this script takes a file that holds the description, and at most --base <rev> and --created <time>.", "run node core/scripts/before-ready.mjs <a file that holds the description> [--base <rev>] [--created <the pull request's opening, ISO>].");
   let body;
-  try { body = fs.readFileSync(file, "utf8"); } catch { fail(`${file} cannot be read.`, "write the description you are about to give the pull request into a file, and give its path."); }
-  const created = at("--created") ?? new Date().toISOString();
-  if (Number.isNaN(Date.parse(created))) fail(`--created ${created} is no time.`, "give the pull request's opening as GitHub gives it, such as 2026-11-28T09:00:00Z, or leave it out for now.");
-  return { body, created, baseName: at("--base") };
+  try { body = readOwn(file, { root: path.dirname(file) }); } catch { fail(`${file} cannot be read.`, "write the description you are about to give the pull request into a file, and give its path."); }
+  const opened = at("--created") ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(opened))) fail(`--created ${opened} is no time.`, "give the pull request's opening as GitHub gives it, such as 2026-11-28T09:00:00Z, or leave it out for now.");
+  // (in the form the host gives it, whole seconds, which the description check needs to ask its lines at all: #1855)
+  return { body, created: hostTime(opened), baseName: at("--base") };
 }
 
 // The repository's top, the base's commit and the head's; origin/main fetched where no base is given.
@@ -95,21 +114,33 @@ function commits(baseName) {
   try { return { top, name, base: git(top, "rev-parse", "--verify", "-q", `${name}^{commit}`).trim(), head: git(top, "rev-parse", "HEAD").trim() }; } catch { fail(`${name} is no commit here.`, "fetch the branch the pull request merges into (git fetch origin main), or give its commit with --base."); }
 }
 
+// Where a step asks what this script does not know, the script run here may be older than the merge's workflows: the
+// merge's own copy of it, which the host's run would use, differs from this one when the base moved past the branch
+// (#1890). Then the failure's own mend is to bring the branch up to date before adding what the base knows.
+function behind(tree) {
+  try {
+    const here = fileURLToPath(import.meta.url);
+    return readOwn(path.join(tree, "scripts", "before-ready.mjs"), { root: tree }) !== readOwn(here, { root: path.dirname(here) });
+  } catch { return false; }
+}
+
 // The checks the host runs, in the merge's worktree `tree`; the names of those that failed.
 function checks({ tree, scratch, project, body, env }) {
   const failed = [];
   const run = (name, cmd, cmdArgs, more = {}) => {
     console.log(`== ${name}`);
-    if (spawnSync(cmd, cmdArgs, { cwd: tree, env: { ...env, ...more }, stdio: ["ignore", "inherit", "inherit"] }).status !== 0) failed.push(name);
+    // (a step runs the project's code, which the core did not write, so it is given no mark: own-mend.mjs)
+    if (spawnSync(cmd, cmdArgs, { cwd: tree, env: { ...withoutMark(env), ...more }, stdio: ["ignore", "inherit", "inherit"] }).status !== 0) failed.push(name);
   };
   if (project) {
     const text = path.join(scratch, "description.md");
     fs.writeFileSync(text, body);
-    run("the copies and description checks (checks.mjs)", process.execPath, [path.join(tree, corePath(tree) || "core/", "scripts/checks.mjs"), "copies", "description", "--description", text, "--base", "HEAD^1"]);
+    run("the copies and description checks (checks.mjs)", process.execPath, [path.join(tree, corePath(tree) || "core/", "scripts/checks.mjs"), "copies", "description", "--from-calls", "--description", text, "--base", "HEAD^1"]);
     return failed;
   }
   let steps;
-  try { steps = stepsOf(tree, { body, created: env.PR_CREATED, base: env.BASE_SHA }); } catch (e) { console.error(`FAIL ${e.message}`); return ["the steps"]; }
+  try { steps = stepsOf(tree, { body, created: env.PR_CREATED, base: env.BASE_SHA, baseRef: env.BASE_REF }); } catch (e) { const { what, mend } = ownParts(e.message); console.error(mend !== null && behind(tree) ? own`FAIL ${what}. The script run here is not the merge's own, which differs from it, so the base may have moved past this branch and know it already (or this file holds an edit not committed). Mend: bring the branch up to date with the base, a merge made here is enough, commit what is changed, and run this again; if it fails the same: ${mend}` : `FAIL ${e.message}`); return ["the steps"]; }
+  if (!answers(env)) console.log(own`note gh could not read the repository, so every line check of the description that reads the base through GitHub was not run: each says so below as \"is not asked here\", and the host runs it. Mend: give gh a token that reads the repository (GH_TOKEN, or gh auth login) and run this again`);
   for (const s of steps) {
     if (s.host) { console.log(`== ${s.name}\nnote read on the host alone, from the pull request's comments: a raise of a cap there asks its "Leanness check:" comment`); continue; }
     const script = path.join(scratch, "step.sh");
@@ -123,17 +154,19 @@ function checks({ tree, scratch, project, body, env }) {
 export function main(args) {
   const { body, created, baseName } = given(args);
   const { top, name, base, head } = commits(baseName);
+  const both = bothSignals(top);
+  if (both) { console.error(`FAIL ${both}`); return ["the repository"]; }
   if (git(top, "status", "--porcelain", "--untracked-files=no").trim()) console.log("note what is not committed is not read: the checks read the branch's commit, as the host does");
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "before-ready-")), tree = path.join(scratch, "merge");
   try {
-    try { git(top, "worktree", "add", "-q", "--detach", tree, base); } catch (e) { console.error(`FAIL git could not make a worktree for the merge (${String(e.stderr ?? e.message).trim()}). ${MEND}free the disk or the worktree git names (git worktree prune), and run this again.`); return ["the worktree"]; }
-    const merge = spawnSync("git", ["-C", tree, "-c", "user.name=before-ready", "-c", "user.email=before-ready@example.invalid", "-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "--no-edit", head], { encoding: "utf8" });
-    if (merge.status !== 0) { console.error(`FAIL the branch does not merge into ${name} without a conflict. ${MEND}bring the branch up to date with ${name}, mend the conflict, commit, and run this again.`); return ["the merge"]; }
-    const env = { ...process.env, PR_BODY: body, PR_CREATED: created, BASE_SHA: base, GITHUB_REPOSITORY: repoOf(top) };
-    return checks({ tree, scratch, project: fs.existsSync(path.join(top, MANIFEST)), body, env });
+    try { git(top, "worktree", "add", "-q", "--detach", tree, base); } catch (e) { console.error(own`FAIL git could not make a worktree for the merge (${String(e.stderr ?? e.message).trim()}). Mend: free the disk or the worktree git names (git worktree prune), and run this again.`); return ["the worktree"]; }
+    const merge = gitSync(["-C", tree, "-c", "user.name=before-ready", "-c", "user.email=before-ready@example.invalid", "-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "--no-edit", head], { encoding: "utf8" });
+    if (merge.status !== 0) { console.error(own`FAIL the branch does not merge into ${name} without a conflict. Mend: bring the branch up to date with ${name}, mend the conflict, commit, and run this again.`); return ["the merge"]; }
+    const env = { ...process.env, PR_BODY: body, PR_CREATED: created, BASE_SHA: base, BASE_REF: name.replace(/^(refs\/(remotes\/origin|heads)|origin)\//u, ""), GITHUB_REPOSITORY: repoOf(top) };
+    return checks({ tree, scratch, project: fs.existsSync(path.join(top, MANIFEST)) && !coreItself(top), body, env });
   } finally {
-    spawnSync("git", ["-C", top, "worktree", "remove", "--force", tree], { stdio: "ignore" });
-    spawnSync("git", ["-C", top, "worktree", "prune"], { stdio: "ignore" });
+    gitSync(["-C", top, "worktree", "remove", "--force", tree], { stdio: "ignore" });
+    gitSync(["-C", top, "worktree", "prune"], { stdio: "ignore" });
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }

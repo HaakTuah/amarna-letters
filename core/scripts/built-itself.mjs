@@ -11,12 +11,15 @@
 // message, up to MESSAGE characters, and its changed paths, NUL-separated; each git call stopped at 60 s. A commit
 // dated past the look's own time, as a skewed clock or a forged date leaves it, is not read. It prints a commit's short
 // hash, the session and a count, never a message or a path. Node's own modules, git and gh.
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import { progressOf } from "./done-when.mjs";
 import { aRepository, oneLine } from "./guards.mjs";
 import { LOOK_HOURS, TERM_HOURS, chosenIssue, entriesOf, hostOf } from "./lease.mjs";
 import { timeOf } from "./moment.mjs";
+import { ownText } from "./own-read.mjs";
+import { andHidden } from "./hidden.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+guardProcess();
 
 export const TITLE = "The orchestrator's session committed more than the queue";
 export const COMMITS = 500;
@@ -27,7 +30,7 @@ const iso = t => new Date(t).toISOString().replace(/\.\d{3}Z$/u, "Z");
 
 // git in the folder `dir`: its output, or null where it failed, printed past its buffer or ran past its time.
 export const gitIn = dir => (...args) => {
-  const r = spawnSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 24, timeout: 60000 });
+  const r = gitSync(args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 24, timeout: 60000 });
   return r.status === 0 && !r.error ? r.stdout : null;
 };
 
@@ -38,8 +41,8 @@ export const sessionsOf = message => String(message ?? "").split(/\r?\n/u)
 // The progress file's path: the manifest's slot, or in the core, where no manifest stands, AGENTS.md's.
 function progressHere(manifest, dir) {
   if (manifest !== null && manifest !== undefined) return progressOf(manifest);
-  const file = `${dir}/AGENTS.md`, st = fs.lstatSync(file, { throwIfNoEntry: false });
-  return progressOf(st?.isFile() && st.size <= MOST ? fs.readFileSync(file, "utf8") : "");
+  const read = f => ownText(`${dir}/${f}`, { root: dir, bound: MOST, linked: false });
+  return progressOf(andHidden(dir, "AGENTS.md", read("AGENTS.md"), read) ?? "");
 }
 
 // The commits from `since` to `until` (times in milliseconds, `until` given a few minutes' slack for a clock's skew) that

@@ -7,11 +7,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { coreText } from "./own-read.mjs";
 import { runWorkflow } from "./workflow-run.mjs";
 import { npmCacheCopy, root, scratchDir } from "./scratch-core.mjs";
 
 export function nugetScratch(prefix) {
-  const workflow = fs.readFileSync(path.join(root, ".github/workflows/nuget.yml"), "utf8");
+  const workflow = coreText(".github/workflows/nuget.yml");
   const tmp = scratchDir(prefix);
   const home = path.join(tmp, "home");
   fs.mkdirSync(path.join(home, "AppData", "Roaming"), { recursive: true });
@@ -55,7 +56,7 @@ export function nugetScratch(prefix) {
     fs.writeFileSync(event, JSON.stringify(github.event));
     const [job] = runWorkflow(workflow, { inputs: { config: "checks/licences.json" }, github, base: { ...env, GITHUB_EVENT_PATH: event }, workspace: () => dir, uses: { "actions/checkout": () => {}, "actions/setup-node": () => {} }, temp: tmp });
     const out = job.steps.map(x => x.out).join("");
-    return { passed: job.passed, ran: [...out.matchAll(/^== (.+)$/gm)].map(m => m[1].trim()), out };
+    return { job, passed: job.passed, ran: [...out.matchAll(/^== (.+)$/gm)].map(m => m[1].trim()), out };
   };
   return { tmp, env, git, sdk, tfm, project, whole, version };
 }

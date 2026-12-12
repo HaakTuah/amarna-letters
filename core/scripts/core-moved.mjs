@@ -17,9 +17,13 @@ import path from "node:path";
 import { aRepository } from "./guards.mjs";
 import { CORE } from "./core-address.mjs";
 import { readCore } from "./core-path.mjs";
+import { readOwn } from "./own-read.mjs";
 import { fetchCore, followsOf, greenMain, hostSaid, newestRelease, ownerOf, past, staysAt } from "./releases.mjs";
 import { started } from "./started.mjs";
 import { lookOnlyOnPath } from "./workflow-run.mjs";
+import { guardProcess } from "./revision.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 // (gh, started here in the project's own clone, is looked for on the PATH alone, as are the
 // programs what it imports starts in this process, git among them: workflow-run.mjs)
@@ -140,14 +144,14 @@ function settle(what, { pin, manifest, repo, open, found }) {
 
 function main(dry) {
   let manifest;
-  try { manifest = fs.readFileSync("core-manifest.md", "utf8"); } catch { fail("run it from a project's root, beside core-manifest.md"); }
+  try { manifest = readOwn("core-manifest.md"); } catch { fail("run it from a project's root, beside core-manifest.md"); }
   const pin = pinHere(manifest, fail);
   if (!pin) return;
   const follows = followsOf(manifest, host);
   if (!follows) fail("core-manifest.md does not say what the project follows: its *follows* row is `main` or `releases`, once, or left out where the owner's account is read: its one row, or the repository's own account where the host says a person holds it");
   const found = newestOf(follows, pin, manifest);
   const repo = process.env.GITHUB_REPOSITORY;
-  if (!dry && !aRepository(repo)) fail("GITHUB_REPOSITORY names no repository as <owner>/<name>. Mend: run the check in the workflow, where GitHub sets it, or with --dry");
+  if (!dry && !aRepository(repo)) fail(own`GITHUB_REPOSITORY names no repository as <owner>/<name>. Mend: run the check in the workflow, where GitHub sets it, or with --dry`);
   const open = dry ? null : openIssue(run("gh", ["api", "--paginate",
     `repos/${repo}/issues?state=open&labels=enhancement&per_page=100`,
     "--jq", ISSUES]));

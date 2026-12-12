@@ -9,20 +9,26 @@
 // where the way gives it"; #397), --states names a JSON file of each lane's pull request number or branch to its state,
 // one of STATES: a lane given there is printed by that state and never judged by the clock. Then it names each lane at
 // its fourth round of review or past it (tasks/reviews.md, point 6, "Loops end by themselves"; #1182), with the mend
-// and the files a finding of such a round names that are unchanged since an earlier round (review-rounds.mjs, loopOf).
-// It prints one line when none has stalled and one when none is in a loop, reads only, posts nothing and always exits
+// and the files a finding of such a round names that are unchanged since an earlier round (review-rounds.mjs, loopOf),
+// and each lane with a round asked after one that found nothing blocking (tasks/reviews.md, point 5, "Cleared reviews
+// end the edits"; afterCleared), for the orchestrator to ask its builder why. It prints one line when none has stalled and one when none is in a loop, reads only, posts nothing and always exits
 // 0 where it could read: what to do with a stalled lane stays the orchestrator's. gh and Node's own modules.
 //
 //   node core/scripts/stalled.mjs [--hours N] [--repo owner/name] [--states <file>]
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
+import path from "node:path";
 import { REPO } from "./core-cost.mjs";
-import { parseBounded } from "./guards.mjs";
+import { jsonWithin, parseBounded } from "./guards.mjs";
+import { readOwn } from "./own-read.mjs";
 import { read } from "./queue.mjs";
 import { reviewEvents } from "./review-comments.mjs";
-import { LOOP, loopLines, loopOf, roundsOf } from "./review-rounds.mjs";
+import { LOOP, afterCleared, loopLines, loopOf, roundHeads } from "./review-rounds.mjs";
 import { timeOf } from "./moment.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // A description's hand-off note: a line that opens "Hand-off:", bare, bold, a heading or an item of a list.
 export const HAND_OFF = /^(?:[-*] |#{1,6} )?(?:\*\*)?Hand-off:/mu;
@@ -42,10 +48,9 @@ const STATES_MAX = 1 << 20;
 // The states a way reported, as `text` gives them (a JSON object of a pull request's number or a branch to one of
 // STATES): a Map of each key to its state, or { problem } saying what is wrong and its mend.
 export function readStates(text) {
-  const mend = `Mend: write the file as one JSON object of each lane's pull request number or branch to ${STATES.slice(0, -1).join(", ")} or ${STATES.at(-1)}, as the way reports it, and no larger than ${STATES_MAX} bytes`;
-  if (typeof text !== "string" || text.length > STATES_MAX) return { problem: `the states given are no text, or past ${STATES_MAX} bytes. ${mend}` };
-  let value;
-  try { value = parseBounded(text); } catch (e) { return { problem: `the states given cannot be read as JSON (${plain(e.message).slice(0, 200)}). ${mend}` }; }
+  const mend = ownMend`Mend: write the file as one JSON object of each lane's pull request number or branch to ${STATES.slice(0, -1).join(", ")} or ${STATES.at(-1)}, as the way reports it, and no larger than ${STATES_MAX} bytes`;
+  const { value, problem } = jsonWithin(text, { bound: STATES_MAX, what: "the states given", mend });
+  if (problem) return { problem };
   if (!value || typeof value !== "object" || Array.isArray(value)) return { problem: `the states given are no JSON object. ${mend}` };
   const out = new Map();
   for (const [key, state] of Object.entries(value)) {
@@ -58,8 +63,8 @@ export function readStates(text) {
 // The states in the file at `file`, as readStates() reads them, or { problem } where the file cannot be read.
 export function statesIn(file) {
   let text;
-  try { text = fs.statSync(file ?? "").size > STATES_MAX ? null : fs.readFileSync(file, "utf8"); } catch {
-    return { problem: `--states needs a file after it that can be read: ${plain(file ?? "(none)")}. Mend: give the path of the file the way's states were written to` };
+  try { text = readOwn(file, { root: path.dirname(file), bound: STATES_MAX }); } catch {
+    return { problem: ownMend`--states needs a file after it that can be read, of at most ${STATES_MAX} bytes: ${plain(file ?? "(none)")}. Mend: give the path of the file the way's states were written to` };
   }
   return readStates(text);
 }
@@ -170,7 +175,8 @@ export function changedSince(repo, api, sha, head) {
 }
 
 // The lanes, as openPulls gives them, at round LOOP of review or past it (tasks/reviews.md, point 6, "Loops end by
-// themselves"; #1182), each with loopOf's answer, or a problem where its comments, commits or files could not be read.
+// themselves"; #1182), each with loopOf's answer, or a problem where its comments, commits or files could not be read;
+// and those, in a loop or not, with a round asked after one that found nothing blocking (`after`, afterCleared's).
 // The reviews counted are those review-record.mjs counts, posted by `owner`'s account or Codex's. Reads only.
 export function loops(repo, api, pulls, owner) {
   const out = [];
@@ -181,10 +187,14 @@ export function loops(repo, api, pulls, owner) {
       const inline = paged(api, `repos/${repo}/pulls/${p.number}/comments`, `.[] | {in_reply_to_id, at: .created_at, commit_id, original_commit_id, path, user: ${user}, body} | @json`);
       const commits = paged(api, `repos/${repo}/pulls/${p.number}/commits`, ".[] | {sha, at: .commit.committer.date, parents: [.parents[] | {sha}]} | @json", 3);
       const events = reviewEvents(comments, inline, owner);
-      if (roundsOf(events, commits).rounds < LOOP) continue;
+      const heads = roundHeads(events, commits), after = afterCleared(heads);
+      if (heads.length < LOOP) {
+        if (after.length) out.push({ number: p.number, title: p.title, rounds: heads.length, after });
+        continue;
+      }
       const own = new Set(paged(api, `repos/${repo}/pulls/${p.number}/files`, ".[] | .filename | @json"));
       const kept = events.map(e => ({ ...e, files: (e.files ?? []).filter(f => own.has(f)) }));
-      out.push({ number: p.number, title: p.title, ...loopOf(kept, commits, sha => changedSince(repo, api, sha, p.sha)) });
+      out.push({ number: p.number, title: p.title, ...loopOf(kept, commits, sha => changedSince(repo, api, sha, p.sha)), after });
     } catch (e) { out.push({ number: p.number, title: p.title, problem: String(e.message ?? e).split("\n")[0].slice(0, 200) }); }
   }
   return out;
@@ -200,7 +210,7 @@ function main(args) {
   if (!(hours > 0 && hours <= 168)) fail("--hours needs a number of hours above 0 and up to 168 after it");
   let repo = at >= 0 ? args[at + 1] : process.env.GITHUB_REPOSITORY;
   if (!repo) try {
-    repo = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).trim())?.[1];
+    repo = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(gitExec(["remote", "get-url", "origin"], { encoding: "utf8" }).trim())?.[1];
   } catch { /* (no origin) */ }
   if (!REPO.test(repo ?? "")) fail("the repository is not known: give --repo owner/name, or run in a clone of it");
   const api = (path, jq) => execFileSync("gh", ["api", path, "--jq", jq], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 });

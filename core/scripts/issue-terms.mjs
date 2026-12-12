@@ -38,8 +38,14 @@ import path from "node:path";
 import { aLogin } from "./guards.mjs";
 import { repoOf } from "./inbox.mjs";
 import { ghApi, pagesOf } from "./labels.mjs";
+import { EDITED } from "./owner-yes.mjs";
+import { readOwn } from "./own-read.mjs";
 import { writersOf } from "./review-writers.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 export const DAYS = 8;
 export const MARK = "[…]";
@@ -167,7 +173,7 @@ export function clean(all, terms, { edit = editGh, dry = false, gh = ghApi } = {
 // call; one that cannot be read, or whose history runs past its first hundred, is counted unread.
 export function versions(nodes, terms, gh = ghApi) {
   const held = new Set(), unread = new Set();
-  const q = "query($ids:[ID!]!){nodes(ids:$ids){id ...on UserContentEditable{userContentEdits(first:100){pageInfo{hasNextPage}nodes{diff}}}}}";
+  const q = `query($ids:[ID!]!){nodes(ids:$ids){id ...on ${EDITED}{userContentEdits(first:100){pageInfo{hasNextPage}nodes{diff}}}}}`;
   for (let i = 0; i < nodes.length; i += 50) {
     const batch = nodes.slice(i, i + 50);
     let got = null;
@@ -189,7 +195,7 @@ export function versions(nodes, terms, gh = ghApi) {
 // The repository read: GITHUB_REPOSITORY in a job, else the clone's origin.
 function repository() {
   if (process.env.GITHUB_ACTIONS === "true") return /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_REPOSITORY ?? "") ? process.env.GITHUB_REPOSITORY : null;
-  const origin = spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" });
+  const origin = gitSync(["remote", "get-url", "origin"], { encoding: "utf8" });
   return origin.status === 0 ? repoOf(origin.stdout) : null;
 }
 
@@ -199,9 +205,9 @@ export function optionsOf(argv, env) {
   const value = name => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const days = value("--days") === undefined ? DAYS : Number(value("--days"));
   const bad = argv.filter((a, i) => !known.has(a) && !valued.has(a) && !valued.has(argv[i - 1]));
-  if (bad.length || !Number.isSafeInteger(days) || days < 1 || (argv.includes("--terms-file") && !value("--terms-file"))) return { refused: "FAIL issue-terms.mjs was given an option it does not know. Mend: run it with --private, --dry, --days N (a whole number of days) or --terms-file <a file>, or none." };
+  if (bad.length || !Number.isSafeInteger(days) || days < 1 || (argv.includes("--terms-file") && !value("--terms-file"))) return { refused: ownMend`FAIL issue-terms.mjs was given an option it does not know. Mend: run it with --private, --dry, --days N (a whole number of days) or --terms-file <a file>, or none.` };
   const own = argv.includes("--private");
-  if (own && (env.GITHUB_ACTIONS === "true" || env.CI === "true")) return { refused: "FAIL issue-terms.mjs --private names where a term stood, and a runner's log is shared. Mend: run --private only in a terminal of the owner's own, or a session the owner works with; in a job, run it with no option." };
+  if (own && (env.GITHUB_ACTIONS === "true" || env.CI === "true")) return { refused: ownMend`FAIL issue-terms.mjs --private names where a term stood, and a runner's log is shared. Mend: run --private only in a terminal of the owner's own, or a session the owner works with; in a job, run it with no option.` };
   return { days, own, dry: argv.includes("--dry"), file: value("--terms-file") };
 }
 
@@ -224,13 +230,13 @@ function termsFrom(file, env, top) {
   if (file === undefined) return { terms: termsOf(env.TERMS) };
   let real = null;
   try { real = fs.realpathSync.native(file); } catch {}
-  if (real === null) return { refused: "FAIL issue-terms.mjs could not read the file --terms-file names. Mend: give the path of a file of the terms, one a line, kept outside the repository." };
+  if (real === null) return { refused: ownMend`FAIL issue-terms.mjs could not read the file --terms-file names. Mend: give the path of a file of the terms, one a line, kept outside the repository.` };
   // (where the file system is blind to case, as on macOS and Windows, so is the comparison)
   const fold = p => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
-  if (top && (fold(real) === fold(top) || fold(real).startsWith(fold(`${top}${path.sep}`)))) return { refused: "FAIL issue-terms.mjs was given a terms file inside the repository's work tree, where a commit could take it in. Mend: move the file outside the repository, and give its new path." };
-  try { return { terms: termsOf(fs.readFileSync(real, "utf8")) }; } catch { return { refused: "FAIL issue-terms.mjs could not read the file --terms-file names. Mend: give the path of a file of the terms, one a line, kept outside the repository." }; }
+  if (top && (fold(real) === fold(top) || fold(real).startsWith(fold(`${top}${path.sep}`)))) return { refused: ownMend`FAIL issue-terms.mjs was given a terms file inside the repository's work tree, where a commit could take it in. Mend: move the file outside the repository, and give its new path.` };
+  try { return { terms: termsOf(readOwn(real, { root: path.dirname(real) })) }; } catch { return { refused: ownMend`FAIL issue-terms.mjs could not read the file --terms-file names. Mend: give the path of a file of the terms, one a line, kept outside the repository.` }; }
 }
-const workTree = () => { const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }); try { return r.status === 0 ? fs.realpathSync.native(r.stdout.trim()) : null; } catch { return null; } };
+const workTree = () => { const r = gitSync(["rev-parse", "--show-toplevel"], { encoding: "utf8" }); try { return r.status === 0 ? fs.realpathSync.native(r.stdout.trim()) : null; } catch { return null; } };
 
 // The repository's name as GitHub holds it (its full_name), since the addresses read are held to it exactly: an
 // origin written in another case, or before a rename, would leave every row out and the run read as clean. Null where
@@ -263,7 +269,7 @@ export function owe(repo, { changed, refused, carrier = "core/" }, { gh = ghApi,
 // In a job, where it took a term out or could not: the mend, and the issue that tells the owner.
 function told({ at, changed, refused, dry, env, gh, edit, say }) {
   if (!changed.length && !refused.length) return;
-  say(`GitHub keeps each earlier version of a text edited, shown to every reader. Mend: ${privateRun(env)}`);
+  say(ownMend`GitHub keeps each earlier version of a text edited, shown to every reader. Mend: ${privateRun(env)}`);
   if (!dry) say(owe(at, { changed: changed.length, refused: refused.length, carrier: env.CORE_AT ?? "core/" }, { gh, send: edit }));
 }
 
@@ -276,12 +282,12 @@ export function main(argv, { env = process.env, gh = ghApi, edit = editGh, now =
   const { terms } = given;
   if (!terms.length) { say("Personal terms in issues and comments: no terms are given here (TERMS, the Actions secret PERSONAL_TERMS passed to the daily job, or --terms-file), so nothing was read."); return 0; }
   const origin = repo === undefined ? repository() : repo;
-  if (!origin) { console.error("FAIL issue-terms.mjs found no GitHub repository to read here. Mend: run it from a clone whose origin is on GitHub, or in GitHub's job."); return 1; }
+  if (!origin) { console.error(ownMend`FAIL issue-terms.mjs found no GitHub repository to read here. Mend: run it from a clone whose origin is on GitHub, or in GitHub's job.`); return 1; }
   const at = canonical(origin, gh);
-  if (!at) { say("Personal terms in issues and comments: GitHub did not say what the repository is named, so nothing was read. Mend: run it again where gh answers for an account that may read the repository."); return 0; }
+  if (!at) { say(ownMend`Personal terms in issues and comments: GitHub did not say what the repository is named, so nothing was read. Mend: run it again where gh answers for an account that may read the repository.`); return 0; }
   const since = new Date(now.getTime() - days * 86400000).toISOString().replace(/\.\d{3}Z$/u, "Z");
   let all;
-  try { all = texts(at, since, gh); } catch { say("Personal terms in issues and comments: GitHub's issues and comments could not be read here, so nothing was read. Mend: run it again where gh answers for an account that may read them."); return 0; }
+  try { all = texts(at, since, gh); } catch { say(ownMend`Personal terms in issues and comments: GitHub's issues and comments could not be read here, so nothing was read. Mend: run it again where gh answers for an account that may read them.`); return 0; }
   markOutsiders(all, terms, at, gh);
   const { changed, refused } = clean(all, terms, { edit, dry, gh });
   say(`Personal terms in issues and comments: read ${all.length} texts written or edited in the last ${days} days; ${dry ? "would take a term out of" : "took a term out of"} ${changed.length}${refused.length ? `; ${refused.length} that hold one this account may not edit` : ""}.`);

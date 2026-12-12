@@ -3,6 +3,8 @@
 // Node's own modules, and the installed packages.
 import { workerData } from "node:worker_threads";
 import { load } from "./parser.mjs";
+import { guardProcess } from "./revision.mjs";
+guardProcess();
 
 const { port, signal } = workerData;
 const loading = load();
@@ -16,7 +18,9 @@ port.on("message", async ({ url, name, args }) => {
     try {
       const read = (await import(url))[name];
       reply = { result: read(parse, ...args) };
-    } catch (e) { reply = { error: String(e?.message ?? e), kind: "read" }; }
+    // (a fault of the parser's own WebAssembly, as an abort a crafted file sets off, leaves it unable to read any file:
+    // the thread is told to go, and the next call starts another)
+    } catch (e) { reply = { error: String(e?.message ?? e), kind: "read", broken: e instanceof WebAssembly.RuntimeError }; }
   } catch (e) {
     reply = { error: String(e?.message ?? e), kind: "load" };
   }
