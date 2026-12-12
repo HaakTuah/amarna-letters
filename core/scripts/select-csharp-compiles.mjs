@@ -142,7 +142,8 @@ function openTarget(m, attrs, depth) {
 // written to the log, so a target of nothing else brings in no C#. Any other task may write a file the SDK's default
 // "**/*.cs" takes or put an item into Compile, and an <Output> may name any item: each is unknown. The target's own
 // attributes only name it, order it by Before and After, or say when it runs; DependsOnTargets runs other targets, and
-// Inputs, Outputs and Returns hand items on, so they are unknown. A property or item group inside it is no task.
+// Outputs and Returns hand items on, so they are unknown; Inputs is left out because it is read with them (it only says
+// when a target is up to date). A property or item group inside it is no task.
 const TASKS = new Set(["message", "warning", "error"]);
 const TARGET_ATTRIBUTES = new Set(["name", "condition", "beforetargets", "aftertargets", "label"]);
 const TASK_ATTRIBUTES = new Set(["text", "importance", "condition", "code", "file", "helpkeyword", "subcategory", "continueonerror", "linenumber", "columnnumber", "endlinenumber", "endcolumnnumber"]);
@@ -199,14 +200,14 @@ function bringsIn(p, f, cs, known, pace) {
 function wildcardOut(p, f, known, pace) {
   const words = p.split("/"), wild = words.findIndex(w => /[*?]/u.test(w));
   // (Windows drops a word's trailing dots and blanks, so "bin." is bin)
-  if (words.slice(0, -1).some(w => /^(?:bin|obj)$/iu.test(w.replace(/[\s.]+$/u, "")))) return true;
+  if (words.slice(0, -1).some(w => /^(?:bin|obj)$/iu.test(w.replace(/(?<![\s.])[\s.]+$/u, "")))) return true;
   // (each folder the wildcard's path passes through, its depth below the top counted word by word: none outside)
   let depth = path.posix.dirname(f) === "." ? 0 : path.posix.dirname(f).split("/").length;
   for (const w of words) if (w === "..") { if (--depth < 0) return true; } else if (w && w !== ".") depth++;
   if (wild === words.length - 1) return false;
   // (the folder above the wildcard, as git holds it, which Linux reads, and each plain word trimmed as Windows reads
   // it: "lib." and "lib " are lib there)
-  const trimmed = words.slice(0, wild).map(w => (w === "." || w === ".." ? w : w.replace(/[\s.]+$/u, "")));
+  const trimmed = words.slice(0, wild).map(w => (w === "." || w === ".." ? w : w.replace(/(?<![\s.])[\s.]+$/u, "")));
   return [words.slice(0, wild), trimmed].some(above => {
     const at = path.posix.dirname(importPath(f, [...above, "x"].join("/")) ?? "");
     return projectsWithin(known, pace).has(at === "." ? "" : at.toLowerCase());

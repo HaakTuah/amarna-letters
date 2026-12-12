@@ -26,7 +26,6 @@
 // ends with `trial answer: ` and JSON, for release-trial.mjs. The merge's gate gives no argument. Git and Node's own modules only, and gh for the head's pull requests and where no workflow's event says whose
 // account holds the repository (releases.mjs, hostAccount); it changes nothing.
 import "./whole-output.mjs";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -38,10 +37,15 @@ import { asEarlier, plan, unformed } from "./converge.mjs";
 import { BLOCKS, CORE_YML, whole } from "./core-owned.mjs";
 import { WORKFLOW } from "./power.mjs";
 import { fresh, kind } from "./fresh.mjs";
+import { FOLDERS } from "./kit-skills.mjs";
 import { privateOf } from "./host-private.mjs";
 import { headFrom } from "./own-head.mjs";
 import { project } from "./steps.mjs";
 import { lookOnlyOnPath } from "./workflow-run.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // (git and gh, started here in a clone whose head may be another's, are looked for on the PATH alone, before
 // anything runs: workflow-run.mjs)
@@ -53,7 +57,7 @@ if (mode !== undefined && !tried) {
   console.log("not a pure sync: give no argument, or `--trial <the full SHA of the commit tried>` in a release's trial");
   process.exit(2);
 }
-const raw = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
+const raw = (args, cwd) => gitExec(args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 });
 const git = (args, cwd) => raw(args, cwd).trim();
 // the only SHAs a sync may move: the manifest's pin, and a call's to a core workflow (any case, as GitHub reads it)
 const PIN_REF = new RegExp(`^(Core: ${A} at )([0-9a-f]{40})(?=, copied whole under )`, "gu");
@@ -73,7 +77,7 @@ if (hasOrigin) git(["fetch", "-q", "--no-tags", "origin", "refs/heads/main"]);
 else mainRef = "refs/heads/main";
 const base = (() => { try { return git(["merge-base", mainRef, head]); } catch { return null; } })();
 if (!base) {
-  const why = `the project's main (${mainRef === "FETCH_HEAD" ? "fetched from the origin" : "the clone's own branch main, as the clone has no origin"}) shares no commit with the sync's branch, so the sync is not proved against it. Mend: run it in a clone that holds the project's main${mainRef === "FETCH_HEAD" ? "" : " as its branch main"}, with the sync's branch made from it checked out`;
+  const why = ownMend`the project's main (${mainRef === "FETCH_HEAD" ? "fetched from the origin" : "the clone's own branch main, as the clone has no origin"}) shares no commit with the sync's branch, so the sync is not proved against it. Mend: run it in a clone that holds the project's main${mainRef === "FETCH_HEAD" ? "" : " as its branch main"}, with the sync's branch made from it checked out`;
   fail.push(why);
   done("unknown");
 }
@@ -136,7 +140,7 @@ function tracked(sha, to) {
     if (type !== "blob" || f.startsWith(at)) continue;
     const file = join(to, f);
     mkdirSync(dirname(file), { recursive: true });
-    const bytes = execFileSync("git", ["cat-file", "blob", id], { maxBuffer: 1 << 28 });
+    const bytes = gitExec(["cat-file", "blob", id], { maxBuffer: 1 << 28 });
     if (mode === "120000") symlinkSync(bytes.toString("utf8"), file);
     else writeFileSync(file, bytes);
   }
@@ -144,8 +148,11 @@ function tracked(sha, to) {
 
 // Whether the project is private, as the host says it of the checkout's repository, from GitHub's event, gh or a read
 // with no sign-in alone (host-private.mjs); never from a test's stand-in, nor in the merge's gate, that waives the
-// reviews, from an answer given as CORE_PRIVATE. A trial's reading, which proves no merge, takes that answer where the
-// host gave none, as a trial holding no sign-in on a private project must, and says so (#1361, point 16).
+// reviews, from an answer given as CORE_PRIVATE. A trial's reading, which proves no merge, takes that answer, `true` or
+// `false` in that form alone, where the host gave none or could not be asked, the clone's origin, nor that of the clone
+// it was made from, naming no repository on github.com (as a trial clone with no origin), as a trial holding no sign-in
+// on a private project must, and says so (#1361, point 16); where the host answered, its answer stands, whatever
+// CORE_PRIVATE says (#1420).
 function heldPrivate() {
   const held = privateOf(process.cwd(), { env: { ...process.env, CORE_HOST_ANSWERS: "", CORE_PRIVATE: "" } });
   if (!tried || !held.unread || !/^(true|false)$/u.test(process.env.CORE_PRIVATE ?? "")) return held;
@@ -167,13 +174,19 @@ function provedOwned(dir) {
   const unproved = (why) => { for (const f of later) { if (WORKFLOW.test(f)) pinsOnly(f); else fail.push(`${f}: ${why}`); } for (const f of gone) fail.push(`${f}: deleted, ${why}`); };
   const tmp = mkdtempSync(join(tmpdir(), "core-render-")), kits = join(tmp, "kits"), base_ = join(tmp, "project");
   try {
-    const tree = (sha, to) => { mkdirSync(to, { recursive: true }); untar(to, inBare(dir, ["archive", sha, "setup/template"], { encoding: "buffer", maxBuffer: 1 << 28 })); };
+    // (with the kit, the core's folders each tool's file for a module read on need is rendered from, each where the
+    // commit holds it: fresh.mjs renders those files only where the floor stands beside the templates; #1116, point 1)
+    const tree = (sha, to) => {
+      mkdirSync(to, { recursive: true });
+      untar(to, inBare(dir, ["archive", sha, "setup/template"], { encoding: "buffer", maxBuffer: 1 << 28 }));
+      for (const folder of FOLDERS) { try { untar(to, inBare(dir, ["archive", sha, folder], { encoding: "buffer", maxBuffer: 1 << 28 })); } catch { /* (a commit without it renders no such file) */ } }
+    };
     // (a pin whose core holds no kit, or one git cannot read, proves no file outside the copy: never a crash)
     try { tree(pin, join(kits, "now")); } catch { unproved(`the core at ${pin} holds no starter kit to render, so it is not proved what the core's process writes`); return; }
     const older = [...new Set([oldPin, ...pinsBefore("core-manifest.md", pin, dir, base), ...releasesIn(dir).map((r) => r.sha)])].flatMap((sha) => { try { tree(sha, join(kits, sha)); return [join(kits, sha)]; } catch { return []; } });
     // (the project as its main holds it, the copy left out, its manifest the head's, whose one change is the pin, read above)
     mkdirSync(base_);
-    execFileSync("git", ["init", "-q"], { cwd: base_ });
+    gitExec(["init", "-q"], { cwd: base_ });
     tracked(base, base_);
     writeFileSync(join(base_, "core-manifest.md"), raw(["show", `${head}:core-manifest.md`]));
     const p = project(base_), k = kind(p, heldPrivate()), bad = unformed(p, k);
@@ -199,7 +212,7 @@ function provedOwned(dir) {
       const want = write.find((w) => w.to === f);
       const owned = whole(f) || (BLOCKS.includes(f) && onMain(f));
       // (a workflow not written so, by a sync from a copy before the process among them, is held to its pins alone)
-      if (want && owned && execFileSync("git", ["show", `${head}:${f}`], { maxBuffer: 1 << 26 }).equals(Buffer.from(want.text))) continue;
+      if (want && owned && gitExec(["show", `${head}:${f}`], { maxBuffer: 1 << 26 }).equals(Buffer.from(want.text))) continue;
       if (WORKFLOW.test(f)) pinsOnly(f);
       else fail.push(`${f}: not the core's copy, its pin, a workflow's pins or what the core's process writes of the core's own files and parts for the project at ${pin} (converge.mjs)`);
     }
@@ -215,7 +228,7 @@ function provedOwned(dir) {
 function provedGone(dir, write, remove) {
   if (!gone.length) return;
   try { inBare(dir, ["cat-file", "-e", `${pin}:scripts/converge.mjs`]); } catch { for (const f of gone) fail.push(`${f}: deleted, and the core at ${pin} holds no process that takes a file out (scripts/converge.mjs)`); return; }
-  const at_ = (sha) => { try { return execFileSync("git", ["show", `${sha}:${CORE_YML}`], { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+  const at_ = (sha) => { try { return gitExec(["show", `${sha}:${CORE_YML}`], { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
   const folds = write.find((w) => w.to === CORE_YML), headCore = at_(head), baseCore = at_(base);
   const runs = headCore !== null && (folds ? headCore.equals(Buffer.from(folds.text)) : baseCore !== null && headCore.equals(baseCore));
   for (const f of gone) if (!remove.some((r) => r.to === f) || !runs) fail.push(`${f}: deleted, and not a workflow of the core's whose check the one job of the core.yml the core's process at ${pin} ends with runs, which alone it takes out (converge.mjs)`);

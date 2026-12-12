@@ -9,6 +9,7 @@ import { append } from "./code-shape.mjs";
 import { isObject, MARKS, parseConfig } from "./shape-config.mjs";
 import { tolerant } from "./shape-files.mjs";
 import { READERS, unreachedReaders, WHOLE_ON_PARSER } from "./shape-readers.mjs";
+import { own as ownMend } from "./own-mend.mjs";
 
 // ---- the verdict ----
 
@@ -39,6 +40,8 @@ const SAID = {
     "hand the time in, as the rules take it, and test beneath the clock; only where the clock itself is what the test guards, or the test runs under a fake clock it installs (which the check does not tell apart from the real one), list the entry in the baseline with that reason under \"grown\", by its id, and in the pull request"],
   process: n => [`${plural(n, "test starts", "tests start")} another process, where no test of ${n === 1 ? "its" : "their"} file did before`,
     "call the code the process would run from the test itself, beneath the process; only where starting it is what the test guards (a command's own line, its exit code, what it prints), list the entry in the baseline with that reason under \"grown\", by its id, and in the pull request"],
+  "not run": n => [`${plural(n, "test skips", "tests skip")} a case or ${n === 1 ? "says" : "say"} "not run:", so ${n === 1 ? "it" : "they"} may not run, where no test of ${n === 1 ? "its" : "their"} file did before`,
+    "make the test run, or fail where it cannot find what it needs (a tool, a package, a host, a platform), never pass; only where it cannot run everywhere, as a test of one platform or one that needs a tool or a host not every machine has, list the entry in the baseline with that reason under \"grown\" (what it needs), by its id, and in the pull request"],
   clock: n => [`${plural(n, "file", "files")} of the rules ${n === 1 ? "reads" : "read"} the clock or ${n === 1 ? "makes" : "make"} randomness of ${n === 1 ? "its" : "their"} own`, "pass the time and the source of randomness in as arguments, so that the same input gives the same result"],
 };
 
@@ -68,7 +71,7 @@ function fresh({ config, at, self, found, current, base, news, unread }) {
     const readMore = news.filter(id => !left.has(id) && !unread(id) && !excused(id));
     later.push(...news.filter(id => !left.has(id) && unread(id)));
     news = news.filter(id => left.has(id));
-    if (readMore.length) fail.push([`FAIL: ${plural(readMore.length, "breach", "breaches")} that ${base.name} held already ${readMore.length === 1 ? "is" : "are"} not in ${config.baseline}: the config reads more than it did, the baseline was lowered past what stands, or the entry is listed under another id, where a breach stands now. Mend: list them where they stand with SHAPE_BASE=${base.name} node ${self} ${at} --write, and commit the baseline`, ...some(readMore, current)]);
+    if (readMore.length) fail.push([ownMend`FAIL: ${plural(readMore.length, "breach", "breaches")} that ${base.name} held already ${readMore.length === 1 ? "is" : "are"} not in ${config.baseline}: the config reads more than it did, the baseline was lowered past what stands, or the entry is listed under another id, where a breach stands now. Mend: list them where they stand with SHAPE_BASE=${base.name} node ${self} ${at} --write, and commit the baseline`, ...some(readMore, current)]);
   }
   return { fail: [...fail, ...byKind(news, found, current, config)], later, unfollowed };
 }
@@ -84,7 +87,7 @@ function unfollowedNote({ config, at, self, base, unfollowed }) {
 export function byKind(news, found, current, config, also = "") {
   const kinds = new Map();
   for (const id of news) append(kinds, found.entries.get(id).kind, id);
-  return [...kinds].map(([kind, ids]) => { const [what, mend] = SAID[kind](ids.length, config); return [`FAIL: ${what}. Mend: ${mend}${also}`, ...some(ids, current)]; });
+  return [...kinds].map(([kind, ids]) => { const [what, mend] = SAID[kind](ids.length, config); return [ownMend`FAIL: ${what}. Mend: ${mend}${also}`, ...some(ids, current)]; });
 }
 
 // The marks the config raises or drops against the base's: each by the id its reason stands under in "grown".
@@ -97,6 +100,8 @@ function raised(config, old) {
     if (platforms.some(p => on(mark, p) !== undefined && !(on(now, p) <= on(mark, p)))) out.push(`mark: suite ${name}`);
   }
   if (old.wait !== undefined && !(config.wait <= old.wait)) out.push("mark: wait");
+  if (!(config.mergeWait <= old.mergeWait)) out.push("mark: merge-wait");
+  if (!(config.bugAge <= old.bugAge)) out.push("mark: bug-age");
   return out;
 }
 
@@ -166,15 +171,15 @@ function againstBase({ config, at, self, baseline, base, found, then, old, read 
   const was = then && new Map([...then.listed].filter(([id]) => read.has(id) || baseline.listed.has(id)));
   // (the readers a baseline names only grow: one dropped would let what it lists go unlisted while it stands)
   const dropped = (then?.reads ?? []).filter(r => !baseline.reads.includes(r));
-  if (dropped.length) fail.push([`FAIL: ${config.baseline} no longer names ${plural(dropped.length, "reader")} that ${base.name}'s names: ${dropped.join(", ")}. Mend: take "reads" back as ${base.name} holds it (git checkout ${base.name} -- ${config.baseline}), then run node ${self} ${at} --write if the baseline must be lowered`]);
+  if (dropped.length) fail.push([ownMend`FAIL: ${config.baseline} no longer names ${plural(dropped.length, "reader")} that ${base.name}'s names: ${dropped.join(", ")}. Mend: take "reads" back as ${base.name} holds it (git checkout ${base.name} -- ${config.baseline}), then run node ${self} ${at} --write if the baseline must be lowered`]);
   let joined = unclaimed(baseline.listed, was ?? new Map(), config.marks);
   if (joined.length) joined = unclaimedOf(joined, baseline.listed, base.stood(), config.marks).filter(id => !said(baseline.grown, id));
-  if (joined.length) fail.push([`FAIL: ${config.baseline} lists ${plural(joined.length, "entry", "entries")} that ${base.name} neither listed nor held, and the baseline only shrinks. Mend: take each out of the baseline and mend the code as the check then says; only where there is no other way, give each its reason under "grown" in the baseline, by its id, and in the pull request, with a fresh session's word there that it found no other way`, ...some(joined, baseline.listed)]);
+  if (joined.length) fail.push([ownMend`FAIL: ${config.baseline} lists ${plural(joined.length, "entry", "entries")} that ${base.name} neither listed nor held, and the baseline only shrinks. Mend: take each out of the baseline and mend the code as the check then says; only where there is no other way, give each its reason under "grown" in the baseline, by its id, and in the pull request, with a fresh session's word there that it found no other way`, ...some(joined, baseline.listed)]);
   // (once a system is named, a file of code the base did not hold lies in one)
   const loose = Object.keys(config.systems).length ? found.unnamed.filter(f => !(f in base.standing().texts)) : [];
-  if (loose.length) fail.push([`FAIL: ${plural(loose.length, "new file", "new files")} of code ${loose.length === 1 ? "lies" : "lie"} in no system. Mend: put each under the "paths" of the system it belongs to in ${at}, or name its system there, with its paths, the systems it uses and its entrance`, ...loose.slice(0, 20).map(f => `  ${f}`)]);
+  if (loose.length) fail.push([ownMend`FAIL: ${plural(loose.length, "new file", "new files")} of code ${loose.length === 1 ? "lies" : "lie"} in no system. Mend: put each under the "paths" of the system it belongs to in ${at}, or name its system there, with its paths, the systems it uses and its entrance`, ...loose.slice(0, 20).map(f => `  ${f}`)]);
   const unsaid = (old ? raised(config, old) : []).filter(id => !said(baseline.grown, id));
-  if (unsaid.length) fail.push([`FAIL: ${at} raises or drops ${plural(unsaid.length, "mark")} against ${base.name}. Mend: first make the code or the suite fit its mark; only where it cannot, give the raise its reason under "grown" in ${config.baseline}, by the id below, and in the pull request, with a fresh session's word there that it found no other way`, ...unsaid.map(id => `  ${id}`)]);
+  if (unsaid.length) fail.push([ownMend`FAIL: ${at} raises or drops ${plural(unsaid.length, "mark")} against ${base.name}. Mend: first make the code or the suite fit its mark; only where it cannot, give the raise its reason under "grown" in ${config.baseline}, by the id below, and in the pull request, with a fresh session's word there that it found no other way`, ...unsaid.map(id => `  ${id}`)]);
   return fail;
 }
 
@@ -186,6 +191,7 @@ function notesOf(read) {
   if (read.screens) notes.push(`${plural(read.screens, "test file")} of ${read.tests} ${read.screens === 1 ? "opens" : "open"} a screen, a window or a device (tasks/tests.md): each is listed, and a new one fails`);
   if (read.timed) notes.push(`${plural(read.timed, "test file")} of ${read.tests} ${read.timed === 1 ? "reaches" : "reach"} a real clock (tasks/tests.md): each is listed, and a new one fails`);
   if (read.processes) notes.push(`${plural(read.processes, "test file")} of ${read.tests} ${read.processes === 1 ? "starts" : "start"} another process (tasks/tests.md): each is listed, and a new one fails`);
+  if (read.skips) notes.push(`${plural(read.skips, "test file")} of ${read.tests} may not run, skipping a case or saying "not run:" (tasks/tests.md): each is listed, and a new one fails`);
   if (read.noEntrance && read.systems > 1) notes.push(`${plural(read.noEntrance, "system names", "systems name")} no entrance: nothing holds what the others import from ${read.noEntrance === 1 ? "it" : "them"}`);
   return notes;
 }
@@ -227,7 +233,7 @@ function staleOf({ config, at, self, baseline, wrote, gone }) {
   const stale = [...baseline.listed.keys()].filter(gone), n = stale.length, they = n === 1 ? ["is", "it"] : ["are", "them"];
   if (!n) return { fail: [], notes: [] };
   const what = `${config.baseline} lists ${plural(n, "entry", "entries")} that ${they[0]} gone or moved now`;
-  if (wrote) return { fail: [[`FAIL: ${what}, and this change writes the baseline. Mend: run node ${self} ${at} --write and commit the baseline it lowers`, ...some(stale, baseline.listed)]], notes: [] };
+  if (wrote) return { fail: [[ownMend`FAIL: ${what}, and this change writes the baseline. Mend: run node ${self} ${at} --write and commit the baseline it lowers`, ...some(stale, baseline.listed)]], notes: [] };
   return { fail: [], notes: [`${what}, which fails nothing: the code improved on the baseline. The lowered baseline leaves ${they[1]} out; node ${self} ${at} --write writes it, in the next pull request that changes the baseline or a cleaning task: ${some(stale, baseline.listed).map(l => l.trim()).join("; ")}`] };
 }
 

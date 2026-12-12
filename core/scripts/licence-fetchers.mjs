@@ -20,6 +20,7 @@ export const OTHER_FETCHER = new RegExp(
   "(?:(?:^|[\\s;&|(`$\'\"/\\\\])(?:curl|wget)|\\\\?\"(?:[^\"\\n]*[/\\\\])?(?:curl|wget)\\\\?\"|\\\\?\'(?:[^\'\\n]*[/\\\\])?(?:curl|wget)\\\\?\')" +
     "\\s+(?:-[-a-zA-Z]|[A-Za-z][\\w+.-]*://|[\'\"$]|(?:[\\w.%+-]+(?::[^\\s@/]*)?@)?(?:[\\w-]+\\.)+[\\w-]+(?::\\d+)?(?![\\w.%@:-]))|['\"`](?:[^'\"`\\s]*[/\\\\])?(?:curl|wget|pip3?|pipx|pnpm|yarn|bunx|bun|gem|cargo|deno)['\"`]\\s*,\\s*\\[|" +
     "['\"`](?:[^'\"`\\s]*[/\\\\])?git['\"`]\\s*,\\s*\\[\\s*['\"`](?:clone|-)|" +
+    "(?<![\\w$#.])(?:gitExec|gitSync|gitSpawn)\\s*\\(\\s*\\[\\s*['\"`](?:clone|-)|" +
     `(?:${fetcher("pipx?3?", "(?:install|download|wheel)")}|${fetcher("pnpm", "(?:dlx|add|install|i)[\"']?\\s")}|${fetcher("yarn", "(?:dlx|add)[\"']?\\s")}|${program("bunx")}\\s+[\\w@./"'$~\`\\\\-]|` +
     `${fetcher("bun", "(?:add|x|install)[\"']?\\s")}|${fetcher("playwright", "install")}|${fetcher("git", "clone")}|${fetcher("gem", "install")}|` +
     `${fetcher("cargo", "install")}|${fetcher("go", "install")}|${fetcher("apt(?:-get)?", "install")}|${fetcher("brew", "install")}|` +
@@ -83,14 +84,27 @@ function exprEnd(text, i) {
 }
 // A value whose reading changes nothing: a name, or names joined by ".", String() of a name, a number, true or false.
 const NAME = "[A-Za-z_$][\\w$]*", SIMPLE = new RegExp(`^(?:${NAME}(?:\\.${NAME})*|String\\(${NAME}\\)|\\d[\\d_]*|true|false)$`, "u");
+// The holes of a template's text, each ${ up to the first } after it: what each holds, and the text with them taken out.
+function holes(text) {
+  const inner = [];
+  let rest = "", at = 0;
+  for (let i = text.indexOf("${"); i >= 0; i = text.indexOf("${", at)) {
+    const j = text.indexOf("}", i + 2);
+    if (j < 0) break;
+    inner.push(text.slice(i + 2, j));
+    rest += text.slice(at, i);
+    at = j + 1;
+  }
+  return { inner, rest: rest + text.slice(at) };
+}
 // What an argument written as `source` is: a string ("text", its value), a template ("template", its text before any
 // ${}, each ${} a value above; "text" where it holds none), a spread, or anything else ("other", its text); a backslash
 // leaves it unread, so "other".
 function argument(source) {
   const string = /^(?:"([^"\\\n]*)"|'([^'\\\n]*)')$/u.exec(source), template = /^`([^`\\]*)`$/u.exec(source);
   if (string) return { kind: "text", value: string[1] ?? string[2] };
-  const parts = template && [...template[1].matchAll(/\$\{([^}]*)\}/gu)];
-  if (parts?.length && parts.every((p) => SIMPLE.test(p[1].trim())) && !template[1].replace(/\$\{[^}]*\}/gu, "").includes("${")) return { kind: "template", head: template[1].slice(0, template[1].indexOf("${")) };
+  const parts = template && holes(template[1]);
+  if (parts?.inner.length && parts.inner.every((p) => SIMPLE.test(p.trim())) && !parts.rest.includes("${")) return { kind: "template", head: template[1].slice(0, template[1].indexOf("${")) };
   if (template && !template[1].includes("${")) return { kind: "text", value: template[1] };
   return { kind: source.startsWith("...") ? "spread" : "other", raw: source };
 }
@@ -165,7 +179,7 @@ function callCloses(text, end) {
   const after = /^\s*(?:\)|,\s*)/u.exec(text.slice(end));
   if (!after || after[0].trim() === ")") return Boolean(after);
   const at = end + after[0].length, close = text[at] === "{" ? optionsEnd(text, at) : -1;
-  return close > 0 && /^\s*,?\s*\)/u.test(text.slice(close));
+  return close > 0 && /^\s*(?:,\s*)?\)/u.test(text.slice(close));
 }
 // The functions of Node's that run a program with its arguments as given, through no shell unless an option says so.
 const DIRECT_CALLS = new Set(["execFileSync", "execFile", "spawnSync", "spawn"]);
@@ -192,19 +206,25 @@ function standsAlone(text, i) {
 // (above), which an import of the file's opening names from node:child_process, and which the code after the opening
 // uses nowhere but in calls that stand alone.
 function directCall(text, i) {
-  const call = /([\w$]+)\s*\(\s*$/u.exec(text.slice(0, i)), name = call?.[1], { imports, end } = opening(text);
+  const call = /(?<![\w$])([\w$]+)\s*\(\s*$/u.exec(text.slice(0, i)), name = call?.[1], { imports, end } = opening(text);
   const rest = text.slice(end);
   if (!DIRECT_CALLS.has(name) || call.index < end || !standsAlone(rest, call.index - end)) return false;
   return imports.some((line) => IMPORT.exec(line)?.[1].split(",").some((entry) => entry.trim() === name)) &&
     [...rest.matchAll(new RegExp(`(?<![${IDENT}#])${name}(?![${IDENT}])`, "gu"))]
       .every((m) => /^\s*\(/u.test(rest.slice(m.index + name.length)) && standsAlone(rest, m.index));
 }
-// Whether the match m of OTHER_FETCHER is a clone by git, written as an array, whose source reads exactly as local (above).
+// Whether the match m of OTHER_FETCHER is a clone by git, written as an array, whose source reads exactly as local (above),
+// called through one of Node's or the core's entry for git.
 function localClone(text, m) {
-  if (!/^['"`]git['"`]\s*,\s*\[\s*['"`]clone$/u.test(m[0])) return false;
+  const entry = /^(git(?:Exec|Sync|Spawn|File))\s*\(\s*\[\s*['"`]clone$/u.exec(m[0]);
+  if (!entry && !/^['"`]git['"`]\s*,\s*\[\s*['"`]clone$/u.test(m[0])) return false;
   const array = arrayAt(text, m.index + m[0].lastIndexOf("["));
-  return Boolean(array) && array.args[0]?.value === "clone" && localArguments(array.args) && callCloses(text, array.end) && directCall(text, m.index);
+  return Boolean(array) && array.args[0]?.value === "clone" && localArguments(array.args) && callCloses(text, array.end) && (entry ? entryCall(text, entry[1]) : directCall(text, m.index));
 }
+// What stands between a line's first "{" and the "}" after it, or null where none closes.
+const braced = (line) => { const i = line.indexOf("{"), j = i < 0 ? -1 : line.indexOf("}", i); return j < 0 ? null : line.slice(i + 1, j); };
+// Whether `name` is one of the core's entry for git (git-entry.mjs), imported by that name from it.
+const entryCall = (text, name) => opening(text).imports.some((line) => /from\s*["']\.\/git-entry\.mjs["']/u.test(line) && braced(line)?.split(",").some((entry) => entry.trim() === name));
 // git's own options that take the next argument as their value, and some that take none, read before its subcommand.
 const GIT_VALUED = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source", "--shallow-file"]);
 const GIT_FLAGS = new Set(["-p", "-P", "--paginate", "--no-pager", "--no-replace-objects", "--no-optional-locks", "--literal-pathspecs"]);
@@ -226,13 +246,30 @@ export const holdsClone = (args) => args.some((a) => (a.kind === "text" ? a.valu
 // from the arguments up to it, reads as another than "clone"; where it cannot be read, the array is a clone where it
 // holds "clone" (above) or cannot be read whole.
 function otherCommand(text, m) {
-  if (!/git['"`]\s*,\s*\[\s*['"`]-$/u.test(m[0])) return false;
+  if (!/(?:git['"`]\s*,|\bgit(?:Exec|Sync|Spawn|File)\s*\()\s*\[\s*['"`]-$/u.test(m[0])) return false;
   const array = arrayAt(text, m.index + m[0].lastIndexOf("["), "]", true), sub = gitSubcommand(array.args);
   return sub ? sub !== "clone" : array.end > 0 && !holdsClone(array.args);
 }
 // Each fetch in text by a fetcher the scan cannot read, as the two readers above find them: their matches, each place
 // once, in the order they stand, but a git clone of a local source (localClone) and git's array of another subcommand.
-const matches = (text) => [...new Map([OTHER_FETCHER, WINDOWS_FETCHER].flatMap((re) => [...text.matchAll(new RegExp(re.source, `${re.flags}g`))]).map((m) => [m.index, m])).values()].filter((m) => !localClone(text, m) && !otherCommand(text, m)).sort((a, b) => a.index - b.index);
+const matches = (text) => [...new Map([OTHER_FETCHER, WINDOWS_FETCHER].flatMap((re) => [...text.matchAll(new RegExp(re.source, `${re.flags}g`))]).map((m) => [m.index, m])).values()].filter((m) => !localClone(text, m) && !otherCommand(text, m) && !probe(text, m)).sort((a, b) => a.index - b.index);
+// Whether the match m is curl or wget asked only for its help or version by the long forms (`curl --help all`,
+// `wget --version`), with nothing but redirections after it before its command ends, on a line that runs on to none
+// and none to it, with nothing piped into it: what such a run prints is the tool's own text, and it fetches nothing.
+// Where curl and wget are Invoke-WebRequest's aliases (Windows PowerShell), a short form is a prefix of one of its own
+// parameters (-V, -Verbose; -h, -Headers), its address perhaps set elsewhere, so -V and -h, a line that runs on (after
+// a "\\" or PowerShell's "`"), input piped in, or any other word keeps it a fetch (#1893). Only a match whose own
+// program is curl or wget, at its start (a separator, then a quote or a path at most), is one: an option word of
+// another fetcher (git -c x=curl --version) never is.
+const PROBE = /^\s+(?:--help(?:\s+[a-z]+)?|--version)(?:\s+\d?>\s*(?:\/dev\/null|&\d))*\s*(?:$|[);|]|&&)/u;
+const PROBE_NAME = /^[\s;&|(`'"/\\]?(?:\\?["'](?:[^"'\n]*[/\\])?|(?:[^\s"'`;&|()]*\/)?)(curl|wget)\\?["']?(?=\s)/u;
+function probe(text, m) {
+  const name = PROBE_NAME.exec(m[0]);
+  if (!name) return false;
+  const at = m.index + name[0].lastIndexOf(name[1]), end = m.index + name[0].length;
+  if (runOn(text, at).includes("\n") || /\|[^;|]*$/u.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at))) return false;
+  return PROBE.test(text.slice(end).split("\n", 1)[0].replace(/\r$/u, ""));
+}
 // The line in text that holds the place i, with the lines that run on to it and those it runs on to (after a "\\" or
 // PowerShell's "`" at a line's end).
 export function runOn(text, i) {

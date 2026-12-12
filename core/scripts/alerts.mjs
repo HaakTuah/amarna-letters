@@ -13,13 +13,16 @@
 //   node core/scripts/alerts.mjs          read the alerts and file each task
 //   node core/scripts/alerts.mjs --dry    what it would file; it writes nothing
 
-import { spawnSync } from "node:child_process";
 import { repoOf } from "./inbox.mjs";
 import { parseBounded } from "./guards.mjs";
 import { CORE } from "./core-address.mjs";
 import { ghApi, pagesOf } from "./labels.mjs";
 import { plain } from "./look-kinds.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 export const DAY = 24 * 3600 * 1000;
 export const LABELS = ["bug", "queued", "by:orchestrator"];
@@ -103,7 +106,7 @@ export function reading({ repo, at = new Date().toISOString(), dry = false, gh =
   for (const a of tasksOf(read.alerts, pulls, at)) {
     const title = titleOf(a);
     if (titles.has(title)) continue;
-    if (!dry) { try { gh("--method", "POST", `repos/${repo}/issues`, "-f", `title=${title}`, "-f", `body=${bodyOf(a)}`, ...LABELS.flatMap(l => ["-f", `labels[]=${l}`])); } catch { say(`FAIL: the issue "${title}" could not be filed. Mend: file it by hand with the labels ${LABELS.join(", ")}, or run this again where gh may write issues`); continue; } }
+    if (!dry) { try { gh("--method", "POST", `repos/${repo}/issues`, "-f", `title=${title}`, "-f", `body=${bodyOf(a)}`, ...LABELS.flatMap(l => ["-f", `labels[]=${l}`])); } catch { say(own`FAIL: the issue "${title}" could not be filed. Mend: file it by hand with the labels ${LABELS.join(", ")}, or run this again where gh may write issues`); continue; } }
     filed.push(title); say(`${dry ? "Would file" : "Filed"}: ${title}`);
   }
   say(`Dependabot alerts read: ${read.alerts.length} open, ${filed.length} ${dry ? "to file" : "filed"}.`);
@@ -112,8 +115,8 @@ export function reading({ repo, at = new Date().toISOString(), dry = false, gh =
 
 function main(args) {
   const odd = args.find(a => a !== "--dry");
-  if (odd) { console.error(`FAIL: ${odd} is no option of alerts.mjs. Mend: run it with no option, or with --dry`); return 1; }
-  const repo = repoOf(spawnSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout);
+  if (odd) { console.error(own`FAIL: ${odd} is no option of alerts.mjs. Mend: run it with no option, or with --dry`); return 1; }
+  const repo = repoOf(gitSync(["config", "--get", "remote.origin.url"], { encoding: "utf8" }).stdout);
   if (!repo) { console.log("The Dependabot alerts read nothing: this clone's origin is not on github.com."); return 0; }
   reading({ repo, dry: args.includes("--dry") });
   return 0;

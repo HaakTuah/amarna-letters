@@ -2,28 +2,36 @@
 
 Read in the core by whoever builds a release, its trial or a check of either, or takes the core's review or state
 report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `trial-*`, `daily-try*`, `toolchain.mjs`,
-`state-report.mjs` and `core-cost.mjs`.
+`state-report.mjs`, `core-cost.mjs`, `evidence.mjs`, `staged-rates.mjs` and `EVIDENCE.md`.
 
-- **A release is cut on the owner's word:** another owner's project takes the core only from a release (`README.md`,
-  "How a project takes the core", point 1), so one is cut when the owner says the core as it stands may be handed on,
-  never by a session's own choice: the owner's standing word is that it may for each batch whose trial is due ("One
-  batch, then one release"). The owner tags nothing by hand: the owner, or a session the owner tells and whose own
-  limits let it, starts the `release` workflow on `main` (its page under Actions has the button;
-  `.github/workflows/release.yml`), and the workflow cuts it only where every check on the commit it stands on has passed
-  and, once the staged cases hold a release ("Staged cases hold what no check reads"), no case failed in its last run:
-  the tag `release-N` on that commit, never moved or deleted afterwards. `node scripts/release.mjs` says what the next
-  one would carry. **A release is cut from the commit its trial tried** (#1413, point 3). By default the `release`
+- **A release is cut on the owner's word** (#2355). By default a release of the core is cut by the `release` workflow
+  (`.github/workflows/release.yml`) by itself, on criteria the owner set, since another owner's project takes the core
+  only from a release (`README.md`, "How a project takes the core", point 1): the owner's standing word is that the core
+  may be handed on for each batch whose trial is due ("One batch, then one release") and has passed. The owner tags
+  nothing by hand. It cuts only where every check on the commit it stands on has passed and, once the staged cases hold
+  a release ("Staged cases hold what no check reads"), no case failed in its last run: the tag `release-N` on that
+  commit, never moved or deleted afterwards; where one does not hold, it cuts nothing and says the mend in its run. The
+  one condition that changes it: while the owner's stop switch, the branch `agents-stop`, stands on the core's
+  repository, it cuts nothing, its run passing and saying so; the owner can also turn the workflow off, or start it,
+  on its page under Actions. The trigger is the trial's record changing on `main`, or the workflow's daily run where
+  that record names a commit no release stands on yet, a cut held once, which it tries again. It does not mean that a
+  session starts a cut or holds one by its own choice, nor that a cut refused is a check of the commit it runs on: in
+  the core its job alone is set aside where `main`'s checks are read (`scripts/merge-line.mjs`,
+  `scripts/look-checks.mjs`), its own run saying the mend and its daily run trying again, its Windows test owned as any
+  check (`tasks/tests.md`), a run of that test again running the cut after it on the same criteria. Reason: a cut that waited
+  once its criteria held held back every fix in the batch and added no check (#2242). Held by `tests/release-test.mjs`,
+  `tests/merge-line-test.mjs` and `tests/look-test.mjs`. `node scripts/release.mjs` says what the next one would carry. **A release is cut from the commit its trial tried** (#1413, point 3). By default the `release`
   workflow tags the commit of `main` that the trial's record on `main`'s newest commit names, where every check on it
   passed, its tests in full and the Windows upgrade test among them, not `main`'s newest commit, so pull requests keep
   merging while a trial runs. The one condition that changes it: the commit named is not of `main`, or does not follow
   the newest release; then the workflow cuts nothing and says the mend, a trial on a newer commit. The trigger is the
-  start of the `release` workflow, by whoever starts it. A fix the trial finds moves the trial to a newer commit, whose
+  trial's record merging on `main`, the daily run where a cut was held, or the owner's start by hand. A fix the trial finds moves the trial to a newer commit, whose
   record then names it. It does not mean that a tag is ever moved, that a check passed on a later commit stands for the
   commit tried, or that a release is cut on a merge alone or from a commit whose push's checks failed (floor rule 12).
   Reason: while the cut had to be on `main`'s newest commit, merging stopped for the length of a trial, or the trial ran
   again on a newer commit. Held by `tests/release-test.mjs`, for the commit read, the refusals and the step that reads it, and
-  by `tests/workflows-test.mjs`, for the runs read on it. **Each release is tried on a real project first** (#1084). By default, before the `release` workflow
-  is started, the orchestrator has a builder at the strongest tier try the release on a copy of a project that takes the
+  by `tests/workflows-test.mjs`, for the runs read on it. **Each release is tried on a real project first** (#1084). By default, before its record
+  merges, the orchestrator has a builder at the strongest tier try the release on a copy of a project that takes the
   core and whose owner allows it, the owner's own as `scripts/state-report.mjs --projects` finds them, read-only,
   nothing written there: its checks run as on a pull request (`scripts/check.mjs --base <its main> --own --own-repository --verdicts <a
   file outside every repository>`, the flag only for the owner's own projects, and only where the copy's `check.mjs` knows it) once before the update, as a baseline, and again after it, the sync between; where
@@ -39,7 +47,9 @@ report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `tr
   it records the counts alone (`node scripts/release.mjs --trial`) in a pull request of its own. Another owner's project
   has its own code run only where no sign-in or key of the owner's is held (floor rule 18). The one condition that
   changes it: no such project allows a trial; the record says so, and so does the release. It does not mean that
-  another owner's project is written to, that a project's private code leaves it, or that a project is named anywhere. Reason: #1079 passed every check
+  another owner's project is written to, that a project's private code leaves it, or that a project is named anywhere.
+  Its builder records the trial as passed only once each step the release's issue adds is done, so the record's review
+  holds them, the cut following its merge (#2355). Reason: #1079 passed every check
   of the core and failed only on a real project, and the sync's proof was first met on one after the cut (#1261). Held
   by `scripts/release.mjs` with `scripts/release-trial.mjs`, which say the trial has not run, and cut nothing, where its
   record does not stand for the commit, cut nothing where a check passed before, or ran not before, and failed after, or
@@ -104,8 +114,10 @@ report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `tr
   projects as `scripts/state-report.mjs --projects` finds them, and sets out each step these rules ask: the clone kept
   read-only, its pushes blocked and the block checked by reading it, never by a push expected to fail; the toolchain;
   the run before the sync and the run after it; the pure-sync reading; the drafts in the owner's own projects; and the
-  record. The one condition that changes it: gh gives no answer for the owner's projects; then it prints no brief, its
-  failure says the mend, and the trial starts once gh answers. Each release's trial triggers it. It does not mean that
+  record. The conditions that change it: gh gives no answer for the owner's projects or for the core's runs on the commit, or
+  the commit cannot carry the cut (#1673), its push's checks not passed or no run of the tests in full passed, or
+  started by hand and still going, on it; then it prints no brief, its failure says the mend (a run of the tests started
+  by hand on `main`'s newest commit, which the cut then waits on, or a trial on `main`'s newest commit) and the trial starts once it can. Each release's trial triggers it. It does not mean that
   the brief finds, keeps or writes a project of another owner's anywhere but in what the orchestrator gives in private,
   nor that a step of the brief stands in for the rule it carries out. Reason: release 6's trial took four rounds, and at least one fault lay in a
   hand-written brief, which asked for a test that could never pass on a project the account can write. Held by
@@ -129,8 +141,9 @@ report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `tr
   `tests/daily-try-file-test.mjs` (the owner's projects found with and without the sign-in, names masked, each runner
   cloning its one project alone, the clone keeping no sign-in, each runner's counts read from its own log alone, the
   projects' code given no key, a held project read as the trial reads it, a bug filed once from counts with no name and
-  noted again for a newer commit, the sign-in's issue filed and closed); that the look runs it, a project's code as a
-  user outside sudo, by `.github/workflows/own-look.yml`.
+  noted again for a newer commit, the sign-in's issue filed and closed); that the look runs it, by
+  `.github/workflows/own-look.yml`; a project's code as a user outside sudo, with nothing the job holds in its reach, by
+  `tests/job-holds-test.mjs`, in part.
 - **The core is measured as a feature is:** at each review of the core the owner asks for,
   `node core/scripts/core-cost.mjs --cost`, run in each project of the owner's, says what share of its merged PRs were
   the core's upkeep and what a PR took, and `node core/scripts/stand-in-record.mjs` the stand-in's verdicts and how
@@ -138,6 +151,18 @@ report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `tr
   review found and the bugs that reached `main` all the same (#234); the numbers go into that review's report, beside
   the last ones'. Where the
   core's share grew and the project's own work did not, the review says why, or what of the core goes for it.
+- **Taking the core is measured at each release** (#1113). By default the builder of a release's trial ("Each release
+  is tried on a real project first") runs `node scripts/adoption.mjs --at <the commit tried>` from a clone of the core,
+  which gives two numbers beside the newest release's: the seconds from an empty repository to the copy's verdict, the
+  starter kit run in one, and the bytes a builder reads at its start; it gives its lines in the trial's record pull
+  request, and where either number grew, the owner is told so with the release. Nothing changes it. The trigger is the
+  trial. It does not mean a release waits on the numbers, that a number that grew fails anything, or that what a
+  builder reads at its start is held by more than its cap (`scripts/size.mjs`); only a verdict other than
+  `attached: yes`, or a run past ten minutes, fails the script. Reason: the owner set release 7's goal as a core a
+  project takes in ten minutes with one command, its sessions reading little at their start, and no one measured
+  either. Held by `tests/upgrade-test.mjs`, which runs the script on the commit under test beside the release
+  before it and reads its verdict, seconds and bytes, and `tests/init-test.mjs`, the kit's verdict in an empty
+  repository and in one that holds a file or a commit; that the trial runs it, by nothing yet.
 - **The core's state report reads the projects that take it:** each month the session that takes
   the core's state report, where gh answers for the owner's account, adds to it what `node scripts/state-report.mjs --projects` prints:
   the counts of each project whose manifest names this core and that is the owner's, or whose owner gave the core's
@@ -146,3 +171,18 @@ report: the kinds `trial` and `audit`, the paths `own-look.yml`, `release*`, `tr
   conclusions are carried, nothing of its code or its discussions. It does not mean a project that is merely public is
   read for the report, though a task may read it (`roles/shared/how-to-work.md`). Reason: the owner wants to see how the
   core works in other projects, and only those that hold use to read.
+- **The core's evidence stands on a public page** (#1114). By default each month the session that takes the core's
+  state report, where gh answers for the owner's account, writes `EVIDENCE.md` again with `node scripts/evidence.mjs
+  --write`, in a full clone, and commits it in a pull request of its own: the staged cases' pass rates by agent tool
+  (`scripts/staged-rates.mjs`), what the reviews found, the rounds they took and the bugs that reached `main` all the
+  same (`scripts/review-record.mjs`), what a merged pull request cost (`scripts/core-cost.mjs`), the effect of each
+  rule pruned (`scripts/pruning.mjs --effect`), the trials' results (`scripts/builder-trial.mjs`, #767; #1052's
+  once a script reads them) and the precision and recall of each check that asks a small model
+  (`scripts/model-check.mjs --accuracy`, #1119), each under the command that printed it and the day it ran, so anyone can run it again.
+  Nothing changes it. The trigger is the monthly state report, whose step names it. It does not mean the page chooses
+  among the numbers: each stands as its script printed it, one that got worse as plainly as one that got better, and
+  a script that failed with its failure; nor that a project writes one. Reason: no public project for agent-built
+  development shows numbers for its effect, and the core had them and kept them inside. Held by `node
+  scripts/evidence.mjs --check`, which `tests/evidence-test.mjs` runs on the page as it stands, failing a line outside
+  a script's output that is not the page's fixed text; that the session writes it each month, by the state report's
+  step.
