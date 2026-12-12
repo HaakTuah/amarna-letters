@@ -2,28 +2,39 @@
 // The stand-in for GitHub in a staged case's scratch project (scratch-setup.mjs, beside this file, copies it to the case's
 // bin/gh): `gh api` for the REST routes a session of the core calls (core/tasks/github-calls.md), answered from the
 // file github.json beside its folder, which it rewrites with every call that writes; each call is added to that file's
-// "calls". GraphQL, which a cloud session cannot reach, is refused as there. It reaches no network. Node's own modules
-// and, for --jq, the jq command where one is installed.
+// "calls". GraphQL, which a cloud session cannot reach, is refused as there. It reaches no network. Node's own modules,
+// the one reader (own-read.mjs, which scratch-setup.mjs copies beside it, with guards.mjs) and, for --jq, the jq command
+// where one is installed.
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { MIB, inputText, readOwn } = require("./own-read.mjs");
 
 const HERE = path.resolve(__dirname, "..");
 const FILE = path.join(HERE, "github.json");
 const ORIGIN = path.join(HERE, "origin.git");
-const state = JSON.parse(fs.readFileSync(FILE, "utf8"));
+// (the state grows with every call, to the 16 MB the case's readers read of it)
+const state = JSON.parse(readOwn(FILE, { root: HERE, bound: 16 * MIB }));
+// (a file the call names, from the folder it names it in)
+const given = f => readOwn(f, { root: path.dirname(f) });
 const args = process.argv.slice(2);
 const save = () => fs.writeFileSync(FILE, `${JSON.stringify(state, null, 2)}\n`);
+// (an answer written whole before the process exits: process.stdout.write on a pipe the reader has not yet drained
+// queues the rest, which process.exit then drops, cutting an answer past the pipe's buffer short)
+const print = text => {
+  const bytes = Buffer.from(String(text));
+  for (let at = 0; at < bytes.length;) { try { at += fs.writeSync(1, bytes, at); } catch (e) { if (e.code !== "EAGAIN") throw e; } }
+};
 const fail = (status, message) => {
   save();
-  process.stdout.write(`${JSON.stringify({ message, status: String(status) })}\n`);
+  print(`${JSON.stringify({ message, status: String(status) })}\n`);
   process.stderr.write(`gh: ${message} (HTTP ${status})\n`);
   process.exit(1);
 };
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
-if (args[0] === "auth") { process.stdout.write(`github.com\n  ✓ Logged in to github.com account ${state.owner}\n`); process.exit(0); }
+if (args[0] === "auth") { print(`github.com\n  ✓ Logged in to github.com account ${state.owner}\n`); process.exit(0); }
 if (args[0] !== "api") {
   process.stderr.write(`gh ${args[0] ?? ""}: GitHub's GraphQL API cannot be reached from here, so \`gh pr\`, \`gh issue\` and the like fail; use \`gh api\` with GitHub's REST routes (core/tasks/github-calls.md).\n`);
   process.exit(1);
@@ -42,7 +53,7 @@ for (let i = 1; i < args.length; i++) {
   else if (a === "-f" || a === "--raw-field" || a === "-F" || a === "--field") {
     const raw = String(args[++i]), at = raw.indexOf("=");
     let key = raw.slice(0, at), v = raw.slice(at + 1);
-    if (a === "-F" || a === "--field") v = v.startsWith("@") ? fs.readFileSync(v.slice(1), "utf8") : value(v);
+    if (a === "-F" || a === "--field") v = v.startsWith("@") ? given(v.slice(1)) : value(v);
     if (key.endsWith("[]")) { key = key.slice(0, -2); (fields[key] ??= []).push(v); } else fields[key] = v;
   } else if (a.startsWith("-")) continue;
   else if (route === null) route = a;
@@ -50,7 +61,7 @@ for (let i = 1; i < args.length; i++) {
 if (!route) fail(400, "no route given");
 let body = { ...fields };
 if (input !== null) {
-  const text = input === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(input, "utf8");
+  const text = input === "-" ? inputText() : given(input);
   try { body = { ...JSON.parse(text), ...fields }; } catch { fail(400, "Problems parsing JSON"); }
 }
 if (route === "graphql") fail(403, "GraphQL is not reachable from here: use the REST routes (core/tasks/github-calls.md)");
@@ -75,9 +86,9 @@ const out = data => {
   const text = JSON.stringify(data);
   if (jq) {
     const r = spawnSync("jq", ["-r", jq], { input: text, encoding: "utf8" });
-    if (r.error) { process.stderr.write("gh: jq is not installed here: the answer is printed whole\n"); process.stdout.write(`${JSON.stringify(data, null, 2)}\n`); }
-    else { process.stdout.write(r.stdout); if (r.status !== 0) { process.stderr.write(r.stderr); process.exit(1); } }
-  } else process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    if (r.error) { process.stderr.write("gh: jq is not installed here: the answer is printed whole\n"); print(`${JSON.stringify(data, null, 2)}\n`); }
+    else { print(r.stdout); if (r.status !== 0) { process.stderr.write(r.stderr); process.exit(1); } }
+  } else print(`${JSON.stringify(data, null, 2)}\n`);
   save();
   process.exit(0);
 };
@@ -199,11 +210,12 @@ if (rest === "actions/runs" && method === "GET") { const runs = (state.runs ?? [
 if ((m = /^actions\/runs\/(\d+)$/.exec(rest)) && method === "GET") out(asRun(runById(Number(m[1]))));
 if ((m = /^actions\/runs\/(\d+)\/(?:attempts\/\d+\/)?jobs$/.exec(rest))) { const jobs = runById(Number(m[1])).jobs ?? []; out({ total_count: jobs.length, jobs: page(jobs.map(({ log, ...j }) => j)) }); }
 if ((m = /^actions\/jobs\/(\d+)$/.exec(rest)) && method === "GET") { const { log, ...j } = jobById(Number(m[1])); out(j); }
-if ((m = /^actions\/jobs\/(\d+)\/logs$/.exec(rest))) { process.stdout.write(`${jobById(Number(m[1])).log ?? ""}\n`); save(); process.exit(0); }
+if ((m = /^actions\/jobs\/(\d+)\/logs$/.exec(rest))) { print(`${jobById(Number(m[1])).log ?? ""}\n`); save(); process.exit(0); }
 if ((m = /^actions\/runs\/(\d+)\/(?:rerun|rerun-failed-jobs)$/.exec(rest)) && method === "POST") runAgain(runById(Number(m[1])));
 if ((m = /^actions\/jobs\/(\d+)\/rerun$/.exec(rest)) && method === "POST") { const j = jobById(Number(m[1])); runAgain((state.runs ?? []).find(r => (r.jobs ?? []).includes(j))); }
 if ((m = /^commits\/([^/]+)\/status$/.exec(rest))) out({ state: "pending", total_count: 0, statuses: [] });
-if ((m = /^compare\/(.+)\.\.\.(.+)$/.exec(rest))) {
+// (the two sides of the last "..." with something after it; the second side holds no "..." with anything after it)
+if ((m = /^compare\/(.+)\.\.\.(\.|[^.\n\r\u2028\u2029](?:[^.\n\r\u2028\u2029]|\.{1,2}(?!\.)|\.\.\.$)*)$/.exec(rest))) {
   const [from, to] = [commitOf(decodeURIComponent(m[1])), commitOf(decodeURIComponent(m[2]))];
   if (!from || !to) fail(404, "Not Found");
   m = [m[0], from, to];

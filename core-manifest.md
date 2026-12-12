@@ -1,6 +1,6 @@
 # Core manifest
 
-Core: HaakTuah/agent-core at 9f135bebba75738e1d7da4310cecb56e1cef0dc4, copied whole under core/ (never edited here).
+Core: HaakTuah/agent-core at dab15ba00992a1ccf1aead5ad42f92e70b9839de, copied whole under core/ (never edited here).
 Paths: in the core's files, one into floor/, roles/, tasks/, tools/, scripts/, setup/ or archive/ is under core/; any other is ours.
 Floor: whole. Modules: all.
 

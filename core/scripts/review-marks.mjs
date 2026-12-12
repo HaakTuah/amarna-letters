@@ -5,7 +5,8 @@
 //     association alone, which in an organisation a member who may only read also has), posted on or after MARKS_SINCE, the newest of
 //     each kind declares its blocking findings and its other findings on lines of their own, as review-record.mjs,
 //     beside this file, reads them (blockingOf, otherOf), and, posted on or after SCORE_SINCE, its score on a line
-//     of its own (scoreOf; roles/shared/review-guidelines.md, "Every reviewer"; #710), and, of a code review posted on
+//     of its own (scoreOf; roles/shared/review-guidelines.md, "Every reviewer"; #710), save from ROUTINE_SINCE on a
+//     routine pull request, each of its posted code reviews saying "Stance: regular." (#2043, point 2), and, of a code review posted on
 //     or after STANCE_SINCE, its stance on a line of its own, "Stance: adversarial." or "Stance: regular." (stanceOf;
 //     the guidelines' "Its stance is its brief's"); a note that none is needed declares nothing, and Codex's app,
 //     which posts in its own form under an account of its own, is not read here. Where that newest declares blocking
@@ -25,17 +26,22 @@
 // Node's own modules only.
 import { blockingOf, codexFind, firstLine, otherOf, postedKind, scoreOf, stanceOf } from "./review-record.mjs";
 import { WRITERS, asPosted } from "./review-writers.mjs";
+import { own } from "./own-mend.mjs";
 
 // The day from which a posted review is asked its lines, and a pull request opened then its design check.
 export const MARKS_SINCE = "2026-11-18T00:00:00Z";
 // The day from which a posted review is asked its score too (#710): reviews posted before it was asked are not held.
 export const SCORE_SINCE = "2026-11-20T00:00:00Z";
+// The day from which a review posted on a routine pull request, one with a posted code review and each saying
+// "Stance: regular.", is asked no score (tasks/reviews.md, "A routine pull request's reviews leave the score out, on
+// trial"; #2043, point 2): a trial, ended or made the rule at the pruning after twenty such have merged.
+export const ROUTINE_SINCE = "2026-12-05T00:00:00Z";
 // The day from which a posted code review is asked its stance as a check reads it (#1118, the sweep's eighth batch):
 // reviews posted before the check came are not held.
 export const STANCE_SINCE = "2026-11-30T00:00:00Z";
 // What the code-review status says where the newest posted code review declares no stance, its mend within GitHub's
 // 140 characters with "Advisory: " or "Waiting: " before it.
-export const UNSTANCED = 'Code review declares no stance. Mend: repost it with a line "Stance: regular." or "Stance: adversarial."';
+export const UNSTANCED = own`Code review declares no stance. Mend: repost it with a line "Stance: regular." or "Stance: adversarial."`;
 // The folders whose change makes a pull request of the core's design-checked (AGENTS.md's slot *design-checked PRs*).
 export const DESIGNED = /^(?:floor|roles|tasks|tools)\//u;
 const KINDS = { security: "Security review", code: "Code review", design: "Design check" };
@@ -51,8 +57,13 @@ const counts = (c, whose) => typeof whose === "function" && whose(c?.user) === t
 // Of the posted reviews among `comments` (an issue's, as GitHub's API gives them) by an account whose review counts
 // (`whose`, a function of a comment's user), posted on or after `since`, the kinds whose newest declares no line of
 // its blocking findings or of its other findings, or, posted on or after `scored`, of its score: ["Code review", ...].
-export function undeclared(comments, whose, since = MARKS_SINCE, scored = SCORE_SINCE) {
-  return [...newestOf(comments, whose, since)].filter(([, c]) => blockingOf(c.body) === null || otherOf(c.body) === null || (String(c.created_at) >= scored && scoreOf(c.body) === null)).map(([kind]) => KINDS[kind]);
+// A review posted on or after `routine` is asked no score where the pull request is routine: it has such a posted code
+// review, and each says "Stance: regular." (one adversarial, or one whose stance cannot be read, makes it none).
+export function undeclared(comments, whose, since = MARKS_SINCE, scored = SCORE_SINCE, routine = ROUTINE_SINCE) {
+  const newest = newestOf(comments, whose, since), codes = postedOf(comments, whose, since).filter(c => postedKind(c.body) === "code");
+  const regular = codes.length > 0 && codes.every(c => stanceOf(c.body) === "regular");
+  const scoreAsked = c => String(c.created_at) >= scored && !(regular && String(c.created_at) >= routine);
+  return [...newest].filter(([, c]) => blockingOf(c.body) === null || otherOf(c.body) === null || (scoreAsked(c) && scoreOf(c.body) === null)).map(([kind]) => KINDS[kind]);
 }
 
 // Whether the newest posted code review among `comments` by an account whose review counts (`whose`), posted on or
@@ -65,11 +76,13 @@ export const unstanced = (comments, whose, since = STANCE_SINCE) => {
 
 // Of the posted reviews among `comments` by an account whose review counts (`whose`), posted on or after `since`, the
 // newest of each kind: a Map of the kind ("security", "code", "design") to its comment.
+// The posted reviews among `comments` by an account whose review counts, posted on or after `since`, in order.
+const postedOf = (comments, whose, since) => (Array.isArray(comments) ? comments : [])
+  .filter(c => KINDS[postedKind(c?.body)] && counts(c, whose) && String(c.created_at ?? "") >= since);
 function newestOf(comments, whose, since) {
   const newest = new Map();
-  for (const c of Array.isArray(comments) ? comments : []) {
-    const kind = postedKind(c?.body);
-    if (!KINDS[kind] || !counts(c, whose) || String(c.created_at ?? "") < since) continue;
+  for (const c of postedOf(comments, whose, since)) {
+    const kind = postedKind(c.body);
     if (!newest.has(kind) || String(c.created_at) >= String(newest.get(kind).created_at)) newest.set(kind, c);
   }
   return newest;
@@ -86,7 +99,7 @@ function newestOf(comments, whose, since) {
 // named or of another pull request. Given no list of the commits (a workflow older than this script), any review
 // posted after it that declares none settles it. The security-review status reads it too (security-review.mjs), so that
 // neither passes while a review it reads says something blocks that no later review settled.
-export const BLOCKS = "a posted review declares blocking findings. Mend: fix them and have the reviewer post a new review of the push";
+export const BLOCKS = own`a posted review declares blocking findings. Mend: fix them and have the reviewer post a new review of the push`;
 export function blocksWait(comments, whose, { kinds = Object.keys(KINDS), bound = true, stands, commits, since = MARKS_SINCE } = {}) {
   const posted = (Array.isArray(comments) ? comments : []).filter(c => counts(c, whose) && String(c?.created_at ?? "") >= since);
   const settles = settlerOf(commits, stands);
@@ -105,7 +118,7 @@ function openOf(ofKind, name, bound, settles) {
   for (const c of ofKind) {
     const edited = bound && !asPosted(c), n = blockingOf(c.body);
     if (!edited && n === 0) open = open.filter(o => !settles(c, o.c));
-    else open.push({ c, why: edited ? `a ${name} was edited after it was posted. Mend: post it again as a new comment` : n === null ? `${name} lacks lines. Mend: repost: ${formOf(name)}` : BLOCKS });
+    else open.push({ c, why: edited ? own`a ${name} was edited after it was posted. Mend: post it again as a new comment` : n === null ? own`${name} lacks lines. Mend: repost: ${formOf(name)}` : BLOCKS });
   }
   return open;
 }
@@ -145,9 +158,9 @@ export const designed = (comments, whose, chain, carried = chain) => comments.so
 // (the first kind missing is named, so that its form fits; once it is posted again, the next is named)
 export function marksWait({ pull, comments, files, chain, carried, whose, core, bound = true, commits }) {
   const missing = undeclared(comments, whose);
-  if (missing.length) return `${missing[0]} lacks lines. Mend: repost: ${formOf(missing[0])}`;
+  if (missing.length) return own`${missing[0]} lacks lines. Mend: repost: ${formOf(missing[0])}`;
   if (unstanced(comments, whose)) return UNSTANCED;
-  if (files !== undefined && chain !== undefined && designAsked(pull, files, core) && !designed(comments, whose, chain, carried ?? chain)) return `no design check. Mend: a fresh reviewer posts ${formOf(KINDS.design)}`;
+  if (files !== undefined && chain !== undefined && designAsked(pull, files, core) && !designed(comments, whose, chain, carried ?? chain)) return own`no design check. Mend: new comment opens:${formOf(KINDS.design)}`;
   return blocksWait(comments, whose, { bound, stands: chain, commits: chain === undefined ? undefined : commits });
 }
 

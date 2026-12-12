@@ -12,13 +12,17 @@ import { execFileSync } from "node:child_process";
 import { DAY, defaultRef, repoOf } from "./core-cost.mjs";
 import { isShallow, shallowGap } from "./shallow.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // A script the checker is run on: one of scripts/, and no test.
 export const SCRIPT = /^scripts\/[^/]+\.mjs$/u;
 export const scriptOf = file => SCRIPT.test(file) && !/-test\.mjs$/u.test(file);
 
 // The issues a commit's message says it fixes: "Fixes #12", "closes #3, fixes #4" (GitHub's own words for it).
-export const fixedBy = message => [...String(message ?? "").matchAll(/\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+#(\d+)\b/giu)].map(m => Number(m[1]));
+export const fixedBy = message => [...String(message ?? "").matchAll(/\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)(?:\s*:\s+|\s+)#(\d+)\b/giu)].map(m => Number(m[1]));
 
 // The lines of each file a diff with no context (git diff -U0) changed, as they stood before it: { file: [line, ...] }.
 // A hunk that only adds lines changed none of the old, and is placed at the line it follows, so a finding there counts.
@@ -60,7 +64,7 @@ export const fixesOf = (bugs, log) => log.filter(c => c.parent).flatMap(c => {
 // is the commits read, each with the commits it brought. The mend is the words of the failure.
 export function cutShort(since, log = [], root = ".") {
   return shallowGap(since, root) ?? (isShallow(root) && log.some(c => (c.brought ?? []).some(b => !b.parent))
-    ? `a merge since ${since} brought commits from behind the clone's boundary, and a count from it would pass a part for the whole. Mend: run git fetch --unshallow in this clone, then run the command again` : null);
+    ? ownMend`a merge since ${since} brought commits from behind the clone's boundary, and a count from it would pass a part for the whole. Mend: run git fetch --unshallow in this clone, then run the command again` : null);
 }
 
 // The day the command was given, or null where it was given none or one that is no day.
@@ -74,7 +78,7 @@ function main(argv) {
   const fail = msg => { console.error(`FAIL: ${msg}`); process.exit(1); };
   const since = sinceOf(argv);
   if (!since) fail(NO_DAY);
-  const git = args => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
+  const git = args => gitExec(args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
   const repo = repoOf();
   if (!repo) fail("the repository is not known (GITHUB_REPOSITORY, or origin's address)");
   const ref = defaultRef(name => { try { git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]); return true; } catch { return false; } });

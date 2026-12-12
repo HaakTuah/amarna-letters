@@ -1,7 +1,6 @@
 // What a pruning reads from the host (split from pruning.mjs, #888; core-changes/holders.md, "Rules are pruned by their numbers";
 // #303): git, the workflows' steps, the entries of scripts/holders/, and through gh the findings, outcomes, failed steps
 // and citations of the span since the last pruning. pruning.mjs, beside this file, says what each is for and exports the names it exported before the split.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { KINDS, NUMBER } from "./outcomes.mjs";
@@ -9,8 +8,14 @@ import { DIRECT } from "./pruning-record.mjs";
 import { ROOT } from "./rules.mjs";
 import { parseBounded } from "./guards.mjs";
 import { dayOf, shallowGap } from "./shallow.mjs";
+import { readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { installed, notInstalled } from "./packages.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { pullNumberOf } from "./pull-number.mjs";
+guardProcess();
 
-export const git = (args, cwd = ROOT) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 });
+export const git = (args, cwd = ROOT) => gitExec(args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 });
 
 // How many merged pull requests came under the rule `r` since it joined, read from git at `root`; null where the
 // commit that first wrote its lead in bold cannot be found. It throws, with the mend, where the clone is shallow and
@@ -24,7 +29,7 @@ export function joinedIn(r, root = ROOT) {
   } catch { return null; }
   const gap = shallowGap(dayOf(first), root, `the day the rule joined (${dayOf(first)})`);
   if (gap) throw new Error(gap);
-  try { return git(["log", "--first-parent", "--format=%s", `--since=${first}`, "HEAD"], root).split("\n").filter(s => /^Merge pull request #\d+|\(#\d+\)$/u.test(s)).length; } catch { return null; }
+  try { return git(["log", "--first-parent", "--format=%P%x09%s", `--since=${first}`, "HEAD"], root).split("\n").filter(l => pullNumberOf(l.split("\t").slice(1).join("\t"), l.split("\t")[0]) !== null).length; } catch { return null; }
 }
 
 // `joinedIn` for a whole list of rules: { joined: (r) => count or null, gap: () => the first reason a count was refused, or null }.
@@ -33,21 +38,25 @@ export function joinedCounter(root = ROOT) {
   return { joined: r => { try { return joinedIn(r, root); } catch (e) { gap ??= e.message; return null; } }, gap: () => gap };
 }
 
-// The workflows' named steps at `root`: { path: [{ name, run }] }, read by the core's reader of YAML (parse-yaml.mjs);
-// a workflow it cannot read has none.
+// The workflows' named steps at `root`: { path: [{ name, run, lines }] }, read by the core's reader of YAML
+// (parse-yaml.mjs), `lines` those each spans (check-cost.mjs's stepLines); a workflow it cannot read has none, but
+// where the YAML package is not installed it throws, with the mend, rather than read every one as having none (#1849).
 export async function stepsAt(root = ROOT) {
-  const { parseYaml } = await import("./parse-yaml.mjs"), dir = path.join(root, ".github", "workflows"), out = {};
+  if (!installed("yaml")) throw new Error(`no step of any workflow was read: ${notInstalled("yaml")}`);
+  const { parseYaml } = await import("./parse-yaml.mjs"), { stepLines } = await import("./check-cost.mjs"), dir = path.join(root, ".github", "workflows"), out = {};
   for (const f of fs.readdirSync(dir).filter(x => /\.ya?ml$/u.test(x))) {
-    let yaml = {};
-    try { yaml = parseYaml(fs.readFileSync(path.join(dir, f), "utf8")); } catch { /* (none read) */ }
-    out[`.github/workflows/${f}`] = Object.values(yaml.jobs ?? {}).flatMap(j => (Array.isArray(j?.steps) ? j.steps : [])).filter(st => typeof st?.name === "string").map(st => ({ name: st.name, run: st.run ?? "" }));
+    let yaml = {}, text = "";
+    try { text = readOwn(path.join(dir, f), { root }); yaml = parseYaml(text); } catch { /* (none read) */ }
+    const list = Object.values(yaml.jobs ?? {}).flatMap(j => (Array.isArray(j?.steps) ? j.steps : [])).filter(st => typeof st?.name === "string").map(st => ({ name: st.name, run: st.run ?? "" }));
+    const spans = stepLines(text, list);
+    out[`.github/workflows/${f}`] = list.map((st, i) => ({ ...st, lines: spans[i] }));
   }
   return out;
 }
 export const holdersAt = async root => (await import("./holders.mjs")).named(root).json;
 
-// Each rule's findings from `from` on: Map ruleOf-key -> the merged pull requests whose reviews name it on a line
-// "Rule:" (review-record.mjs).
+// Each rule's findings from `from` on: `findings`, a Map ruleOf-key -> the merged pull requests whose reviews name it on
+// a line "Rule:" (review-record.mjs); and `inline`, the inline comments read for it.
 async function findingsOf({ repo, from, to, owner, gh }) {
   const { pagesOf } = await import("./labels.mjs"), { mergedIn } = await import("./cited.mjs"), { rulesNamed } = await import("./review-record.mjs");
   const numberOf = url => Number(/\/(\d+)$/u.exec(String(url ?? ""))?.[1]), route = r => `repos/${repo}/${r}?since=${from}&sort=created&direction=asc`;
@@ -56,7 +65,7 @@ async function findingsOf({ repo, from, to, owner, gh }) {
     const named = rulesNamed(issueComments.filter(c => numberOf(c.issue_url) === m.number), inline.filter(c => numberOf(c.pull_request_url) === m.number), owner);
     for (const rule of named) out.set(rule, (out.get(rule) ?? 0) + 1);
   }
-  return out;
+  return { findings: out, inline };
 }
 
 // The outcomes' direct measures and the corrections of each kind, from `from` to `to`, as outcomes-read.mjs reads
@@ -70,10 +79,6 @@ async function outcomesOf({ repo, from, to, owner, gh }) {
   return { direct: Object.fromEntries(DIRECT.map(m => [m.key, m.of(data, w).n])), corrections };
 }
 
-// The steps that failed on a pull request from `from` to `to`, each "<workflow>#<step's name>": { step: count }, read
-// from the jobs of every attempt (filter=all), page by page, of each run that did not succeed (a failure, or one cancelled after a step
-// failed, as a newer push cancels one) or was run again, so that no failure a later attempt or push hid is lost; only those of `known` (the core's own steps), so that no name a fork's own workflow gives its
-// steps reaches the record.
 // Every page of a list GitHub gives under `key` (an object's list, as the Actions routes give them), through `gh`.
 function pagedOf(route, key, gh) {
   const out = [];
@@ -85,13 +90,35 @@ function pagedOf(route, key, gh) {
   return out;
 }
 
-export function firedOf({ repo, from, to, gh, known }) {
-  const out = {}, read = x => x.path && Number.isInteger(x.id) && (!["success", "skipped"].includes(x.conclusion) || x.run_attempt > 1);
+// The steps that failed on a pull request from `from` to `to`, each "<workflow>#<step's name>": { step: count }, read
+// from the jobs of every attempt (filter=all), page by page, of each run that did not succeed (a failure, or one cancelled after a step
+// failed, as a newer push cancels one) or was run again, so that no failure a later attempt or push hid is lost; only those of `known` (the core's own steps), so that no name a fork's own workflow gives its
+// steps reaches the record.
+export const firedOf = span => runsRead(span).fired;
+
+// The same runs read once for the checks' cost too (check-cost.mjs): { fired, ran: { step: { heads, prs, seconds } } },
+// for each step of `known` the run read: the heads and the pull requests it failed on, and how long it ran each time
+// it passed or failed (a step skipped after a failure ran no time).
+export function runsRead({ repo, from, to, gh, known }) {
+  const fired = {}, ran = {}, read = x => x.path && Number.isInteger(x.id) && (!["success", "skipped"].includes(x.conclusion) || x.run_attempt > 1);
   for (const run of pagedOf(`repos/${repo}/actions/runs?event=pull_request&created=${from.slice(0, 10)}..${to.slice(0, 10)}`, "workflow_runs", gh).filter(read)) {
-    const steps = pagedOf(`repos/${repo}/actions/runs/${run.id}/jobs?filter=all`, "jobs", gh).flatMap(j => j.steps ?? []);
-    for (const id of steps.filter(x => x.conclusion === "failure").map(x => `${run.path}#${x.name}`).filter(x => known.has(x))) out[id] = (out[id] ?? 0) + 1;
+    for (const x of pagedOf(`repos/${repo}/actions/runs/${run.id}/jobs?filter=all`, "jobs", gh).flatMap(j => j.steps ?? [])) {
+      const id = `${run.path}#${x.name}`;
+      if (known.has(id)) tally(ran[id] ??= { heads: [], prs: [], seconds: [] }, fired, id, run, x);
+    }
   }
-  return out;
+  return { fired, ran };
+}
+
+// One known step `x` of the run `run` added to its counts `r` and to `fired`.
+function tally(r, fired, id, run, x) {
+  const took = (Date.parse(x.completed_at) - Date.parse(x.started_at)) / 1000;
+  if (["success", "failure"].includes(x.conclusion) && took >= 0) r.seconds.push(took);
+  if (x.conclusion !== "failure") return;
+  fired[id] = (fired[id] ?? 0) + 1;
+  const pr = run.pull_requests?.[0]?.number ?? run.head_branch ?? run.head_sha;
+  if (run.head_sha && !r.heads.includes(run.head_sha)) r.heads.push(run.head_sha);
+  if (pr != null && !r.prs.includes(pr)) r.prs.push(pr);
 }
 
 // Each rule's citations from `from`'s month to `to`'s (cited.mjs): { key: count }.
@@ -105,11 +132,13 @@ async function citedOf({ repo, from, to, gh, all }) {
 }
 
 // The counts of `repo` from `from` to `to` (ISO times), through `gh` (labels.mjs's ghApi form): { numbers, direct,
-// corrections, fired, cited }, each rule's number as `numbers` (an entry's) names it: its findings, its check's
+// corrections, fired, cited, checks }, `checks` each check's cost (check-cost.mjs's costs, from the workflows' `steps`), each rule's number as `numbers` (an entry's) names it: its findings, its check's
 // fires (of the steps `stepsOfRule(key)` gives), or the corrections of a kind; the failed steps only of `known`.
-export async function counts({ repo, from, to, owner, gh, all, numbers, stepsOfRule, known }) {
-  const span = { repo, from, to, owner, gh }, { ruleOf } = await import("./review-record.mjs");
-  const findings = await findingsOf(span), { direct, corrections } = await outcomesOf(span), fired = firedOf({ ...span, known }), cited = await citedOf({ ...span, all });
+export async function counts({ repo, from, to, owner, gh, all, numbers, stepsOfRule, known, steps = {} }) {
+  const span = { repo, from, to, owner, gh }, { ruleOf } = await import("./review-record.mjs"), cost = await import("./check-cost.mjs"), { pagesOf } = await import("./labels.mjs");
+  const { findings, inline } = await findingsOf(span), { direct, corrections } = await outcomesOf(span), { fired, ran } = runsRead({ ...span, known }), cited = await citedOf({ ...span, all });
+  const bugs = pagesOf(`repos/${repo}/issues?labels=bug&state=all&since=${from}`, gh);
+  const checks = cost.costs({ fired, ran, wrongly: cost.wronglyOf(bugs, { ...span, known }), weak: cost.weakOf(inline, { from, to, steps, known }) });
   const of = {
     findings: key => findings.get(ruleOf(key)) ?? 0,
     "check fires": key => stepsOfRule(key).reduce((sum, x) => sum + (fired[x] ?? 0), 0),
@@ -118,5 +147,5 @@ export async function counts({ repo, from, to, owner, gh, all, numbers, stepsOfR
     const what = NUMBER.exec(n)[1];
     return [key, of[what] ? of[what](key) : corrections?.[what.slice("correction: ".length)] ?? null];
   }));
-  return { numbers: nums, direct, corrections, fired, cited };
+  return { numbers: nums, direct, corrections, fired, cited, checks };
 }

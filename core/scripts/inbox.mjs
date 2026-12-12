@@ -21,14 +21,18 @@ import fs from "node:fs";
 import { CORE_SOURCE } from "./core-address.mjs";
 import { aRepository, parseBounded } from "./guards.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
+import { coreText } from "./own-read.mjs";
 import { started } from "./started.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+guardProcess();
 
 export const FOLDER = "inbox";
 // The two lines above an item's headings, in place of labels: its state and its sender, by the names of the labels'
 // list (labels.json, beside this file; core archive 217), a sender without its "by:". The state marked `lease` there
 // marks the lease's issue (lease.mjs, LABEL), no item: the lease is read from issues alone, so no item of the folder
 // takes it.
-const LIST = parseBounded(fs.readFileSync(new URL("./labels.json", import.meta.url), "utf8"));
+const LIST = parseBounded(coreText("scripts/labels.json"));
 export const STATES = Object.keys(LIST.state).filter(s => LIST.state[s].lease !== true);
 export const SENDERS = Object.keys(LIST.sender).map(s => s.replace(/^by:/, ""));
 
@@ -70,7 +74,7 @@ export const whoAsks = () => {
 
 // The text of `file` at commit `sha` in the repository here, through git; it throws where git has it not.
 const gitShow = (sha, file) => {
-  const r = spawnSync("git", ["show", `${sha}:${file}`], { encoding: "utf8", maxBuffer: 1 << 22 });
+  const r = gitSync(["show", `${sha}:${file}`], { encoding: "utf8", maxBuffer: 1 << 22 });
   if (r.error || r.status !== 0) throw new Error(`git has no ${file} at ${sha}`);
   return r.stdout;
 };
@@ -172,9 +176,9 @@ export function report(reach, open, folder, why = UNASKED) {
 }
 
 function main() {
-  const below = spawnSync("git", ["rev-parse", "--show-prefix"], { encoding: "utf8" });
+  const below = gitSync(["rev-parse", "--show-prefix"], { encoding: "utf8" });
   if (below.status !== 0 || below.stdout.trim() !== "") { console.error("FAIL: run it from the root of the project's git repository"); return 1; }
-  const origin = spawnSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" });
+  const origin = gitSync(["config", "--get", "remote.origin.url"], { encoding: "utf8" });
   const repo = repoOf(origin.stdout);
   let reach, why;
   // (a copy whose origin names no host, such as a release's trial clones, is not read as one with no issues)

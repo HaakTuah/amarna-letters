@@ -13,11 +13,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inProject } from "./guards.mjs";
 import { readAt } from "./rule-files.mjs";
+import { ownText, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 export const TIMEOUT = 120000; // (ms lychee may take on the rule files: the core's take well under one second)
 
-// Whether lychee reads a file: one that is UTF-8 (it reads nothing of any other, and says so nowhere).
-export const readable = buffer => { try { new TextDecoder("utf-8", { fatal: true }).decode(buffer); return true; } catch { return false; } };
+// Whether lychee reads a file: one that is UTF-8 (it reads nothing of any other, and says so nowhere), and one the
+// reader read (null, a file it refused, is left to the core's own reading, which notes it).
+export const readable = buffer => { if (buffer === null) return false; try { new TextDecoder("utf-8", { fatal: true }).decode(buffer); return true; } catch { return false; } };
 // A file lychee reads as Markdown, by its name: any other it reads as HTML or plain text, where a link [text](path) is
 // none; and a name that holds no control character or a mark lychee could read as a pattern (* ? [ ] { }), so that each
 // input is one file (#582's review). Every other rule file is left to the core's own reading.
@@ -108,7 +114,7 @@ export function run({ program, root, files, ...at }) {
 // be written.
 const PAGE = /\.html?$/iu, safe = f => inProject(f) && !f.includes("\\") && f.split("/").every(p => p && p !== "." && p !== "..");
 export function baseTree(sha, under, paths) {
-  const git = (args, input) => spawnSync("git", args, { input, maxBuffer: 1 << 30 });
+  const git = (args, input) => gitSync(args, { input, maxBuffer: 1 << 30 });
   const ls = git(["ls-tree", "-r", "-z", sha]);
   if (ls.status !== 0) return null;
   const entries = String(ls.stdout).split("\0").map(e => /^(\d+) \S+ (\S+)\t([\s\S]+)$/u.exec(e)).filter(Boolean);
@@ -133,29 +139,29 @@ export function baseTree(sha, under, paths) {
 }
 
 // lychee on the rule files `rules` of the project in the working folder, as pointers.mjs runs it: { unread } where it
-// could not run, else { read, count, fails, notes }, `read` the files it read (the rest, no Markdown or no UTF-8, are
-// left to the core's own reading). In the core's run (`base` ""), each finding fails; in a project's, those the base (a
-// commit's SHA) held are noted, read the same way from its files in a folder of this run's own; with no base (null),
-// or one whose links could not be read, each is noted.
+// could not run, else { read, count, fails, notes }, `read` the files it read (the rest, no Markdown, no UTF-8 or
+// refused by the reader, are left to the core's own reading). In the core's run (`base` ""), each finding fails; in a
+// project's, those the base (a commit's SHA) held are noted, read the same way from its files in a folder of this run's
+// own; with no base (null), or one whose links could not be read, each is noted.
 export function checkRules({ program, rules, tracked, folders, text, base }) {
-  const read = rules.filter(f => lycheeReads(f) && readable(fs.readFileSync(f)));
+  const read = rules.filter(f => lycheeReads(f) && readable(ownText(f, { bytes: true })));
   const head = run({ program, root: fs.realpathSync("."), files: read, tracked, folders, text });
   if (head.unread || !head.found.length || !base) return { read, ...head, ...(head.unread ? {} : compared(head.found, base === "" ? [] : null)) };
   let was = null;
   try {
     was = baseTree(base, process.env.RUNNER_TEMP || os.tmpdir(), [...read, ...head.found.filter(f => f.kind !== "outside").map(f => f.path ?? f.to)]);
     const file = f => fs.lstatSync(path.join(was.dir, f), { throwIfNoEntry: false });
-    const there = was ? read.filter(f => file(f)?.isFile() && readable(fs.readFileSync(path.join(was.dir, f)))) : [];
-    const r = was && run({ program, root: was.dir, files: there, tracked: was.tracked, folders: was.folders, text: f => fs.readFileSync(path.join(was.dir, f), "utf8") });
+    const there = was ? read.filter(f => file(f)?.isFile() && readable(ownText(path.join(was.dir, f), { root: was.dir, bytes: true }))) : [];
+    const r = was && run({ program, root: was.dir, files: there, tracked: was.tracked, folders: was.folders, text: f => readOwn(path.join(was.dir, f), { root: was.dir }) });
     if (r && !r.unread) return { read, count: head.count, ...compared(head.found, r.found) };
     // (a base whose links could not be read decides nothing: each finding is noted, so that nothing locks a project)
     const notes = compared(head.found, null).notes.map(n => n.replace("with no base to read against", "the base unread"));
-    return { read, count: head.count, fails: [], notes: [`the rule files' links at the pull request's base could not be read${r?.unread ? ` by lychee (${r.unread})` : ""}, so each broken link below is only noted. Mend: run this job again; if it says so again, file it as a fault`, ...notes] };
+    return { read, count: head.count, fails: [], notes: [own`the rule files' links at the pull request's base could not be read${r?.unread ? ` by lychee (${r.unread})` : ""}, so each broken link below is only noted. Mend: run this job again; if it says so again, file it as a fault`, ...notes] };
   } finally { if (was) fs.rmSync(was.dir, { recursive: true, force: true }); }
 }
 
 // A finding's words, the file, the line and the link, then the mend.
-export const words = f => `${f.file}:${f.line}: the link to ${f.to} ${f.said}${f.kind === "heading" ? ". Mend: point it at a heading that is there (its anchor as GitHub makes it), or take the \"#\" part out" : f.kind === "outside" ? ". Mend: point it at a file of the project's, or write the address on the web it means" : ". Mend: point it at the file or folder that holds what it means, or take it out where that is gone"}`;
+export const words = f => `${f.file}:${f.line}: the link to ${f.to} ${f.said}${f.kind === "heading" ? own`. Mend: point it at a heading that is there (its anchor as GitHub makes it), or take the \"#\" part out` : f.kind === "outside" ? own`. Mend: point it at a file of the project's, or write the address on the web it means` : own`. Mend: point it at the file or folder that holds what it means, or take it out where that is gone`}`;
 
 // The head's findings against the base's, as { fails, notes }: of each kind (the file, what it leads to and why, its
 // line aside, so that a link moved is no new finding; for a link out of the project, the file alone, since the base's

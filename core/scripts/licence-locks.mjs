@@ -9,10 +9,13 @@
 // Left to others: those the config's scan reads (licence-scan.mjs, which fails every one it reads), a shrinkwrap file
 // beside a named lock file or the other way round (the check's own failure), and, in a project, its copy of the core,
 // whose lock files the core holds under its own config, the copy held to the pin byte for byte (core.yml).
-import { execFileSync } from "node:child_process";
 import { posix } from "node:path";
 import { copyAmong } from "./core-path.mjs";
 import { LOCKFILE } from "./licence-scan.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 // (its twin is left to the check's own failure only in npm's own case: another case is said here too)
 const EXACT = new RegExp(LOCKFILE.source, "u");
@@ -22,10 +25,10 @@ const under = (f, paths) => (paths ?? []).some((p) => p === "" || p === f || (p.
 
 // (512 MiB of paths, some 5,000,000 files, near the longest text Node holds, so no project's list overruns it)
 const listed = (root, args) => {
-  try { return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean); } catch { return null; }
+  try { return gitExec(args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 29, stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean); } catch { return null; }
 };
 
-/** The tracked files of the project at `root` (git ls-files), or null where git lists none there. */
+/** The tracked files of the project at `root` (git ls-files): [] where it tracks none, null where git cannot list them. */
 export const trackedIn = (root) => listed(root, ["ls-files", "-z"]);
 
 /** Whether a lock file stood unnamed at `base` (a commit, or null): a file of its tree (a folder at that path is none)
@@ -39,7 +42,7 @@ export function stoodAt(root, base, then) {
 // (where no file can be listed: a pull request fails, since what it adds cannot be told; anything else is reported)
 function unlisted(base) {
   const said = "the project's lock files of npm's could not be listed (git lists no tracked file at its root), so none the licence config does not name is said, and one it does not name is held by the dependency review alone";
-  return base ? { failures: [`${said}. Mend: run the check in the project's git checkout, as the licence workflow does`], reports: [] } : { failures: [], reports: [`${said}. Mend: run the check in the project's git checkout`] };
+  return base ? { failures: [own`${said}. Mend: run the check in the project's git checkout, as the licence workflow does`], reports: [] } : { failures: [], reports: [own`${said}. Mend: run the check in the project's git checkout`] };
 }
 
 /** Whether `f` is no lock file of npm's for this check: no such name, one `named` holds or, of npm's own case, its twin, one of the
@@ -62,7 +65,7 @@ export function unnamedLocks(root, tracked, config, base, stood) {
   for (const f of tracked) {
     if (leftOut(f, named, copy, config)) continue;
     const said = `${f} is a lock file of npm's that the licence config's "lockfiles" does not name, so this check reads none of its packages and the dependency review alone holds them, by name, to the tools' list`;
-    if (base && !stood(f)) failures.push(`${said}. Mend: name ${f} in the config's "lockfiles", and its package.json in "ships" where its packages reach users`);
+    if (base && !stood(f)) failures.push(own`${said}. Mend: name ${f} in the config's "lockfiles", and its package.json in "ships" where its packages reach users`);
     else reports.push(`${said}; it stood so ${base ? "at the pull request's base" : "with no base to read it against"}, so it passes: name it in the config's "lockfiles"`);
   }
   return { failures, reports };

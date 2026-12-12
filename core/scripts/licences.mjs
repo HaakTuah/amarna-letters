@@ -23,7 +23,9 @@
 // GitHub's own services, GITHUB_SERVICES below, which never ships; "own" with LicenseRef-Owner: the owner's own work,
 // all rights reserved, as floor rule 10 ends; "distribution": a package of the machine's distribution, which its
 // package manager installs, whose version is the distribution's, licence-scan.mjs asking it none where a file the
-// entry covers installs it so), and "notice", its notice; "notices", the third-party notices file that
+// entry covers installs it so; "model": a model's weights, with their "version", "publisher" and "digest", and
+// "fetched": true where the product fetches them when it runs, which holds them to the list for what ships:
+// licence-models.mjs, beside this file), and "notice", its notice; "notices", the third-party notices file that
 // ships, where the project keeps one (every entry that ships, but the owner's own, is named in it; without one, each
 // such entry has its "notice", for the notices the project builds, as floor rule 10 asks); "ignoreScriptsIn", the
 // .npmrc files that must keep packages' own install scripts off (floor rule 15) and set the week's wait, which npm
@@ -38,17 +40,23 @@
 // A project whose packages come from NuGet names its lock files under "nuget", which the NuGet check reads (nuget.mjs,
 // beside this file) with this file's lists, the same audit and an "accepted" of its own. "pypi" names requirements
 // files in PyPI's lock form, which the lookup alone reads (lookup.mjs, beside this file; #716).
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, posix, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inProject, leadsOut, logged, noSignInWhole, opener, parseBounded, quotedAlone } from "./guards.mjs";
 import { blobAt, scan } from "./licence-scan.mjs";
 import { stoodAt, trackedIn, unnamedLocks } from "./licence-locks.mjs";
 import { acceptedList, yesFaults } from "./licence-yes.mjs";
+import { modelFaults, runsForUsers } from "./licence-models.mjs";
 import { shapeFaults } from "./schemas.mjs";
-import { projectAt, regularText } from "./core-path.mjs";
+import { projectAt } from "./core-path.mjs";
+import { CORE_ROOT, ownText as ownFile, readOwn } from "./own-read.mjs";
+import { readWithHidden } from "./hidden.mjs";
 import { guard } from "./mend.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // Every licence the Open Source Initiative approves, as the SPDX licence list marks them (isOsiApproved, deprecated ids
 // left out; the list of 28 October 2026). Left out: BSD-ask-to-endorse, newer than the SPDX list the pinned dependency
@@ -101,7 +109,7 @@ export function movedOff(expression, allow) {
 }
 /** A file's text at a commit of the repository at `root`, or null where git cannot give it. */
 export function textAt(root, rev, file) {
-  try { return execFileSync("git", ["show", `${rev}:${file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return null; }
+  try { return gitExec(["show", `${rev}:${file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return null; }
 }
 /** The config at `path` as the commit `rev` held it, parsed, or null where it held none git can give as JSON. */
 export function configAt(root, rev, path) {
@@ -110,32 +118,32 @@ export function configAt(root, rev, path) {
 }
 /** The base a pull request's checkout is read against: the first parent of GitHub's merge of it, or null. */
 export function baseOf(root) {
-  try { execFileSync("git", ["rev-parse", "-q", "--verify", "HEAD^2"], { cwd: root, stdio: "ignore" }); return "HEAD^1"; } catch { return null; }
+  try { gitExec(["rev-parse", "-q", "--verify", "HEAD^2"], { cwd: root, stdio: "ignore" }); return "HEAD^1"; } catch { return null; }
 }
 
 /** Floor rule 10's list for what ships, read from its own words: { any, data, fonts, publicDomain }. */
-export function floorList(file = new URL("../floor/topics/licences.md", import.meta.url)) {
-  const text = readFileSync(file, "utf8").replace(/\s+/gu, " ");
+export function floorList() {
+  const text = readWithHidden(CORE_ROOT, "floor/topics/licences.md").replace(/\s+/gu, " ");
   const found = /\*\*10\. Licences.*? is under (.+?); never copyleft/u.exec(text);
-  if (!found) throw new Error("floor/topics/licences.md: rule 10's list for what ships (\"is under ...; never copyleft\") is not there. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)");
+  if (!found) throw new Error(ownMend`floor/topics/licences.md: rule 10's list for what ships (\"is under ...; never copyleft\") is not there. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
   const lists = { any: [], data: [], fonts: [], publicDomain: false };
   for (const piece of found[1].split(", ")) {
     const [, ids, purpose] = /^(?:or )?(.+?)(?: \(for ([^)]+)\))?$/u.exec(piece);
     if (ids === "the public domain") { lists.publicDomain = true; continue; }
     const key = { undefined: "any", "data and assets": "data", fonts: "fonts" }[purpose];
-    if (!key) throw new Error(`floor/topics/licences.md, rule 10: a purpose it does not know: "${purpose}". Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
+    if (!key) throw new Error(ownMend`floor/topics/licences.md, rule 10: a purpose it does not know: "${purpose}". Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
     for (const id of ids.split(" and ")) {
-      if (!/^[A-Za-z0-9][A-Za-z0-9.+-]*$/u.test(id)) throw new Error(`floor/topics/licences.md, rule 10: "${id}" is not a licence id. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
+      if (!/^[A-Za-z0-9][A-Za-z0-9.+-]*$/u.test(id)) throw new Error(ownMend`floor/topics/licences.md, rule 10: "${id}" is not a licence id. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
       lists[key].push(id);
     }
   }
-  if (lists.any.length < 5) throw new Error("floor/topics/licences.md, rule 10: its list for what ships reads as almost empty. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)");
+  if (lists.any.length < 5) throw new Error(ownMend`floor/topics/licences.md, rule 10: its list for what ships reads as almost empty. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
   return lists;
 }
 
 /**
  * The two lists by what reaches users, each widened for what is named as data or assets (CC-BY) or fonts (OFL), never
- * across: `allowedFor(name, shipped, kind)`, where `kind` ("data", "asset", "font") is an audit entry's, and a package
+ * across: `allowedFor(name, shipped, kind)`, where `kind` ("data", "asset", "model", "font") is an audit entry's, and a package
  * counts as data or a font only when the config names it. `tools` is the tools' list, for the dependency review, and
  * `toolOk(expression)` whether an expression passes it as the list check reads one;
  * `never`, what no list and no yes takes in.
@@ -148,8 +156,8 @@ export function policy(config = {}) {
   const dataExtra = [...floor.data, ...pd.data];
   const never = [...tools, ...dataExtra, ...floor.fonts].filter((id) => NEVER.test(id));
   const copyleft = [...shipped, ...dataExtra, ...floor.fonts].filter((id) => COPYLEFT.test(id));
-  if (never.length) throw new Error(`on a list, though floor rule 10 never allows it: ${never.join(", ")}. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
-  if (copyleft.length) throw new Error(`copyleft on the list for what ships: ${copyleft.join(", ")}. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
+  if (never.length) throw new Error(ownMend`on a list, though floor rule 10 never allows it: ${never.join(", ")}. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
+  if (copyleft.length) throw new Error(ownMend`copyleft on the list for what ships: ${copyleft.join(", ")}. Mend: take the floor's topics/licences.md back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`);
   const widen = (base, extra) => new Set([...base, ...extra]);
   const sets = {
     shipped: { any: shipped, data: widen(shipped, dataExtra), font: widen(shipped, floor.fonts) },
@@ -159,7 +167,8 @@ export function policy(config = {}) {
   return {
     allowedFor: (name, isShipped = true, kind = undefined) => {
       const set = isShipped ? sets.shipped : sets.tools;
-      if (kind === "data" || kind === "asset" || (kind === undefined && data.has(name))) return set.data;
+      // (a model's weights count among data and assets, as rule 10 says, whatever their file's extension: #485)
+      if (kind === "data" || kind === "asset" || kind === "model" || (kind === undefined && data.has(name))) return set.data;
       if (kind === "font" || (kind === undefined && fonts.has(name))) return set.font;
       return set.any;
     },
@@ -178,7 +187,7 @@ export function policy(config = {}) {
  */
 export function licenceOk(expression, allow) {
   if (typeof expression !== "string") return false;
-  expression = expression.replace(/^[ \t\r\n]+|[ \t\r\n]+$/gu, "");
+  expression = expression.replace(/^[ \t\r\n]+/u, "").replace(/(?<![ \t\r\n])[ \t\r\n]+$/u, "");
   if (!expression || /[^\x20-\x7e]/u.test(expression)) return false;
   if (allow.has(expression)) return true;
   const tokens = expression.match(/\(|\)|[^ ()]+/gu) ?? [];
@@ -302,7 +311,7 @@ function scriptsFaults(root, files) {
   return files.flatMap((f) => {
     const { text, unread } = ownRead(root, f);
     if (unread) return [unread];
-    return text === null || !scriptsOff(text) ? [`${f} does not set ignore-scripts=true (floor rule 15). Mend: add the line ignore-scripts=true to ${f}`] : [];
+    return text === null || !scriptsOff(text) ? [ownMend`${f} does not set ignore-scripts=true (floor rule 15). Mend: add the line ignore-scripts=true to ${f}`] : [];
   });
 }
 
@@ -316,7 +325,7 @@ function waitFaults(root, base, files) {
     if (unread || (releaseAge(text ?? "") ?? 0) >= WAIT) continue; // (one not read fails once, beside: check's own loop)
     const was = base ? textAt(root, base, f) : null;
     const said = `${f} does not set min-release-age=${WAIT}, so npm may take a release under a week old where a session adds or updates a package (floor rule 7)`;
-    if (base && (was === null || (releaseAge(was) ?? 0) >= WAIT)) failures.push(`${said}. Mend: add the line min-release-age=${WAIT} to ${f}`);
+    if (base && (was === null || (releaseAge(was) ?? 0) >= WAIT)) failures.push(ownMend`${said}. Mend: add the line min-release-age=${WAIT} to ${f}`);
     else reports.push(`${said}; it stood so ${base ? "at the pull request's base" : "with no base to read it against"}, so it passes: add the line min-release-age=${WAIT} to ${f}, as the sync's step asks`);
   }
   return { failures, reports };
@@ -325,19 +334,19 @@ function waitFaults(root, base, files) {
 // The most a file of the project is read to here: a lock file, an audit or a notices file, which holds licence texts
 // whole, may lawfully run past a config's mebibyte.
 const BOUND = 1 << 24;
-/** The project's own file at `f`, from its root `root`, read to at most BOUND bytes (core-path.mjs's regularText):
+/** The project's own file at `f`, from its root `root`, read to at most BOUND bytes (own-read.mjs):
  *  { text }, its text, or null where nothing stands there; or { unread }, the failure with its mend, where a link on its
  *  way leads out of the project, or it is no regular file or is past the bound, none of which is read. */
 function ownRead(root, f) {
   const at = join(root, f);
-  if (leadsOut(root, at)) return { unread: `${f} is reached through a link that leads out of the project, so it is not read. Mend: make it a file of the project's own, in place of the link` };
-  const text = regularText(at, { bound: BOUND });
+  if (leadsOut(root, at)) return { unread: ownMend`${f} is reached through a link that leads out of the project, so it is not read. Mend: make it a file of the project's own, in place of the link` };
+  const text = ownFile(at, { root, bound: BOUND });
   if (text !== null) return { text };
   let st;
   try { st = statSync(at); } catch { return { text: null }; }
-  return { unread: !st.isFile() ? `${f} is no regular file (a folder, a device or a pipe), so it is not read. Mend: make it a file of the project's own, there`
-    : st.size > BOUND ? `${f} is past ${BOUND} bytes, the most this check reads, so it is not read. Mend: keep it within ${BOUND} bytes`
-    : `${f} cannot be read. Mend: make it a file the check's user may read, then run the check again` };
+  return { unread: !st.isFile() ? ownMend`${f} is no regular file (a folder, a device or a pipe), so it is not read. Mend: make it a file of the project's own, there`
+    : st.size > BOUND ? ownMend`${f} is past ${BOUND} bytes, the most this check reads, so it is not read. Mend: keep it within ${BOUND} bytes`
+    : ownMend`${f} cannot be read. Mend: make it a file the check's user may read, then run the check again` };
 }
 /** The text of the project's own file at `f`, "" where nothing stands there; one ownRead does not read is refused. */
 function ownText(root, f) {
@@ -352,7 +361,7 @@ function npmrcFailures(root) {
   return npmrcFiles(root).flatMap((f) => {
     const { text, unread } = ownRead(root, f);
     if (unread) return [unread];
-    return registryOverrides(text ?? "").map((l) => `${f}: npm setting not allowed (a package is known by the npm registry it comes from): ${l}. Mend: take that line out of ${f}`);
+    return registryOverrides(text ?? "").map((l) => ownMend`${f}: npm setting not allowed (a package is known by the npm registry it comes from): ${l}. Mend: take that line out of ${f}`);
   });
 }
 
@@ -386,28 +395,29 @@ export function loadConfig(path, root = null) {
   config = normalised(config);
   const beside = (config.lockfiles ?? []).map((f) => posix.join(posix.dirname(f), "package.json"));
   const loose = config.ships.filter((m) => !beside.includes(m));
-  if (loose.length) throw new Error(`"ships" names a file that is no package.json beside a lockfile: ${loose.join(", ")}. Mend: name the package.json beside one of "lockfiles", or take it out`);
+  if (loose.length) throw new Error(ownMend`"ships" names a file that is no package.json beside a lockfile: ${loose.join(", ")}. Mend: name the package.json beside one of "lockfiles", or take it out`);
   const npmName = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/u;
   const odd = [...(config.data ?? []), ...(config.fonts ?? [])].filter((n) => !npmName.test(n));
-  if (odd.length) throw new Error(`"data" or "fonts" names what is no npm package name: ${odd.join(", ")}. Mend: name each package as npm does`);
+  if (odd.length) throw new Error(ownMend`"data" or "fonts" names what is no npm package name: ${odd.join(", ")}. Mend: name each package as npm does`);
   acceptedList(config.accepted, "accepted", ACCEPTED_NPM, "<name>@<version>", { entries: true, reads: true });
-  if ((config.accepted ?? []).some((a) => a.entry !== undefined) && !config.audit) throw new Error('the config\'s "accepted" names an audit entry, and the config names no "audit". Mend: name the audit\'s file in "audit", or take that yes out');
+  if ((config.accepted ?? []).some((a) => a.entry !== undefined) && !config.audit) throw new Error(ownMend`the config\'s "accepted" names an audit entry, and the config names no "audit". Mend: name the audit\'s file in "audit", or take that yes out`);
   return config;
 }
 
 /** The config at `path`, read as JSON: a JSON object, or refused. */
 function configRead(path, root) {
-  if (root !== null && leadsOut(root, resolve(path))) throw new Error(`the config ${path} is reached through a link that leads out of the project, so it is not read. Mend: make it a file of the project's own, in place of the link`);
-  const text = regularText(path, { bound: BOUND });
-  if (text === null && isFile(path)) throw new Error(statSync(path).size > BOUND ? `the config ${path} is past ${BOUND} bytes, the most this check reads, so it is not read. Mend: keep it within ${BOUND} bytes`
-    : `the config ${path} cannot be read. Mend: make it a file the check's user may read, then run the check again`);
+  if (root !== null && leadsOut(root, resolve(path))) throw new Error(ownMend`the config ${path} is reached through a link that leads out of the project, so it is not read. Mend: make it a file of the project's own, in place of the link`);
+  // (where no root is given, the config is read from its own folder)
+  const text = ownFile(path, { root: root ?? dirname(resolve(path)), bound: BOUND });
+  if (text === null && isFile(path)) throw new Error(statSync(path).size > BOUND ? ownMend`the config ${path} is past ${BOUND} bytes, the most this check reads, so it is not read. Mend: keep it within ${BOUND} bytes`
+    : ownMend`the config ${path} cannot be read. Mend: make it a file the check's user may read, then run the check again`);
   let config;
-  try { config = JSON.parse(text ?? ""); } catch { throw new Error(`cannot read the config ${path} as JSON. Mend: name the config the licence workflow is given, and write it as JSON`); }
-  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("the config is not a JSON object. Mend: write it as one, as the starter kit writes it");
+  try { config = JSON.parse(text ?? ""); } catch { throw new Error(ownMend`cannot read the config ${path} as JSON. Mend: name the config the licence workflow is given, and write it as JSON`); }
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(ownMend`the config is not a JSON object. Mend: write it as one, as the starter kit writes it`);
   return config;
 }
 
-const NOTHING = 'the config names nothing to check. Mend: name the lockfiles in "lockfiles", the requirements files in PyPI\'s lock form in "pypi", or the audit\'s file in "audit"';
+const NOTHING = ownMend`the config names nothing to check. Mend: name the lockfiles in "lockfiles", the requirements files in PyPI\'s lock form in "pypi", or the audit\'s file in "audit"`;
 const nothing = (config) => !config.lockfiles?.length && !config.pypi?.length && !config.audit;
 
 /** The config's form: its schema's, the first fault refused, where ajv is installed; else the checks below. Then, either
@@ -422,7 +432,7 @@ function configShape(config) {
   } else if (faults.length) throw new Error(faults[0]);
   if (nothing(config)) throw new Error(NOTHING);
   for (const key of ["served", "tools", "skip"]) {
-    if (!(config.scan?.[key] ?? []).every((p) => scanPathOk(key, p))) throw new Error(`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
+    if (!(config.scan?.[key] ?? []).every((p) => scanPathOk(key, p))) throw new Error(ownMend`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
   }
 }
 
@@ -432,33 +442,33 @@ function configLists(config) {
   // ("nuget" is the NuGet check's own, which reads and checks it: nuget.mjs, beside this file; "agentTools" the agent-tools
   // check's: agent-tools.mjs)
   const unknown = Object.keys(config).filter((k) => !lists.includes(k) && !["audit", "notices", "scan", "nuget", "accepted", "agentTools"].includes(k));
-  if (unknown.length) throw new Error(`the config holds keys it does not know: ${unknown.join(", ")}. Mend: take them out, or correct their spelling`);
+  if (unknown.length) throw new Error(ownMend`the config holds keys it does not know: ${unknown.join(", ")}. Mend: take them out, or correct their spelling`);
   for (const key of lists) {
     const v = config[key];
-    if (v !== undefined && (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x))) throw new Error(`the config's "${key}" is not a list of names. Mend: correct it in the config: a list of non-empty strings`);
+    if (v !== undefined && (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !x))) throw new Error(ownMend`the config's "${key}" is not a list of names. Mend: correct it in the config: a list of non-empty strings`);
   }
-  if (!Array.isArray(config.ships)) throw new Error('the config does not say what ships. Mend: add "ships", the package.json of each lockfile whose packages reach users, or "ships": [] if none does');
+  if (!Array.isArray(config.ships)) throw new Error(ownMend`the config does not say what ships. Mend: add "ships", the package.json of each lockfile whose packages reach users, or "ships": [] if none does`);
 }
 
 /** The config's "audit" and "notices", each a path where it stands, and something named to check. */
 function configPaths(config) {
-  if (config.audit !== undefined && (typeof config.audit !== "string" || !config.audit)) throw new Error('the config\'s "audit" is not a path. Mend: name the audit\'s file, or take "audit" out');
+  if (config.audit !== undefined && (typeof config.audit !== "string" || !config.audit)) throw new Error(ownMend`the config\'s "audit" is not a path. Mend: name the audit\'s file, or take "audit" out`);
   if (nothing(config)) throw new Error(NOTHING);
-  if (config.notices !== undefined && (typeof config.notices !== "string" || !config.notices || !config.audit)) throw new Error('the config\'s "notices" is not a path, or the config names no "audit" whose entries it holds. Mend: name the notices file by its path, beside an "audit", or take "notices" out');
+  if (config.notices !== undefined && (typeof config.notices !== "string" || !config.notices || !config.audit)) throw new Error(ownMend`the config\'s "notices" is not a path, or the config names no "audit" whose entries it holds. Mend: name the notices file by its path, beside an "audit", or take "notices" out`);
 }
 
 /** The config's "scan": an object of lists of paths in the project, saying what reaches users, beside an "audit". */
 function configScan(config) {
   const { scan: s } = config;
-  if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error('the config\'s "scan" is not a JSON object. Mend: write it as one: { "served": [...], "skip": [...] }');
+  if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error(ownMend`the config\'s "scan" is not a JSON object. Mend: write it as one: { "served": [...], "skip": [...] }`);
   const odd = Object.keys(s).filter((k) => !["served", "tools", "skip"].includes(k));
-  if (odd.length) throw new Error(`the config's "scan" holds keys it does not know: ${odd.join(", ")}. Mend: take them out, or correct their spelling`);
+  if (odd.length) throw new Error(ownMend`the config's "scan" holds keys it does not know: ${odd.join(", ")}. Mend: take them out, or correct their spelling`);
   for (const key of ["served", "tools", "skip"]) {
     const v = s[key];
-    if (v !== undefined && (!Array.isArray(v) || !v.every((p) => scanPathOk(key, p)))) throw new Error(`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
+    if (v !== undefined && (!Array.isArray(v) || !v.every((p) => scanPathOk(key, p)))) throw new Error(ownMend`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
   }
-  if (!Array.isArray(s.served)) throw new Error('the config\'s "scan" does not say what reaches users. Mend: add "served", the folders whose files reach users, or "served": [] if none does');
-  if (!config.audit) throw new Error('the config\'s "scan" needs an "audit" to hold what it finds. Mend: name the audit\'s file in "audit"');
+  if (!Array.isArray(s.served)) throw new Error(ownMend`the config\'s "scan" does not say what reaches users. Mend: add "served", the folders whose files reach users, or "served": [] if none does`);
+  if (!config.audit) throw new Error(ownMend`the config\'s "scan" needs an "audit" to hold what it finds. Mend: name the audit\'s file in "audit"`);
 }
 
 // (each written as git lists it: "site/" for a folder, never "./site/" or "site//", which would match nothing)
@@ -472,7 +482,7 @@ function scanPathOk(key, p) {
 function within(config, root) {
   const named = [...(config.lockfiles ?? []), ...(config.ships ?? []), ...(config.ignoreScriptsIn ?? []), ...(config.pypi ?? []), config.audit, config.notices].filter((p) => p !== undefined);
   const out = named.filter((p) => !inProject(p) || (root !== undefined && leadsOut(root, join(root, p))));
-  if (out.length) throw new Error(`the config names a path outside the project: ${out.map((p) => logged(p)).join(", ")}. Mend: name each file by its path from the project's root, with no ".." that leads above it, and make it a file of the project's own, reached through no link that leads out of it`);
+  if (out.length) throw new Error(ownMend`the config names a path outside the project: ${out.map((p) => logged(p)).join(", ")}. Mend: name each file by its path from the project's root, with no ".." that leads above it, and make it a file of the project's own, reached through no link that leads out of it`);
   return config;
 }
 
@@ -495,7 +505,7 @@ export const lockName = (path) => path.slice(path.lastIndexOf("node_modules/") +
  *  its path, never a pattern, so every reader of the lock file takes the same ones as the project's own. */
 export function workspacesIn(pkg, where) {
   const named = pkg?.workspaces ?? [];
-  if (!Array.isArray(named) || named.some((w) => typeof w !== "string" || /[*?[{]/u.test(w))) throw new Error(`${where}: a workspace is named by a pattern, or not by a path. Mend: name each workspace by its path`);
+  if (!Array.isArray(named) || named.some((w) => typeof w !== "string" || /[*?[{]/u.test(w))) throw new Error(ownMend`${where}: a workspace is named by a pattern, or not by a path. Mend: name each workspace by its path`);
   return named.map((w) => posix.normalize(w));
 }
 
@@ -539,12 +549,12 @@ function lockfilePackages(root, lockPath, ships, text = (f) => ownText(root, f))
   const base = posix.dirname(lockPath) === "." ? "" : posix.dirname(lockPath);
   const read = (p) => {
     const f = posix.join(base, p), t = text(f);
-    try { return parseBounded(t); } catch (e) { throw new Error(`${f} cannot be read as JSON (${e.message}). Mend: ${posix.basename(p) === "package.json" ? "correct it to JSON, then write" : "write"} the lock file anew with npm, never by hand: its install, given --package-lock-only`); }
+    try { return parseBounded(t); } catch (e) { throw new Error(ownMend`${f} cannot be read as JSON (${e.message}). Mend: ${posix.basename(p) === "package.json" ? "correct it to JSON, then write" : "write"} the lock file anew with npm, never by hand: its install, given --package-lock-only`); }
   };
   const lock = read(posix.basename(lockPath));
-  if (!lock.packages || typeof lock.packages !== "object" || Array.isArray(lock.packages)) throw new Error(`${lockPath} has no "packages" (npm's lockfile version 2 or 3). Mend: write it anew with npm, version 7 or later: its install, given --package-lock-only`);
+  if (!lock.packages || typeof lock.packages !== "object" || Array.isArray(lock.packages)) throw new Error(ownMend`${lockPath} has no "packages" (npm's lockfile version 2 or 3). Mend: write it anew with npm, version 7 or later: its install, given --package-lock-only`);
   const odd = Object.entries(lock.packages).find(([path, entry]) => !lockPathOk(path) || !entry || typeof entry !== "object" || Array.isArray(entry));
-  if (odd) throw new Error(`${lockPath} holds an entry at ${quotedAlone(odd[0]).slice(0, 200)} that is not written as npm writes one. Mend: write it anew with npm, never by hand: its install, given --package-lock-only`);
+  if (odd) throw new Error(ownMend`${lockPath} holds an entry at ${quotedAlone(odd[0]).slice(0, 200)} that is not written as npm writes one. Mend: write it anew with npm, never by hand: its install, given --package-lock-only`);
   const workspaces = workspacesIn(read("package.json"), posix.join(base, "package.json"));
   const shipped = ships ? shippedPaths(lock.packages, workspaces, (dir) => read(posix.join(dir, "package.json"))) : new Set();
   const own = new Set([...workspaces, ...Object.values(lock.packages).filter((e) => e.link).map((e) => e.resolved)]);
@@ -581,7 +591,7 @@ export function check(config, root, base = null, baseConfig = null) {
   for (const p of packages) checkPackage(ctx, p);
   const entries = config.audit ? checkAudit(ctx) : [];
   unneededYeses(ctx);
-  const scanned = config.scan ? scan(config.scan, root, entries, config.audit, config.lockfiles ?? [], base, auditOf(ctx.then), lockfilesOf(ctx.then)) : undefined;
+  const scanned = config.scan ? scan(config.scan, root, entries, config.audit, config.lockfiles ?? [], base, auditOf(ctx.then), lockfilesOf(ctx.then), ctx.then.scan ?? null) : undefined;
   if (scanned) failures.push(...scanned.failures);
   failures.push(...npmrcFailures(root));
   failures.push(...scriptsFaults(root, config.ignoreScriptsIn ?? []));
@@ -597,7 +607,7 @@ export function check(config, root, base = null, baseConfig = null) {
 // merged, so this is rare, but it fails with its mend and not with a TypeError from normalised, #1352)
 function baseListsOk(config) {
   for (const key of PATH_LISTS) {
-    if (Array.isArray(config[key]) && config[key].some((p) => typeof p !== "string" || !p)) throw new Error(`the base's licence config holds a "${key}" that is not a list of names, so what stood at the base cannot be read. Mend: correct "${key}" in the config on the base branch: a list of non-empty strings, in a pull request of its own, then run the check again`);
+    if (Array.isArray(config[key]) && config[key].some((p) => typeof p !== "string" || !p)) throw new Error(ownMend`the base's licence config holds a "${key}" that is not a list of names, so what stood at the base cannot be read. Mend: correct "${key}" in the config on the base branch: a list of non-empty strings, in a pull request of its own, then run the check again`);
   }
   return config;
 }
@@ -619,7 +629,7 @@ function shrinkwrapFaults(root, lockfiles, base) {
     try { names = readdirSync(join(root, dir)); } catch { /* (no folder, no file) */ }
     const twins = new Set([...(isFile(join(root, old)) ? [old] : []), ...names.filter((x) => x.toLowerCase() === want && isFile(join(root, dir, x))).map((x) => posix.join(dir, x))]);
     for (const twin of twins) {
-      const said = `${f}: ${twin} stands beside it, and an install reads the shrinkwrap file of the two. Mend: delete one, keeping the file the project installs from`;
+      const said = ownMend`${f}: ${twin} stands beside it, and an install reads the shrinkwrap file of the two. Mend: delete one, keeping the file the project installs from`;
       // (a pair seen only since #1349, in a case of another name than the one read before, passes, reported, where it stood as files at the base)
       const newly = twin !== old && base && blobAt(root, base, twin) && blobAt(root, base, f);
       (newly ? reports : failures).push(newly ? `${said}; the pair stood so at the pull request's base, so it passes` : said);
@@ -668,19 +678,20 @@ function checkPackage(ctx, p) {
 /** The failure of a package off its list. */
 function offList(p) {
   const never = p.license !== undefined && NEVER.test(typeof p.license === "string" ? p.license : JSON.stringify(p.license));
-  return `off the ${p.shipped ? "list for what ships" : "tools' list"}: ${noSignInWhole(p.name)}@${noSignInWhole(p.version)} (${p.license === undefined ? "no licence" : typeof p.license === "string" ? noSignInWhole(p.license) : quotedAlone(p.license)}), in ${p.lockPath}${never ? ". Mend: replace it with a package under a licence on that list; floor rule 10 never takes these terms in" : `. Mend: replace it with a package under a licence on that list; ${p.shipped ? "" : `or, where a reading by hand finds it under one, record that reading in the config's "accepted" as "read", "ships": false, once nothing of it is bundled into what ships (floor rule 10; #1632); `}or, where the owner wants it anyway, file an issue asking the owner's yes, which goes in the config's "accepted" with the owner's words (floor rule 10)`}`;
+  return `off the ${p.shipped ? "list for what ships" : "tools' list"}: ${noSignInWhole(p.name)}@${noSignInWhole(p.version)} (${p.license === undefined ? "no licence" : typeof p.license === "string" ? noSignInWhole(p.license) : quotedAlone(p.license)}), in ${p.lockPath}${never ? ownMend`. Mend: replace it with a package under a licence on that list; floor rule 10 never takes these terms in` : ownMend`. Mend: replace it with a package under a licence on that list; ${p.shipped ? "" : `or, where a reading by hand finds it under one, record that reading in the config's "accepted" as "read", "ships": false, once nothing of it is bundled into what ships (floor rule 10; #1632); `}or, where the owner wants it anyway, file an issue asking the owner's yes, which goes in the config's "accepted" with the owner's words (floor rule 10)`}`;
 }
 
 /** The audit the config names, each entry held to its list and its notice: its entries, for the scan. */
 function checkAudit(ctx) {
   const { config, root, base } = ctx;
   const entries = auditEntries(root, config.audit);
-  const auditHeld = heldInAudit(root, base, config.audit);
+  // (read at the audit's path as the base's config named it, so an audit moved keeps what stood in it)
+  const auditHeld = heldInAudit(root, base, auditOf(ctx.then) ?? config.audit);
   // (the notices file the config names; null where it names none there, or one not read, which fails once, not for
   // every entry)
   const read = config.notices === undefined ? undefined : ownRead(root, config.notices), notices = read && (read.text ?? null);
   if (read?.unread) ctx.failures.push(`the config's "notices": ${read.unread}`);
-  else if (notices === null) ctx.failures.push(`the config's "notices", ${config.notices}, names no file. Mend: write the notices file there, or correct the path`);
+  else if (notices === null) ctx.failures.push(ownMend`the config's "notices", ${config.notices}, names no file. Mend: write the notices file there, or correct the path`);
   for (const e of entries) checkEntry(ctx, e, notices, auditHeld);
   return entries;
 }
@@ -690,16 +701,34 @@ function auditEntries(root, audit) {
   const { text, unread } = ownRead(root, audit);
   if (unread) throw new Error(unread);
   let entries;
-  try { entries = parseBounded(text ?? "").entries; } catch { throw new Error(`${audit} cannot be read as JSON. Mend: write the audit there as JSON, { "entries": [...] }, or correct the config's "audit"`); }
-  if (!Array.isArray(entries)) throw new Error(`${audit} has no "entries" list. Mend: write it as { "entries": [...] }, as the starter kit does`);
+  try { entries = parseBounded(text ?? "").entries; } catch { throw new Error(ownMend`${audit} cannot be read as JSON. Mend: write the audit there as JSON, { "entries": [...] }, or correct the config's "audit"`); }
+  if (!Array.isArray(entries)) throw new Error(ownMend`${audit} has no "entries" list. Mend: write it as { "entries": [...] }, as the starter kit does`);
   return entries;
 }
 
-// (an entry held at the base as it stands: the same name, version and licence)
+// (an entry held at the base as it stands: the same name, version and licence; and, as `stood`, one the base held
+// letter for letter, so what a rule newer than it asks of it is reported, never failed: a model's weights, #485)
 function heldInAudit(root, base, audit) {
   let before = [];
   try { before = base ? JSON.parse(textAt(root, base, audit)).entries ?? [] : []; } catch { /* (none held) */ }
-  return (e) => !base || (Array.isArray(before) && before.some((b) => b && b.name === e.name && b.version === e.version && b.licence === e.licence && b.ships === true));
+  if (!Array.isArray(before)) before = [];
+  const whole = new Set(before.map((b) => JSON.stringify(b)));
+  const held = (e) => !base || before.some((b) => b && b.name === e.name && b.version === e.version && b.licence === e.licence && b.ships === true);
+  // (what it covers: its files, and its name, which covers a file of that path too: `covers` in licence-scan.mjs; read
+  // once an entry, however many of its faults ask)
+  const stood = new Map();
+  held.stood = (e) => {
+    if (!stood.has(e)) stood.set(e, Boolean(base) && whole.has(JSON.stringify(e)) && unchangedAt(root, base, [e.name, ...(Array.isArray(e.files) ? e.files : [])].filter((f) => typeof f === "string" && f)));
+    return stood.get(e);
+  };
+  return held;
+}
+
+// (whether the index holds each of `paths`, a file or a folder, as the commit `base` did: weights replaced under an
+// entry that stood are new weights, which what stood does not cover; read literally, so no path is a pattern)
+function unchangedAt(root, base, paths) {
+  if (!paths.length) return true;
+  try { gitExec(["--literal-pathspecs", "diff", "--cached", "--quiet", base, "--", ...paths], { cwd: root, stdio: "ignore" }); return true; } catch { return false; }
 }
 
 /** One entry of the audit, held to its shape, its list or the owner's yes, and, where it ships, its notice. */
@@ -707,18 +736,23 @@ function checkEntry(ctx, e, notices, auditHeld) {
   const { config, failures } = ctx;
   const fault = entryShapeFault(config.audit, e);
   if (fault) { failures.push(fault); return; }
+  // (an entry of kind "model" written before #485, which asks its version, publisher and digest, stands as it did)
+  for (const m of modelFaults(config.audit, e)) {
+    if (auditHeld.stood(e)) ctx.reports.push(`${m.replace(/\. Mend: /u, "; it stood so at the pull request's base, so it passes: ")}, as the sync's step asks`);
+    else failures.push(m);
+  }
   if (outsideLists(config.audit, e, failures)) return;
   entryLicence(ctx, e, auditHeld);
   if (e.ships === true && notices !== null && !(notices === undefined ? typeof e.notice === "string" && e.notice.trim() : notices.includes(e.name))) {
-    failures.push(`${config.audit}: ${e.name}: it ships, so its notice ships too (floor rule 10): ${notices === undefined ? 'its "notice", for the notices the project builds' : `its name in ${config.notices}`}. Mend: add it there`);
+    failures.push(ownMend`${config.audit}: ${e.name}: it ships, so its notice ships too (floor rule 10): ${notices === undefined ? 'its "notice", for the notices the project builds' : `its name in ${config.notices}`}. Mend: add it there`);
   }
 }
 
 /** What is wrong with an audit entry's shape, or null. */
 function entryShapeFault(audit, e) {
-  if (!e || typeof e.name !== "string" || !e.name || typeof e.licence !== "string" || !e.licence) return `${audit}: an entry without a name or licence: ${JSON.stringify(e)}. Mend: give it its "name" and its "licence"`;
+  if (!e || typeof e.name !== "string" || !e.name || typeof e.licence !== "string" || !e.licence) return ownMend`${audit}: an entry without a name or licence: ${JSON.stringify(e)}. Mend: give it its "name" and its "licence"`;
   // (a "ships" or "kind" of the wrong shape would check less without a word)
-  if ((e.ships !== undefined && typeof e.ships !== "boolean") || (e.kind !== undefined && typeof e.kind !== "string")) return `${audit}: ${e.name}: "ships" is not true or false, or "kind" not a word. Mend: write "ships" as true or false, and "kind" as a word`;
+  if ((e.ships !== undefined && typeof e.ships !== "boolean") || (e.kind !== undefined && typeof e.kind !== "string")) return ownMend`${audit}: ${e.name}: "ships" is not true or false, or "kind" not a word. Mend: write "ships" as true or false, and "kind" as a word`;
   return null;
 }
 
@@ -727,7 +761,7 @@ function entryShapeFault(audit, e) {
 function outsideLists(audit, e, failures) {
   if (e.licence === GITHUB_TERMS && e.kind === "github-service" && GITHUB_SERVICES.has(e.name) && !e.ships) return true;
   if (e.kind !== "own" && e.licence !== OWNER) return false;
-  if (e.kind !== "own" || e.licence !== OWNER) failures.push(`${audit}: ${e.name}: the owner's own work is "kind": "own" with ${OWNER}, and only it. Mend: give it both, or neither`);
+  if (e.kind !== "own" || e.licence !== OWNER) failures.push(ownMend`${audit}: ${e.name}: the owner's own work is "kind": "own" with ${OWNER}, and only it. Mend: give it both, or neither`);
   return true;
 }
 
@@ -735,24 +769,33 @@ function outsideLists(audit, e, failures) {
 function entryLicence(ctx, e, auditHeld) {
   const { config, needed, failures } = ctx;
   // (a yes names an entry with its version, where it has one: a new version is a new entry to it)
-  const a = ctx.accepted.find((y) => y.entry === e.name && y.version === e.version);
-  if (licenceOk(e.licence, ctx.lists.allowedFor(e.name, e.ships === true, e.kind ?? null))) { if (a) ctx.onList.add(a); }
+  const a = ctx.accepted.find((y) => y.entry === e.name && y.version === e.version), shipped = runsForUsers(e);
+  let off; // (the report of an entry off its list that stood so, where one is)
+  if (licenceOk(e.licence, ctx.lists.allowedFor(e.name, shipped, e.kind ?? null))) { if (a) ctx.onList.add(a); }
   // (a NuGet package's yes stands in "nuget.accepted" alone, where the NuGet check holds it to its exact version)
-  else if (a && e.kind === "nuget") { needed.add(a); failures.push(`${config.audit}: ${e.name}: a NuGet package's yes stands in "nuget.accepted", never in "accepted". Mend: move the yes to "nuget.accepted"`); }
+  else if (a && e.kind === "nuget") { needed.add(a); failures.push(ownMend`${config.audit}: ${e.name}: a NuGet package's yes stands in "nuget.accepted", never in "accepted". Mend: move the yes to "nuget.accepted"`); }
   else if (a) {
     needed.add(a);
     // (the audit's own words for the licence are the yes's, letter for letter, readable or not)
-    if (a.licence !== e.licence) failures.push(`${config.audit}: ${e.name}: accepted under ${a.licence}, and recorded as under ${e.licence}, and another licence is another yes. Mend: replace it, or file an issue asking the owner's yes under ${e.licence}`);
-    failures.push(...yesFaults(`${config.audit}: ${e.name}`, a, e.ships === true, [e.licence], ctx.lists, null));
+    if (a.licence !== e.licence) failures.push(ownMend`${config.audit}: ${e.name}: accepted under ${a.licence}, and recorded as under ${e.licence}, and another licence is another yes. Mend: replace it, or file an issue asking the owner's yes under ${e.licence}`);
+    failures.push(...yesFaults(`${config.audit}: ${e.name}`, a, shipped, [e.licence], ctx.lists, null));
   }
-  else if (e.ships === true && movedOff(e.licence, ctx.lists.allowedFor(e.name, true, e.kind ?? null)) && auditHeld(e)) ctx.reports.push(movedOffReport(ctx.base, `${config.audit}: ${e.name}`, e.licence));
-  else failures.push(`${config.audit}: ${e.name}: ${e.licence} is not on the list for ${e.ships === true ? "what ships" : "tools that only run"}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner's yes, which goes in the config's "accepted" with the owner's words (floor rule 10)`);
+  else if ((off = standingOff(ctx, e, auditHeld, shipped))) ctx.reports.push(off);
+  else failures.push(ownMend`${config.audit}: ${e.name}: ${e.licence} is not on the list for ${shipped ? "what ships" : "tools that only run"}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner's yes, which goes in the config's "accepted" with the owner's words (floor rule 10)`);
+}
+
+// (the report of an entry off its list that stood so, by a rule newer than it, or null: one that ships under a licence
+// moved off the list; or a model's weights held to the list for what ships only because the product fetches them, #485)
+function standingOff(ctx, e, auditHeld, shipped) {
+  const what = `${ctx.config.audit}: ${e.name}`;
+  if (e.ships === true) return movedOff(e.licence, ctx.lists.allowedFor(e.name, true, e.kind ?? null)) && auditHeld(e) ? movedOffReport(ctx.base, what, e.licence) : null;
+  return shipped && auditHeld.stood(e) ? `${what}: ${e.licence} is not on the list for what ships, which holds a model's weights the product fetches (floor rule 10); it stood so at the pull request's base, so it passes: replace them, write "fetched": false where only a tool, a test or a benchmark fetches them, or file an issue asking the owner's yes, as the sync's step asks` : null;
 }
 
 /** Each yes in "accepted" that nothing off its list stood on fails. */
 function unneededYeses(ctx) {
   for (const a of ctx.accepted) {
-    if (!ctx.needed.has(a)) ctx.failures.push(`"accepted" names ${a.package ?? `the audit entry ${a.entry}${a.version === undefined ? "" : ` at version ${a.version}`}`}, which ${ctx.onList.has(a) ? "is on its list and needs no yes" : a.package ? "nothing installs" : "the audit does not hold"}. Mend: take that yes out of "accepted"`);
+    if (!ctx.needed.has(a)) ctx.failures.push(ownMend`"accepted" names ${a.package ?? `the audit entry ${a.entry}${a.version === undefined ? "" : ` at version ${a.version}`}`}, which ${ctx.onList.has(a) ? "is on its list and needs no yes" : a.package ? "nothing installs" : "the audit does not hold"}. Mend: take that yes out of "accepted"`);
   }
 }
 
@@ -792,9 +835,9 @@ const coreForm = (core) => object(core) && [core.data, core.fonts, core.accepted
 // none where it is not there; each name it would let through held to npm's form.
 export function coreConfig(at = fileURLToPath(new URL("../.github/licences.json", import.meta.url))) {
   if (!existsSync(at)) return {};
-  const mend = "Mend: take the core's .github/licences.json back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)";
+  const mend = ownMend`Mend: take the core's .github/licences.json back as the core holds it (in a project, node core/scripts/sync.mjs <the pin>, which writes core/ whole)`;
   let core;
-  try { core = JSON.parse(readFileSync(at, "utf8")); } catch { throw new Error(`the core's own licence config, ${at}, cannot be read as JSON. ${mend}`); }
+  try { core = JSON.parse(readOwn(at, { root: dirname(at) })); } catch { throw new Error(`the core's own licence config, ${at}, cannot be read as JSON. ${mend}`); }
   // (each list's form first, then the names in it, so a list of another form fails with its mend, never by a spread)
   if (!coreForm(core)) throw new Error(`the core's own licence config, ${at}, is not an object whose "data", "fonts" and "accepted" are each a list, each entry of "accepted" an object. ${mend}`);
   const npmName = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/u;
@@ -806,10 +849,10 @@ export function coreConfig(at = fileURLToPath(new URL("../.github/licences.json"
 if (guard(import.meta.url)) {
   const fail = (msg) => { console.error(`FAIL: ${logged(msg)}`); process.exit(1); };
   const configPath = process.argv.slice(2).find((a) => !a.startsWith("--"));
-  if (!configPath) fail("no config was named. Mend: name it: node core/scripts/licences.mjs <config> [--action]");
+  if (!configPath) fail(ownMend`no config was named. Mend: name it: node core/scripts/licences.mjs <config> [--action]`);
   let config, root;
   try {
-    root = projectAt(fileURLToPath(new URL(".", import.meta.url))).root || execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" }).trim();
+    root = projectAt(fileURLToPath(new URL(".", import.meta.url))).root || gitExec(["rev-parse", "--show-toplevel"], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" }).trim();
     config = loadConfig(configPath, root);
   } catch (e) { fail(e.message); }
   if (process.argv.includes("--action")) {
@@ -845,16 +888,16 @@ export async function alongside(configPath, root) {
   if (!at && process.env.GITHUB_EVENT_NAME?.startsWith("pull_request")) {
     const mend = "give the job's checkout fetch-depth: 2 (the pull request merged into its base, with both parents)";
     if (NAMED_BASE.test(process.env.LOOKUP_BASE ?? "")) {
-      console.error(`FAIL: the lookup of the packages new to the project cannot run: the job names the pull request's base (LOOKUP_BASE), and its checkout does not hold that commit. Mend: ${mend}`);
+      console.error(ownMend`FAIL: the lookup of the packages new to the project cannot run: the job names the pull request's base (LOOKUP_BASE), and its checkout does not hold that commit. Mend: ${mend}`);
       return true;
     }
-    console.log(`${opener("warning")}The lookup of the packages new to the project did not run: this is a pull request, and its checkout holds no base to read it against. Mend: ${mend}`);
+    console.log(ownMend`${opener("warning")}The lookup of the packages new to the project did not run: this is a pull request, and its checkout holds no base to read it against. Mend: ${mend}`);
     return exact.status !== 0;
   }
   // (where the run's network is cut off, as the core's own suites cut it, scripts/offline.sh, no registry answers: the
   // lookup does not run, said as a warning, since this run cannot tell whether a step of its own reaches the registry;
   // #1368, point 3)
-  if (process.env.CORE_OFFLINE) { console.log(opener("warning") + "The lookup of the packages new to the project did not run: this run's network is cut off (CORE_OFFLINE, as scripts/offline.sh sets it), so no registry answers. Mend: run the licence check, or scripts/lookup.mjs, in a step whose network is not cut off"); return exact.status !== 0; }
+  if (process.env.CORE_OFFLINE) { console.log(opener("warning") + ownMend`The lookup of the packages new to the project did not run: this run's network is cut off (CORE_OFFLINE, as scripts/offline.sh sets it), so no registry answers. Mend: run the licence check, or scripts/lookup.mjs, in a step whose network is not cut off`); return exact.status !== 0; }
   const { lines, code } = await run(configPath, { root, base: at });
   for (const line of lines) (line.startsWith("FAIL") ? console.error : console.log)(line);
   summarise(lines, false);

@@ -9,12 +9,12 @@
 // CLAUDE.md, or a whole file the core marks or the kit writes, and names each it leaves as the project's; a project
 // that holds the core already is taken by the sync (sync.mjs), run from the same clone; it writes through no link,
 // which could lead outside the project (floor rule 13), and refuses a folder core/ that no manifest names. It ends by
-// listing what is left: the lines the project fills in itself, and the owner's settings. It commits and pushes
-// nothing. Git, tar and Node's own modules only.
+// listing what is left: the lines the project fills in itself, and the owner's settings, and then, last, with the copy's
+// one verdict, `attached: yes` or what stands in the way (attached.mjs; #1113). It commits and pushes nothing. Git, tar and Node's own modules only.
 //
 //   node <the clone>/scripts/init.mjs --owner <login> [--name <the project's name>] [--at <full SHA>]
 //                                     [--npm <the folder of package-lock.json>] [--nuget <the folder of the solution>]
-//                                     [--private] [--game] [--pages <its build workflow's name>] [--versions]
+//                                     [--private] [--game] [--pages <its build workflow's name>] [--versions] [--outline]
 //
 //   --owner    the owner's GitHub login: the *owner's account* (floor rule 4), the issue forms' assignee
 //   --name     the project's name in its rule files; left out, its folder's
@@ -30,30 +30,41 @@
 //   --pages    (with --game) a game served by GitHub Pages: its preview.yml, which calls the core's once the build of
 //              that name has run on a pull request (README.md, point 5, "A game served by GitHub Pages")
 //   --versions it has versions Dependabot cannot see: its versions.yml, monthly, with the config checks/versions.json
+//   --outline  it starts from an outline: its *purpose page*, docs/purpose.md, laid out empty under the headings
+//              outline.mjs reads, for the session that plans its queue to write (tasks/planning.md, "From an outline
+//              to a queue, one procedure")
+//   --no-verdict  ends without the copy's verdict (attached.mjs), for a test that reads the kit alone
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sizeOf } from "./file-size.mjs";
-import { everyInstall } from "./packages.mjs";
+import { ownText, readOwn } from "./own-read.mjs";
+import { everyInstall, guardedStep } from "./packages.mjs";
 import { MODULES } from "./reading.mjs";
 import { plainEnv, untar } from "./releases.mjs";
 import { started } from "./started.mjs";
 import { converged } from "./core-owned.mjs";
 import { privateOf } from "./host-private.mjs";
+import { guardProcess, guardedEnv } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
 import { LIST as MUTATION, leftFor, readProject, rowFor, setUp } from "./mutation-tools.mjs";
 import { BUILD, BUILD_FORM, Failure, TEMPLATES, VERSIONS, VERSIONS_START, fail, files, licences, sizes, startOf, withTool } from "./kit-files.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // (every call without git's own variables that point at another repository, so each lands in the folder it names:
 // releases.mjs)
-const raw = (args, cwd, env = plainEnv()) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
+const raw = (args, cwd, env = plainEnv()) => gitExec(args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
 const git = (args, cwd, env) => raw(args, cwd, env).trim();
 // For every call made in the project itself, whose own git settings are not the kit's to trust (a folder may come
-// whole from someone else): the two settings that run a command by themselves are turned off, as work-saved.sh turns
-// them off. A filter of the project's own, which would run on `git add`, cannot be turned off so: the kit refuses a
-// project whose own settings hold one, before it adds anything (`filtered`, below).
-const guarded = () => ({ ...plainEnv(), GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "core.hooksPath", GIT_CONFIG_VALUE_1: "/dev/null" });
+// whole from someone else), and every script the kit runs there, the copy's installer too: the settings that run a
+// command by themselves are turned off, as work-saved.sh turns them off: revision.mjs's settings, each "-c key=value"
+// given through git's environment after any the caller set (guardedEnv). A setting of the project's own that may name a
+// program, a filter that `git add` would run among them, cannot be turned off so: git's entry (git-entry.mjs) refuses
+// the project at the kit's first call of git there, before it adds anything.
+const guarded = () => guardedEnv(plainEnv());
 
 // What the script makes itself, beside the templates' files: none of these may exist either.
 const MADE = ["checks/sizes.json", "checks/licences.json", "checks/copies-baseline.json", "checks/shape-baseline.json", "checks/holders.json", VERSIONS, "core"];
@@ -66,12 +77,6 @@ const MADE = ["checks/sizes.json", "checks/licences.json", "checks/copies-baseli
 // marks that belong to a letter are let in after the first, for the scripts that are written with them.
 export const NAME = "at most 80 letters, digits and blanks, with . _ ' & , ( ) + ! - : # where a name needs them, beginning with a letter or digit";
 export const named = text => /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'&,()+!:#-]{0,79}$/u.test(text.normalize("NFC")) && !text.endsWith(" ");
-
-// The commands the project's own git settings would run on `git add`: its filters, read with what its settings
-// include, as names only. None is the usual case; the user's own settings, outside the project, are the user's.
-export function filtered(lines) {
-  return [...new Set(lines.split("\n").map(l => /^(filter\.[^\s]*\.(?:clean|smudge|process))(?:\s|$)/i.exec(l)?.[1]).filter(Boolean))];
-}
 
 // The part of a path inside the project that is a link, if any, or null: nothing is written through one, since it may
 // lead outside the project. A path that does not exist yet has none from there on.
@@ -91,7 +96,7 @@ export function linked(root, to) {
 export function options(argv) {
   const o = {};
   const VALUE = { "--owner": "owner", "--name": "name", "--npm": "packages", "--nuget": "nuget", "--at": "at", "--pages": "pages" };
-  const FLAG = { "--private": "private", "--game": "game", "--versions": "versions" };
+  const FLAG = { "--private": "private", "--game": "game", "--versions": "versions", "--outline": "outline", "--no-verdict": "noVerdict" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in FLAG) o[FLAG[a]] = true;
@@ -105,7 +110,7 @@ export function options(argv) {
   callsAsked(o);
   for (const [flag, key] of [["--npm", "packages"], ["--nuget", "nuget"]]) {
     if (o[key] === undefined) continue;
-    o[key] = o[key].replace(/\\/g, "/").replace(/\/+$/, "") || ".";
+    o[key] = o[key].replace(/\\/g, "/").replace(/(?<!\/)\/+$/, "") || ".";
     if (!/^(\.|[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$/.test(o[key])) fail(`${flag} <folder>: a folder inside the project, from its root (. for the root itself)`);
   }
   return o;
@@ -135,7 +140,7 @@ function firstBaselines(here) {
     git(["add", "--", `checks/${check}-baseline.json`], here, guarded());
   }
   // (a pin from before #662 holds a holders.mjs with no --own: the list is then the sync's step, and nothing is run)
-  if (!fs.readFileSync(path.join(here, "core/scripts/holders.mjs"), "utf8").includes("--own") || fs.existsSync(path.join(here, "checks/holders.json"))) return made;
+  if (!readOwn(path.join(here, "core/scripts/holders.mjs"), { root: here }).includes("--own") || fs.existsSync(path.join(here, "checks/holders.json"))) return made;
   execFileSync(process.execPath, ["core/scripts/holders.mjs", "--own", "--write"], { cwd: here, env: guarded(), stdio: ["ignore", "ignore", "inherit"] });
   git(["add", "--", "checks/holders.json"], here, guarded());
   return [...made, "checks/holders.json"];
@@ -144,17 +149,17 @@ function firstBaselines(here) {
 // The project the kit is run in, held to what the kit writes into: the root of its git repository, not the core, a
 // name that serves, and no filter of its own that `git add` would run. Its name is set where --name left it out.
 function checkProject(o, here) {
+  // (git's own reading of the settings guarded() hands it, and of each settings file's scope below, is git 2.31's)
+  const [, major, minor] = /^git version (\d+)\.(\d+)/u.exec(raw(["version"], ROOT)) ?? [];
+  if (!major || Number(major) * 1000 + Number(minor) < 2031) fail("the kit needs git 2.31 or later, which reads the settings it hands git through its environment: update git, then run it again");
   // (asked of git as a path from the repository's root, empty at the root itself: no two spellings of one folder,
   // such as Windows' short names, are ever compared)
   let below;
-  try { below = git(["rev-parse", "--show-prefix"], here, guarded()); } catch { fail("run it in the root of the project's git repository (git init first)"); }
+  try { below = git(["rev-parse", "--show-prefix"], here, guarded()); } catch (e) { fail(e.refused ? "the project's own git settings are refused (above): mend them as it says, then run the kit again" : "run it in the root of the project's git repository (git init first)"); }
   if (below !== "") fail("run it in the root of the project's git repository");
   if (fs.realpathSync.native(here) === fs.realpathSync.native(ROOT)) fail("run it in the project, not in the core itself");
   o.name ??= path.basename(here).normalize("NFC");
   if (!named(o.name)) fail(`the folder's name does not serve as the project's (${NAME}): give --name`);
-  let filters = "";
-  try { filters = raw(["config", "--local", "--includes", "--get-regexp", "^filter\\."], here, guarded()); } catch { /* (none: git ends with 1) */ }
-  if (filtered(filters).length) fail(`the project's own git settings hold ${filtered(filters).join(", ")}, which would run a command when the kit adds its files: take it out of .git/config first, or start from a fresh git init`);
 }
 
 // The commit of the core the project starts from: --at, or the clone's own HEAD.
@@ -175,7 +180,7 @@ function refuseTaken(here, out) {
   if (links.length) fail(`the project holds a link at ${links.join(", ")}: the starter kit writes through no link, and wrote nothing`);
   // (a link whose target is missing is there all the same: asked without following it)
   const there = to => { try { fs.lstatSync(path.join(here, to)); return true; } catch { return false; } };
-  if (there("core")) fail("the project already has core/, and no core-manifest.md that names a copy there: the starter kit never overwrites a folder of the project's own, and wrote nothing. Mend: move that folder, or write the manifest's \"Core:\" line for it and run the sync");
+  if (there("core")) fail(own`the project already has core/, and no core-manifest.md that names a copy there: the starter kit never overwrites a folder of the project's own, and wrote nothing. Mend: move that folder, or write the manifest's \"Core:\" line for it and run the sync`);
 }
 
 // The kit's files, the first copy of the core, and the checks' first configs and baselines, written and staged. A file
@@ -189,20 +194,20 @@ function writeKit(o, here, pin, out) {
   const written = [], left = [];
   for (const [to, text] of out) {
     if (!there(to)) { write(to, text); written.push(to); continue; }
-    const r = converged(to, fs.readFileSync(path.join(here, to), "utf8"), text);
+    const r = converged(to, readOwn(path.join(here, to), { root: here }), text);
     if (r.text !== undefined) { write(to, r.text, "w"); written.push(to); }
     if (r.left) left.push(`${to} ${r.left}`);
   }
   // the first copy, as the sync makes every copy: the core's tree at the pin, without what it keeps to itself
   fs.mkdirSync(path.join(here, "core"));
-  untar(path.join(here, "core"), execFileSync("git", ["archive", pin], { cwd: ROOT, env: plainEnv(), maxBuffer: 1 << 28 }));
+  untar(path.join(here, "core"), gitExec(["archive", pin], { cwd: ROOT, env: plainEnv(), maxBuffer: 1 << 28 }));
   // (and its packages, installed from its lock file as the sync installs them, into core/.packages/node_modules/, which the copy's
   // own .gitignore keeps out of the commit; a failure leaves the kit written and says the mend: #654)
   const installer = path.join(here, "core", "scripts", "install.mjs");
   if (fs.existsSync(installer)) {
     // (every install of the copy's, an older pin's (--at) as its installer knows them: #719)
-    const r = spawnSync(process.execPath, [installer, ...everyInstall(path.join(here, "core"))], { cwd: here, encoding: "utf8" });
-    if (r.status !== 0) console.log(`note the core's packages are not installed: ${(r.stderr ?? "").trim().split("\n").slice(-1)[0]}. Mend: none is needed for the checks, which install them themselves before they read (#1093); to install them now, run \`if [ -f core/scripts/install.mjs ]; then node core/scripts/install.mjs; fi\``);
+    const r = spawnSync(process.execPath, [installer, ...everyInstall(path.join(here, "core"))], { cwd: here, env: guarded(), encoding: "utf8" });
+    if (r.status !== 0) console.log(own`note the core's packages are not installed: ${(r.stderr ?? "").trim().split("\n").slice(-1)[0]}. Mend: none is needed for the checks, which install them themselves before they read (#1093); to install them now, run ${guardedStep("core/scripts/install.mjs")}`);
   }
   // (the folder of the mutation tool the manifest names, its package list and npm config written as mutation-tools.mjs
   // --write writes them, before the licence check's config, which names that npm config)
@@ -210,7 +215,7 @@ function writeKit(o, here, pin, out) {
   const made = [...tool.written];
   // (the shape check's baseline and the tool's lock file, which a script writes and a split of answers nothing, skipped)
   const skip = ["checks/shape-baseline.json", ...(mutation?.folder ? [`${mutation.folder}/package-lock.json`] : [])];
-  if (!there("checks/sizes.json")) { write("checks/sizes.json", `${JSON.stringify(sizes(Object.fromEntries(startOf(Object.fromEntries(out)).filter(there).map(f => [f, sizeOf(path.join(here, f))])), skip), null, 2)}\n`); made.push("checks/sizes.json"); }
+  if (!there("checks/sizes.json")) { write("checks/sizes.json", `${JSON.stringify(sizes(Object.fromEntries(startOf(Object.fromEntries(out)).filter(there).map(f => [f, sizeOf(path.join(here, f), here)])), skip), null, 2)}\n`); made.push("checks/sizes.json"); }
   // (the versions check's config, with no entry yet: the project names each version Dependabot cannot see; #1095, point 6)
   if (o.versions && !there(VERSIONS)) { write(VERSIONS, `${JSON.stringify(VERSIONS_START, null, 2)}\n`); made.push(VERSIONS); }
   let config = null;
@@ -241,7 +246,7 @@ function sayLeft(o, pin, out, { written, left, made, tool }) {
   // (the settings only the owner gives, in one checklist the owner takes in one sitting: the copy's owner-settings.mjs,
   // run here, where the copy holds it; #1085)
   const settings = path.join("core", "scripts", "owner-settings.mjs");
-  const r = fs.existsSync(settings) ? spawnSync(process.execPath, [settings], { encoding: "utf8", timeout: 600000 }) : null;
+  const r = fs.existsSync(settings) ? spawnSync(process.execPath, [settings], { env: guarded(), encoding: "utf8", timeout: 600000 }) : null;
   console.log(r?.status === 0 && r.stdout.trim() ? `\nLeft for the owner:\n${r.stdout.trim()}` : `\nLeft for the owner: the settings in the core's README, "Setting up (the owner's part)".`);
   console.log("\nWhat owning this project asks of the owner, in one plain page: core/setup/owner-guide.md");
 }
@@ -251,16 +256,17 @@ function init(argv) {
   const here = process.cwd();
   checkProject(o, here);
   // (a project that holds the core already, its manifest naming a copy, is taken the one way every such project is:
-  // the sync, run from this clone, which writes what the core owns as this kit would; #1083)
-  if (/^Core: /m.test(fs.existsSync(path.join(here, "core-manifest.md")) ? fs.readFileSync(path.join(here, "core-manifest.md"), "utf8") : "")) {
+  // the sync, run from this clone, which writes what the core owns as this kit would; #1083), with the project's settings
+  // that run a command off, its hooks left as a sync run by hand finds them)
+  if (/^Core: /m.test(ownText(path.join(here, "core-manifest.md"), { root: here }) ?? "")) {
     console.log("The project holds the core already (core-manifest.md names a copy): taken by the sync, as every such project is.");
-    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "sync.mjs"), ...(o.at ? [o.at] : [])], { cwd: here, stdio: "inherit" });
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "sync.mjs"), ...(o.at ? [o.at] : [])], { cwd: here, env: guardedEnv(plainEnv()), stdio: "inherit" });
     if (r.status !== 0) process.exitCode = r.status ?? 1;
     return;
   }
   // (a manifest of the project's own with no "Core:" line would name no copy the kit writes: every later sync, step
   // and check would refuse on it)
-  if (fs.existsSync(path.join(here, "core-manifest.md"))) fail("the project holds a core-manifest.md of its own with no \"Core:\" line, so the copy the starter kit writes would be named by no manifest, and it wrote nothing. Mend: move that file aside and run the starter kit again, which writes the manifest, then carry its rows over; or write its \"Core:\" line as the kit writes it and run the sync");
+  if (fs.existsSync(path.join(here, "core-manifest.md"))) fail(own`the project holds a core-manifest.md of its own with no \"Core:\" line, so the copy the starter kit writes would be named by no manifest, and it wrote nothing. Mend: move that file aside and run the starter kit again, which writes the manifest, then carry its rows over; or write its \"Core:\" line as the kit writes it and run the sync`);
   // (whether the repository is private, as its host says it, as a sync reads it: host-private.mjs, #1095; --private
   // overrides, and where the host cannot say and the flag is not given, the kit writes it as public and says so)
   if (!o.private) {
@@ -275,9 +281,40 @@ function init(argv) {
   if (project) o.mutation = rowFor(project);
 
   const read = name => { try { return raw(["show", `${pin}:${TEMPLATES}/${name}`], ROOT); } catch { return fail(`${pin} holds no ${TEMPLATES}/${name}: take a commit of the core that has the starter kit`); } };
-  const out = files(o, pin, moduleNames, read);
+  // (each tool's file for a module read on need, from the core's own files at the pin; #1116, point 1)
+  const listAt = folder => { try { return git(["ls-tree", "--name-only", `${pin}:${folder}`], ROOT).split("\n").filter(n => n.endsWith(".md")).map(n => `${folder}/${n}`); } catch { return []; } };
+  const out = files(o, pin, moduleNames, read, { list: listAt, read: f => raw(["show", `${pin}:${f}`], ROOT) });
   refuseTaken(here, out);
+  const empty = unheld(here);
   sayLeft(o, pin, out, writeKit(o, here, pin, out));
+  if (!o.noVerdict) verdict(here, empty);
+}
+
+// Whether the repository at `here` holds nothing of its own: no file but git's own folder, none in its index and no
+// commit under any name, so a clone made without its files checked out (`git clone --no-checkout`), whose files stand
+// in its history, is not taken for empty. Where git cannot say, it is not, and its reading stays due.
+function unheld(here) {
+  if (!fs.readdirSync(here).every(name => name === ".git")) return false;
+  try { return !git(["ls-files"], here, guarded()) && !git(["rev-list", "-n", "1", "--all"], here, guarded()); } catch { return false; }
+}
+
+// One command takes the core in, ending with the copy's one verdict (attached.mjs; #1113). A repository that held
+// nothing of its own (`unheld`, above) has nothing to read against the core, so its reading is recorded as made
+// today (core-reading.mjs; tasks/cleaning.md, "A project is read against the core once, then for what each release
+// changes"), and staged with the rest. Each runs with the project's own git settings that run a command turned off, as
+// every call the kit makes in the project does (guarded(), above).
+function verdict(here, empty) {
+  const run = (script, args = []) => {
+    const at = path.join(here, "core", "scripts", script);
+    return fs.existsSync(at) ? spawnSync(process.execPath, [at, ...args], { cwd: here, env: guarded(), encoding: "utf8", timeout: 600000 }) : null;
+  };
+  if (empty && run("core-reading.mjs", ["--recorded"])?.status === 0) {
+    let staged = true;
+    try { git(["add", "--", "checks/core-reading.json"], here, guarded()); } catch { staged = false; }
+    console.log(`\nNothing of the project's own stood to be read against the core: its reading is recorded as made today, ${staged ? "and staged" : own`but not staged, since git refused. Mend: run git add checks/core-reading.json once git answers, as with any file the kit wrote`} (checks/core-reading.json).`);
+  }
+  const a = run("attached.mjs");
+  console.log(a?.stdout?.trim() ? `\n${a.stdout.trim()}` : own`\nattached: not read, since the copy's attached.mjs gave no answer. Mend: run node core/scripts/attached.mjs`);
 }
 
 if (started(import.meta.url)) {

@@ -1,7 +1,7 @@
 # A reviewer
 
-Read at its start by the role `reviewer`: a session that judges a change it did not write (the code reviewer, the
-security reviewer, the fallback reviewer, the design check, the leanness check).
+Read at its start by the role `reviewer`: a session that judges a change it did not write (the revision's reviewer,
+the code reviewer, the security reviewer, the fallback reviewer, the design check, the leanness check).
 
 **Reads at its start:** `roles/shared/review-guidelines.md`, `roles/shared/how-to-work.md`.
 
@@ -14,3 +14,5 @@ change that broke the module written for it. Held by nothing yet: what a reviewe
 **Hands over, gets back:**
 - the builder: its review, posted as `tasks/reviews.md` says; back, the pull request, the task's text and the
   *review reference*.
+- the orchestrator: a finding that would show how to attack, its details by message, the review saying it in general
+  words alone (floor rule 9).

@@ -3,8 +3,8 @@
 // signatures.yml and nuget.yml, which run its parts one each. A session may also start it by hand in the folder it works
 // in, from the project's root: a tool, and no duty (no rule asks it before a push; #417). It runs, part by part:
 //
-// - copies: the copies, pointer, reading-size, workflow, entry-file, manifest, shape, choice records' and core's files' checks (what each holds, its
-//   own script says; the header of .github/workflows/copies.yml says them together);
+// - copies: the copies, pointer, reading-size, workflow, entry-file, manifest, shape, choice records', core's files' and type checks (what each
+//   holds, its own script says; the header of .github/workflows/copies.yml says them together);
 // - description: the description check (pr-description.mjs), given the pull request's description in PR_BODY or a file;
 // - signatures and nuget, the package checks: first a look at whether the change touches what it reads, then npm's
 //   install and signature check, or NuGet's restore, each with its licence read, the restore only where the code is
@@ -30,27 +30,35 @@
 //   node core/scripts/checks.mjs [copies] [description] [signatures | nuget] [--base <commit, or origin/<branch>>]
 //        [--copies <config>] [--sizes <marks>] [--description <file>] [--parts <headings, |-separated>]
 //        [--signatures <folder of package-lock.json>] [--nuget <licence config>] [--advisory] [--own-repository]
+//        [--from-calls]
 //
+// --from-calls runs only the parts named, each with the inputs the project's calls give it, as with no part named.
 // --own-repository, outside a workflow alone, says the code checked out is the repository's own (a clone of a branch
 // of the owner's own project, never another repository's change, as the daily try and a release's trial make): without it, there, the NuGet check runs no
 // restore (ownCode, below).
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CORE } from "./core-address.mjs";
-import { MEND, guard } from "./mend.mjs";
+import { UNRUN_WORDS, guard } from "./mend.mjs";
 import { installStep, installed } from "./packages.mjs";
 import { npmIgnores, npmReadsAll, npmRefusal, npmVersion } from "./npm-reads.mjs";
-import { asText, withoutMark } from "./guards.mjs";
+import { asText, withMark, withoutMark } from "./guards.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
+import { hostTime } from "./pr-waits.mjs";
+import { MIB, readOwn } from "./own-read.mjs";
 import { asLog, printedSync } from "./printer.mjs";
 import { lookOnlyOnPath } from "./workflow-run.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitCall, gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 export const PARTS = ["copies", "description", "signatures", "nuget"];
 const OPTIONS = ["--base", "--copies", "--sizes", "--description", "--parts", "--signatures", "--nuget"];
-const FLAGS = ["--advisory", "--own-repository"];
+const FLAGS = ["--advisory", "--own-repository", "--from-calls"];
 // The checks of the part "copies", in the order its workflow ran them: each its step's name, its script, its argument
 // (an option's name) and the variable that gives it the base.
 export const COPIES = [
@@ -63,20 +71,21 @@ export const COPIES = [
   ["Nothing new in how the code is put together", "shape.mjs", null, "SHAPE_BASE"],
   ["Each choice record a change adds is argued in full", "choices.mjs", null, "CHOICES_BASE"],
   ["Each file and part the core marks that a change touches is as the core writes it", "converge.mjs", null, "CONVERGE_BASE"],
+  ["No new type error in the project's own code, and its baseline only shrinks", "types.mjs", null, "TYPES_BASE"],
 ];
 
-function fail(what, mend) { console.log(`FAIL ${what} ${MEND}${mend}`); process.exit(1); }
+function fail(what, mend) { console.log(ownMend`FAIL ${what} Mend: ${mend}`); process.exit(1); }
 
 function main() {
   // (no program is looked for in the folder a check runs in, which the change under check fills: neither by Node when it
   // starts one nor by a shell it starts, on Windows by default and on any system by a relative entry on the PATH)
   lookOnlyOnPath();
   let root;
-  try { root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+  try { root = gitExec(["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { fail("this folder is in no git repository.", "run it from the project's root, in its clone."); }
   process.chdir(root);
   const o = options(process.argv.slice(2));
-  if (!o.parts.length) Object.assign(o, fromCalls(root, o));
+  if (!o.parts.length || o.fromCalls) Object.assign(o, fromCalls(root, o));
   const coreAt = copyAt(root);
   const temp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "core-checks-"));
   const results = [];
@@ -92,7 +101,7 @@ function main() {
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
   const failed = results.filter(([, passed, unrun]) => !passed && !unrun).map(([name]) => name);
   const unrun = results.filter(([, , u]) => u).map(([name]) => name), wants = [...lacking].join(", ");
-  if (unrun.length) console.log(`FAIL ${unrun.length} of ${results.length} checks could not run here, since this machine lacks ${wants}: ${unrun.join("; ")}. ${MEND}install ${wants} on this machine, or run the job where it is (the host's runners), and run this again.`);
+  if (unrun.length) console.log(ownMend`FAIL ${unrun.length} of ${results.length} ${UNRUN_WORDS} ${wants}: ${unrun.join("; ")}. Mend: ${unrunMend(wants)}`);
   console.log(failed.length ? `${failed.length} of ${results.length} checks failed, each saying its mend above: ${failed.join("; ")}` : `ok   ${results.length - unrun.length} checks passed`);
   process.exitCode = failed.length ? 1 : unrun.length ? 127 : 0;
 }
@@ -113,7 +122,7 @@ export function options(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (PARTS.includes(a)) { if (!o.parts.includes(a)) o.parts.push(a); continue; }
-    if (FLAGS.includes(a)) { o[a === "--advisory" ? "advisory" : "ownRepository"] = true; continue; }
+    if (FLAGS.includes(a)) { o[{ "--advisory": "advisory", "--own-repository": "ownRepository" }[a] ?? "fromCalls"] = true; continue; }
     if (!OPTIONS.includes(a)) fail(`${a} is no part or option of this script.`, `name a part (${PARTS.join(", ")}) or an option the usage line at the top of scripts/checks.mjs shows.`);
     if (i + 1 >= args.length) fail(`${a} is given no value.`, "give it one, as the usage line at the top of scripts/checks.mjs shows.");
     o[a === "--parts" ? "headings" : a.slice(2)] = args[++i];
@@ -124,8 +133,8 @@ export function options(args) {
 // Each part named with what it runs with: both package checks, or one with nothing to run it with, fails.
 const NEED = { copies: ["copies", "sizes"], signatures: ["signatures"], nuget: ["nuget"] };
 function checked(o) {
-  for (const part of o.parts) for (const opt of NEED[part] ?? []) if (!o[opt]) fail(`the part ${part} is named without --${opt}.`, `give --${opt}, as the project's call to the core gives its input ${opt}.`);
-  if (o.parts.includes("description") && o.description === undefined && process.env.PR_BODY === undefined) fail("the part description is named with no description to read.", "give --description <a file that holds the pull request's description>.");
+  for (const part of o.fromCalls ? [] : o.parts) for (const opt of NEED[part] ?? []) if (!o[opt]) fail(`the part ${part} is named without --${opt}.`, `give --${opt}, as the project's call to the core gives its input ${opt}.`);
+  if (!o.fromCalls && o.parts.includes("description") && o.description === undefined && process.env.PR_BODY === undefined) fail("the part description is named with no description to read.", "give --description <a file that holds the pull request's description>.");
   return o;
 }
 
@@ -143,7 +152,7 @@ const FROM = {
 function callsHere(root) {
   const dir = path.join(root, ".github/workflows");
   const call = new RegExp(`^${CORE.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}/\\.github/workflows/(core|copies|pr-description|signatures|nuget)\\.ya?ml@`, "i");
-  const read = f => { try { return parseYaml(fs.readFileSync(path.join(dir, f), "utf8")); } catch { return null; } };
+  const read = f => { try { return parseYaml(readOwn(path.join(dir, f), { root })); } catch { return null; } };
   return (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /\.ya?ml$/.test(f)) : []).flatMap(f => Object.values(read(f)?.jobs ?? {}))
     .map(job => [call.exec(String(job?.uses ?? ""))?.[1]?.toLowerCase(), job?.with ?? {}]).filter(([which]) => which);
 }
@@ -152,14 +161,14 @@ function callsHere(root) {
 // inputs, a part run once for each distinct call (runsOf), what the command line gives winning.
 export function fromCalls(root, given) {
   // (the calls are read with the YAML package: with it not installed, none could be read, which is no "calls none")
-  if (!installed("yaml")) fail("no part is named, and the project's calls to the core's workflows cannot be read: the core's packages are not installed.", `run \`${installStep()}\`, then this again, or name a part (${PARTS.join(", ")})`);
+  if (!installed("yaml")) fail("no part is named, and the project's calls to the core's workflows cannot be read: the core's packages are not installed.", `run ${installStep()}, then this again, or name a part (${PARTS.join(", ")})`);
   const runs = [];
   for (const [part, settings] of callsHere(root).flatMap(([which, w]) => FROM[which](w))) {
     const set = Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, k === "advisory" ? v === true : String(v)]));
     if (!runs.some(r => r.part === part && JSON.stringify(r.settings) === JSON.stringify(set))) runs.push({ part, settings: set });
   }
-  if (!runs.length) fail("no part is named, and the project calls none of the core's workflows these parts run.", `name a part (${PARTS.join(", ")}) with its options, as the usage line at the top of scripts/checks.mjs shows.`);
-  let parts = [...new Set(runs.map(r => r.part))];
+  if (!runs.length) fail(`${given.fromCalls ? "the parts take their inputs from the project's calls" : "no part is named"}, and the project calls none of the core's workflows these parts run.`, `name a part (${PARTS.join(", ")}) with its options, as the usage line at the top of scripts/checks.mjs shows.`);
+  let parts = chosen(runs, given);
   // (the description, by hand, only where one is given)
   if (given.description === undefined && process.env.PR_BODY === undefined) {
     parts = parts.filter(p => p !== "description");
@@ -168,11 +177,20 @@ export function fromCalls(root, given) {
   return { parts, runs };
 }
 
+// The parts the calls run: given --from-calls with parts named, only those, each with the calls' inputs, a part no call
+// runs said so.
+function chosen(runs, given) {
+  const all = [...new Set(runs.map(r => r.part))];
+  if (!given.fromCalls || !given.parts.length) return all;
+  for (const p of given.parts.filter(n => !all.includes(n))) console.log(`note the part ${p} is not run: none of the project's calls to the core's workflows runs it`);
+  return all.filter(p => given.parts.includes(p));
+}
+
 // The settings a part runs with, once for each call that runs it: the project's calls' (fromCalls), each with what the
 // command line gives over it; or, where parts are named on the command line, that line's alone.
 function runsOf(o, part) {
   if (!o.runs) return [{}];
-  const given = Object.fromEntries(Object.entries(o).filter(([k, v]) => !["parts", "runs", "advisory"].includes(k) && v !== undefined));
+  const given = Object.fromEntries(Object.entries(o).filter(([k, v]) => !["parts", "runs", "advisory", "fromCalls"].includes(k) && v !== undefined));
   return o.runs.filter(r => r.part === part).map(r => ({ ...r.settings, ...given, advisory: r.settings.advisory === true || o.advisory }));
 }
 
@@ -180,24 +198,24 @@ function runsOf(o, part) {
 // it; the core's workflows give HEAD^1, the merge's first parent, which their checkout holds, since their fetch has no
 // token to sign in with: #674); "" where none is given or it is given empty. Where it cannot be had, it fails, or, given
 // `exits` false, throws that failure's line.
-const gitOk = (args) => { try { execFileSync("git", args, { stdio: "ignore" }); return true; } catch { return false; } };
+const gitOk = (args) => { try { gitExec(args, { stdio: "ignore" }); return true; } catch { return false; } };
 function baseCommit(base, exits = true) {
   if (!base) return "";
   // (HEAD^1 is the base only as the first parent of a merge: on a head alone it is the change's own earlier commit)
   if (base === "HEAD^1" && !gitOk(["rev-parse", "--verify", "-q", "HEAD^2^{commit}"])) {
     const what = "--base HEAD^1 is given, and HEAD is no merge: HEAD^1 would be the change's own earlier commit, not its base.", mend = "check out the merge a pull request's run makes with `fetch-depth: 2`, or give the commit the change merges into, such as origin/main after a fetch.";
     if (exits) fail(what, mend);
-    throw new Error(`FAIL ${what} ${MEND}${mend}`);
+    throw new Error(ownMend`FAIL ${what} Mend: ${mend}`);
   }
-  const at = () => execFileSync("git", ["rev-parse", "--verify", "-q", `${base}^{commit}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const at = () => gitExec(["rev-parse", "--verify", "-q", `${base}^{commit}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try { return at(); } catch { /* (not here yet) */ }
   const branch = /^origin\/([A-Za-z0-9._/-]+)$/.exec(base)?.[1];
   if (branch) {
-    try { if (printedSync("git", ["fetch", "--no-tags", "--depth=1", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]).status === 0) return at(); } catch { /* (below) */ }
+    try { if (printedSync(...gitCall(["fetch", "--no-tags", "--depth=1", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])).status === 0) return at(); } catch { /* (below) */ }
   }
   const what = `--base ${base} is no commit here, and could not be fetched.`, mend = "give the commit the change merges into, such as origin/main after a fetch.";
   if (exits) fail(what, mend);
-  throw new Error(`FAIL ${what} ${MEND}${mend}`);
+  throw new Error(ownMend`FAIL ${what} Mend: ${mend}`);
 }
 
 // The programs a check could not start, since they are not on this machine, and how many times one was not found and
@@ -209,13 +227,24 @@ export const notRun = (passed, before, after) => !passed && after.lacked > befor
 // (the host's words where the SDK band a project's global.json pins is not on this machine, and the program said lacking
 // for it, which the mend asks installed: #1361, point 10)
 const SDK_LACKING = /compatible .{0,20}SDK was not found|requested SDK version/iu, SDK_BAND = "the .NET SDK band the global.json names";
+// The mend for what this machine lacks (`wants`, joined): on the host's own runners the job is already where it is to be
+// run, so a .NET SDK band they lack is the pull request's own global.json pinning one they do not have, and whatever else
+// is lacking is still asked installed (#1435, point 2).
+export const unrunMend = (wants, env = process.env) => {
+  const install = (what, where = "or run the job where it is (the host's runners)") => `install ${what} on this machine, ${where}, and run this again.`;
+  const others = wants.split(", ").filter(w => w !== SDK_BAND).join(", ");
+  if (env.RUNNER_ENVIRONMENT !== "github-hosted" || others === wants) return install(wants);
+  return `this job already runs on the host's runners, so the likely cause is this pull request's own global.json, which pins a .NET SDK band they do not have: pin one they have (or have the workflow install the band), and run this again.${others && ` Also ${install(others, "or have the workflow install it")}`}`;
+};
 // Whether a program started and passed; one that could not be started is said so, with its mend where one is given, and
 // one not found noted as lacking (Node says ENOENT for a folder to run in that is not there too, which is no program
 // lacking).
+// Whether a program could not start for want of the folder to run in (Node says ENOENT for that too: no program lacking).
+const noFolder = (r, cwd) => r.error?.code === "ENOENT" && Boolean(cwd) && !fs.existsSync(cwd);
 function begun(r, what, cwd, mend = "") {
   if (!r.error) { if (r.status !== 0) starts.broke++; return r.status === 0; }
-  console.log(`${what} could not be started (${r.error.message}).${mend && ` ${MEND}${mend}`}`);
-  if (r.error.code === "ENOENT" && (!cwd || fs.existsSync(cwd))) { lacking.add(String(r.error.path)); starts.lacked++; }
+  console.log(`${what} could not be started (${r.error.message}).${mend && ownMend` Mend: ${mend}`}`);
+  if (r.error.code === "ENOENT" && !noFolder(r, cwd)) { lacking.add(String(r.error.path)); starts.lacked++; }
   return false;
 }
 // A program run with the variables given added to this script's own, its output passed on through the printer, as
@@ -230,9 +259,12 @@ const node = (coreAt, script, args, opts) => run(process.execPath, [`${coreAt}sc
 // checked: each written out whole through the printer, on Windows through its shell, where the program is a script. Whether each passed.
 // (Windows' shell, by the path the system names, never a cmd.exe the checked-out folder holds)
 const COMSPEC = process.env.ComSpec || "cmd.exe";
-// (the mend only where npm itself is not on this machine; on Windows what fails to start is the shell: #1361, point 9)
-const passed = (r, cwd) => begun(r, "The package manager", cwd, process.platform !== "win32" && r.error?.code === "ENOENT"
-  ? "install npm beside Node (the script that fetches Node brings Node alone), then run this check again." : "");
+// (the mend only where npm itself is not on this machine: not where the folder to run in is missing, which ENOENT says too, as
+// begun() tests; and not on Windows, where what fails to start is the shell, and a machine there with no npm gets no such mend,
+// a limit: the probe in unread() runs on other systems alone, as node.sh does; #1361, point 9; #1436)
+const passed = (r, cwd) => begun(r, "The package manager", cwd, process.platform === "win32" ? ""
+  : noFolder(r, cwd) ? "hand this check a folder that exists (the one it was given is not there), then run it again."
+    : r.error?.code === "ENOENT" ? "install npm beside Node (the script that fetches Node brings Node alone), then run this check again." : "");
 // (only under an npm that reads each setting that keeps the install to the registry: an older one, npm 10 that Node 22
 // brings among them, ignores them without a word and would fetch any git, web or file source the lock file names; #704)
 const ALLOWS = ["allow-git", "allow-remote", "allow-file"];
@@ -242,9 +274,9 @@ function unread(cwd) {
   if (!version && process.platform !== "win32") { const at = spawnSync("npm", ["--version"], { cwd }); if (at.error) return !passed(at, cwd); }
   const ignored = npmIgnores(version, ALLOWS);
   if (!ignored.length) return false;
-  // (the mend's command names the least npm written out, so the licence scan reads it; checks-test.mjs holds it to `least`)
+  // (the mend's command names the least npm written out, so the licence scan reads it; checks-signatures-test.mjs holds it to `least`)
   const least = npmReadsAll(ALLOWS);
-  console.log(`FAIL ${npmRefusal(version, ignored, least)} ${MEND}from a folder outside the repository, install the version the refusal names into a folder of its own, also outside the repository, running no install script: ${"`npm install --global --prefix=<its-folder> --ignore-scripts npm@11.15.0`"}; then put that folder's bin (on Windows, the folder itself) first on the PATH and run this check again`);
+  console.log(ownMend`FAIL ${npmRefusal(version, ignored, least)} Mend: from a folder outside the repository, install the version the refusal names into a folder of its own, also outside the repository, running no install script: ${"`npm install --global --prefix=<its-folder> --ignore-scripts npm@11.15.0`"}; then put that folder's bin (on Windows, the folder itself) first on the PATH and run this check again`);
   return true;
 }
 const install = cwd => !unread(cwd) && passed(process.platform === "win32"
@@ -275,9 +307,13 @@ const RUN = {
   description(o, { coreAt, check }) {
     let body = process.env.PR_BODY;
     if (o.description !== undefined) {
-      try { body = fs.readFileSync(o.description, "utf8"); } catch { fail(`--description ${o.description} cannot be read.`, "give the path of a file that holds the pull request's description."); }
+      try { body = readOwn(o.description, { root: path.dirname(o.description) }); } catch { fail(`--description ${o.description} cannot be read.`, "give the path of a file that holds the pull request's description."); }
     }
-    const env = { PR_BODY: body, PR_CREATED: process.env.PR_CREATED || new Date().toISOString(), BASE_SHA: process.env.BASE_SHA || baseCommit(o.base) };
+    // (a time given with milliseconds is the same moment in the host's form; any other form goes on as it is, for the check to say it is out of form: #1887)
+    // (and one of that shape that is no real moment, such as a 13th month, which Date would throw on or roll forward, the same)
+    const given = process.env.PR_CREATED, whole = given?.replace(/\.\d+Z$/u, "Z");
+    const opened = !given ? hostTime(Date.now()) : whole !== given && Number.isFinite(Date.parse(given)) && hostTime(given) === whole ? whole : given;
+    const env = { PR_BODY: body, PR_CREATED: opened, BASE_SHA: process.env.BASE_SHA || baseCommit(o.base) };
     check("The description has its parts", () => node(coreAt, "pr-description.mjs", [o.headings ?? ""], { env }));
   },
 
@@ -309,7 +345,7 @@ const RUN = {
       BASE: process.env.BASE_SHA || baseCommit(o.base), CONFIG: o.nuget, CALLER: process.env.CALLER ?? "", CORE_AT: coreAt,
       NUGET_PACKAGES: path.join(temp, "nuget-look"), GITHUB_OUTPUT: output, OWN: own ? "true" : "", ...dotnet }, outside: true }));
     if (!looked) return;
-    const said = Object.fromEntries(fs.readFileSync(output, "utf8").split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+    const said = Object.fromEntries(readOwn(output, { root: temp }).split(/\r?\n/).filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
     if (said.run === "false") return;
     // (a restore runs the pull request's own build files: none runs unless the code is proven the repository's own)
     if (!own) { check("Is the code the repository's own, so a restore may run its build files?", () => { console.log(`FAIL ${NOT_OWN}`); return false; }); return; }
@@ -328,7 +364,7 @@ const RUN = {
     if (!check("Restore each project file from its lock file alone", () => {
       // (the project files git knows, and where packages come from, each a line as the script lists them, the registry
       // first: given to every restore, they overrule the sources any NuGet.Config names; without them nothing is restored)
-      const list = args => { const r = spawnSync(process.execPath, [`${coreAt}scripts/nuget.mjs`, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 }); process.stderr.write(asLog(r.stderr ?? "")); return r; };
+      const list = args => { const r = spawnSync(process.execPath, [`${coreAt}scripts/nuget.mjs`, ...args], { env: withMark(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 }); process.stderr.write(asLog(r.stderr ?? "")); return r; };
       const projects = list(["--projects"]), sources = list([o.nuget, "--sources"]);
       if (projects.status !== 0) return false;
       let passed = sources.status === 0, restored = true;
@@ -344,7 +380,7 @@ const RUN = {
         const from = sources.stdout.split(/\r?\n/).filter(Boolean).flatMap(s => ["--source", s]);
         if (!restoreEach(named, from, { temp, dotnet, readAfter, each })) passed = restored = false;
       }
-      if ((sources.status !== 0 || !restored) && !lacking.has("dotnet")) console.log(`FAIL A restore from a lock file failed (dotnet's errors above): the lock file is not what the project file asks for, a package is not what its lock file names or comes from no source named here (floor rules 7 and 15), or the config names its sources wrongly. ${MEND}where the project file changed, write its lock file anew (dotnet restore --force-evaluate) and commit it, never to take in a package whose content differs from what its lock file names; take out a package no source named in the config serves; or correct the config's sources.`);
+      if ((sources.status !== 0 || !restored) && !lacking.has("dotnet")) console.log(ownMend`FAIL A restore from a lock file failed (dotnet's errors above): the lock file is not what the project file asks for, a package is not what its lock file names or comes from no source named here (floor rules 7 and 15), or the config names its sources wrongly. Mend: where the project file changed, write its lock file anew (dotnet restore --force-evaluate) and commit it, never to take in a package whose content differs from what its lock file names; take out a package no source named in the config serves; or correct the config's sources.`);
       return verdict(passed);
     })) return;
     // (after the restore, nothing of git's is read for the base, which the restore could have rewritten: each comparison
@@ -375,13 +411,14 @@ export function ownCode(o, env = process.env) {
   if (env.GITHUB_ACTIONS !== "true") return o.ownRepository === true;
   if (!env.GITHUB_EVENT_PATH || !env.GITHUB_REPOSITORY) return false;
   let event;
-  try { event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, "utf8")); } catch { return false; }
+  // (the host's event file, read where it stands, within 64 mebibytes: a push's event lists its commits, so it can be large)
+  try { event = JSON.parse(readOwn(env.GITHUB_EVENT_PATH, { root: path.dirname(env.GITHUB_EVENT_PATH), bound: 64 * MIB })); } catch { return false; }
   if (event === null || typeof event !== "object") return false;
   if (OWN_EVENTS.includes(env.GITHUB_EVENT_NAME)) return true;
   const head = env.GITHUB_EVENT_NAME === "pull_request" ? event.pull_request?.head?.repo?.full_name : undefined;
   return typeof head === "string" && head === env.GITHUB_REPOSITORY;
 }
-export const NOT_OWN = `this pull request comes from another repository, or nothing proves the code checked out is this repository's own, and it changes what NuGet reads; a restore runs its build files, so none ran. ${MEND}the owner brings the change into a branch of the repository, whose pull request runs the check whole (by hand, give --own-repository only on a clone of a branch of the owner's own project, never on another repository's change; on another host's pipeline, give it on runs of the repository's own branches, never on a merge request from a fork).`;
+export const NOT_OWN = ownMend`this pull request comes from another repository, or nothing proves the code checked out is this repository's own, and it changes what NuGet reads; a restore runs its build files, so none ran. Mend: the owner brings the change into a branch of the repository, whose pull request runs the check whole (by hand, give --own-repository only on a clone of a branch of the owner's own project, never on another repository's change; on another host's pipeline, give it on runs of the repository's own branches, never on a merge request from a fork).`;
 
 // Each project file restored from its lock file alone into a folder of its own and read at once (readAfter, with
 // --restored and its lock file), before the next project's restore; the folder, with NuGet's caches of downloads and
@@ -417,7 +454,7 @@ function caller() {
 // Whether the change touches a path given, by git's own diff from the base: any doubt (no base, a base that is not here
 // and cannot be fetched, a git command that fails, a listed file that is a link to another) means it does. Says why.
 function changes(base, paths, none) {
-  const git = args => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const git = args => gitExec(args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   try {
     if (!base) return true;
     try { git(["cat-file", "-e", `${base}^{commit}`]); } catch { git(["fetch", "--quiet", "--no-tags", "--depth=1", "origin", base]); }

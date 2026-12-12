@@ -68,3 +68,26 @@ Moved 7 November 2026, word for word:
 | 17b C1 | A king who goes to the front without his court when his army fights where the court's couriers come late (`--field-play-half`) | 0.76 growth to 0.73, 29 wins to 21, in 50 games; kings went alone 736 times in 44 of 50 games (regression run) | Pays in wins |
 | 17b C2 | Granting land, now also to a fallen realm's king or heir in exile at the court (`--grant-play-half`) | 0.79 growth to 0.75, 28 wins to 22, in 50 games; heirs in exile 124 times in 39 games, fallen realms' kings or heirs made king again 26 times in 20 games (regression run) | Pays |
 | 17b D | One scoreboard of every person: no lever of its own (it changes what is counted, not what a player can do) | a character first on the board in 1 of 50 regression games, a king in 49 | No lever |
+
+## Item 18 through F3 and its rest
+
+Where they stand (F3: item 18 F3, on its unpatched play unless marked; F3r: its rest, 200 games):
+**pays** 6c planning ahead, 7b roads, 9 authority (F3), 9+a the economy (F3, patched), 9+b trade, 10+a land play (F3),
+10+b borders, 11a and 11a+ money and seasons (a little), 13 command (a little), 15 works (growth), 16 the council, 17++
+(occupying, the census, governors' regions and grants, the spy's check, remnants), 17++a the war of choice (F3r, patched:
+a small king keeps his peace); **a little ahead** (F3) 9 winter strokes, 12 languages, 17+ holding back pay, (F3r) 17 and 17++
+A buying food and stirring (in wins); **even** (F3) 10 judging people, 11b, 11b++ hunting, 11b+ borrowing, raiders, 11e
+walls, 11f caravans abroad, 18 E gifts, (F3r) 7a sea play, 17++ D talk; #806 and 18 F2 a captive king; **a little
+behind** (F3r) the coffer (in wins); **behind** (F3r) 11+ vassalage, the Great Kings most (patches tried, none kept);
+**too rare to move a game** (F3r) 8 inventories, rides, 17++ D a carrier caught; **never in play** (F3r) tidings (#980);
+nothing to measure for 11d, 11f+, 13+, 14 and 17+'s names.
+
+| Item | Feature | Users against ignorers (same seeds) | Verdict |
+|---|---|---|---|
+| 18 C | Commanders granted away from court, with mandates, on the slower breach (`--command-play-half`) | 0.79 growth to 0.90, 12 wins to 27, in 50 games | Pays |
+| 18 E | Gifts, bribes and tribute judged by their expected return (`--gift-play-half`) | 0.79 growth to 0.85, 15 wins to 24 (seeds 1-50, with the vassal's tribute judged too); before that, 14 to 20 and 14 to 17 (seeds 101-150) | Ahead, within the noise of 50 games; part F re-measures on the full seed sets |
+| 18 E | A vassal's tribute judged by the peace it buys (`--vassal-play-half`) | 0.74 growth to 0.78, 21 wins to 19 | Growth ahead, wins even |
+| #806 | A captive king under a caretaker: his ransom by his word home or, short of it, giving in with land; a spy sent to free him; letters to his sworn friends; a captor keeping his letters, guarding him once a plot is found, and letting him go for land; with 17b's ransoms (`--king-play-half`) | 0.83 growth to 0.82, 19 wins to 22, in 50 games; 395 kings held, 22 still held at the age's end; 132 escapes, 6 helped by a spy; 2 letters smuggled, 6 kept; 8 gave in | Even, within the noise of 50 games; not yet in wins |
+| 18 F2 | A captive king, after #878 and the new par (`--king-play-half`) | 0.82 growth to 0.80, 44 wins to 50, in 100 games (before: 0.82 to 0.81, 39 to 37); a king held long gains his captor nothing beyond the capture | Even; holding a king forever neither pays nor ruins |
+| 18 F3 | Every feature, against a null split (`--null-half`) | the economy 0.80 growth to 0.865, patched 0.865 to 0.765; vassalage 0.77 to 0.79, patched even; the rest in F3's report | Two patched; five not measured |
+| 18 F3r | The rest, against the null split, seeds 1-200 | the war of choice, a small king keeping his peace: standing level, the Great Kings 0.045 ahead; 17 and 17++ A: wins 96 / 82 (null 88 / 95), standing level; the coffer: wins 80 / 101, standing level; 7a sea play, 17++ D: level; vassal play: the Great Kings 0.15 behind (seeds 101-200); tidings, rides, inventories too rare; figures in the F3 rest report | One patched (the small king's peace); vassal play behind, for the next part |

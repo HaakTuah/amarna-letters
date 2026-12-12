@@ -22,11 +22,12 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
-// (guards.mjs's mark and opener, written here again, since scripts/work-saved.sh runs this file alone, with none of the
-// core's beside it; tests/printer-test.mjs holds the two alike)
-const MARK_FORM = "[0-9a-f]{32}";
-/** The opener of one of the core's own workflow commands, behind this process's mark, as guards.mjs's opener. */
-export const opener = kind => `${new RegExp(`^${MARK_FORM}$`, "u").test(process.env.CORE_PRINTER_MARK ?? "") ? process.env.CORE_PRINTER_MARK : ""}::${kind}::`;
+import { coreText, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { MARK_FORM, own as ownMend } from "./own-mend.mjs";
+import { opener, unmarked as quotedMarkers, withoutMark } from "./guards.mjs";
+guardProcess();
+export { opener };
 /** A line of a script's output with the printer's mark taken off an opener at its start, where one stands. */
 export const unmarked = line => line.replace(new RegExp(`^${MARK_FORM}(?=::)`, "u"), "");
 
@@ -34,8 +35,13 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 // (the core's own repository, which holds its tests: a copy holds none, .gitattributes keeping them out)
 const own = fs.existsSync(path.join(root, "tests"));
 // The core's installs, each by the name install.mjs knows it by, and its folder below the core, which holds its own
-// package list, lock file, .npmrc and install: the first in every job, the parser's only where a job names it (#719).
-export const INSTALLS = { npm: ".packages", parser: ".packages/parser" };
+// package list, lock file, .npmrc and install: the first in every job, the parser's and the type checkers' only where a
+// job names it (#719, #1110).
+export const INSTALLS = { npm: ".packages", parser: ".packages/parser", types: ".packages/types" };
+// The installs `install.mjs all` names, as the sync and the starter kit run it: every one but the type checkers', which
+// only the jobs that run the type check name: the core's own, and the copies check's where a project holds the check's
+// config (#1110).
+export const EVERY = Object.keys(INSTALLS).filter(n => n !== "types");
 
 const FIRST = Object.keys(INSTALLS)[0];
 // For a copy of .packages/ made by a test that reads no C#: false for the parser's own node_modules/, some 70 MB it would
@@ -43,7 +49,7 @@ const FIRST = Object.keys(INSTALLS)[0];
 export const parserLeftOut = src => !path.resolve(src).endsWith(path.join(path.normalize(INSTALLS.parser), "node_modules"));
 
 // What to hand the installer of a copy of the core at `copy` (a folder holding scripts/install.mjs) so that it installs
-// every one of its installs, as the sync and the starter kit run it: `all`, where the copy holds the parser's package
+// every one of its installs that `all` names (EVERY), as the sync and the starter kit run it: `all`, where the copy holds the parser's package
 // list, which came with that word (#719); nothing, for an older copy's installer, which knows no word but its first.
 export function everyInstall(copy) {
   return fs.existsSync(path.join(copy, INSTALLS.parser, "package.json")) ? ["all"] : [];
@@ -51,7 +57,7 @@ export function everyInstall(copy) {
 // The install whose package list names `name`, or null where none does: a package no list names is loaded from no
 // install, whatever a folder holds (#719); and, of each, its folder and how a package is found from there.
 const lists = {};
-const listOf = install => (lists[install] ??= (() => { try { return JSON.parse(fs.readFileSync(path.join(root, INSTALLS[install], "package.json"), "utf8")); } catch { return {}; } })());
+const listOf = install => (lists[install] ??= (() => { try { return JSON.parse(coreText(`${INSTALLS[install]}/package.json`)); } catch { return {}; } })());
 function installOf(name) {
   for (const install of Object.keys(INSTALLS)) {
     const list = listOf(install);
@@ -85,9 +91,12 @@ export function installed(name) {
 
 // An install's lock file and npm's record of what it installed: { wanted, had }, each its entries, or null.
 const records = {};
+// (the lock file is the core's own; npm's record is read inside the install's node_modules/, wherever a link there leads,
+// as installedFile takes a package from it)
 function recordOf(install) {
-  const read = f => { try { return JSON.parse(fs.readFileSync(path.join(dirOf(install), f), "utf8")).packages ?? {}; } catch { return null; } };
-  return (records[install] ??= { wanted: read("package-lock.json"), had: read("node_modules/.package-lock.json") });
+  const read = text => { try { return JSON.parse(text()).packages ?? {}; } catch { return null; } };
+  const modules = path.join(dirOf(install), "node_modules");
+  return (records[install] ??= { wanted: read(() => coreText(`${INSTALLS[install]}/package-lock.json`)), had: read(() => readOwn(path.join(modules, ".package-lock.json"), { root: modules })) });
 }
 // Whether the entry `k` stands in npm's record as the lock file names it: the same version, address and integrity.
 const same = ({ wanted, had }, k) => Boolean(wanted?.[k] && had?.[k]) && ["version", "resolved", "integrity"].every(f => wanted[k][f] === had[k][f]);
@@ -135,7 +144,7 @@ export function npmrcOthers(text) {
 // the package list its own fields alone; each lock entry a folder of node_modules/ named in npm's name characters,
 // fetched from npm's registry at an address in its one plain form and held to its sha512, with no field but those a
 // package fetched from the registry carries, and none of those that make npm skip an entry or install it only on
-// some platforms, which the core's lock never writes (ACTED); and every dependency spec a version, range or tag of
+// some platforms, which the core's locks write for its linter, its reader of code nothing uses and its type checkers alone (`platforms`, below; ACTED); and every dependency spec a version, range or tag of
 // npm's registry, never one that names git, a web address, a file, a folder or a tarball, which the npm that comes with the least Node
 // would fetch, and run its prepare script, whatever setting says otherwise (#654). Each fault as a line; none, [].
 export const ENTRY_FIELDS = new Set(["version", "resolved", "integrity", "license", "dev", "peer", "engines", "bin", "funding",
@@ -154,8 +163,11 @@ const plainAddress = r => { try { return /^https:\/\/registry\.npmjs\.org\//u.te
 // (install.mjs, by guards.mjs's noSignInWhole, which this file does not import: it is copied alone; work-saved.sh).
 // `overrides` lets the package list hold npm's field of that name, each at one exact version of npm's registry: given
 // for the core's own mutation tool's install alone (install.mjs, #581), never for an install a copy carries, since npm
-// acts on it in place of what the packages ask.
-export function lockFaults(list, lock, { overrides = false } = {}) {
+// acts on it in place of what the packages ask. `platforms` lets an entry hold the fields that name the systems a package
+// is for (optional, os, cpu, libc), which a program built for each system has in its lock, one entry for each: given for
+// the core's own installs of such programs (its linter's, #589, and its reader of code nothing uses', knip's, #591) and to the type checkers', which a copy carries, for Pyright's one optional entry for macOS (#1110), where npm acts on them only to leave a package named
+// in the lock, with its address and integrity, out of one machine's install; the program then not found says so.
+export function lockFaults(list, lock, { overrides = false, platforms = false } = {}) {
   const out = [], specs = (where, o) => { for (const [n, v] of Object.entries(o ?? {})) if (!registrySpec(v)) out.push(`${where}: the spec of ${JSON.stringify(n)} is not of npm's registry: it names no version, range or tag there`); };
   if (!plainObject(list)) return ["package.json: not an object of fields"];
   if (!plainObject(lock)) return ["package-lock.json: not an object of fields"];
@@ -165,7 +177,7 @@ export function lockFaults(list, lock, { overrides = false } = {}) {
   // (the package list's own packages at one exact version each: floor rule 7)
   for (const f of ["dependencies", "devDependencies", ...own]) for (const [n, v] of Object.entries(list?.[f] ?? {})) if (!/^\d+\.\d+\.\d+$/u.test(String(v))) out.push(`package.json ${f}: ${JSON.stringify(n)} at ${quoted(v)}, not one exact version`);
   out.push(...formFaults(lock));
-  for (const [k, e] of Object.entries(lock?.packages ?? {})) out.push(...(k ? entryFaults(k, e ?? {}, specs) : rootFaults(e, list)));
+  for (const [k, e] of Object.entries(lock?.packages ?? {})) out.push(...(k ? entryFaults(k, e ?? {}, specs, platforms) : rootFaults(e, list)));
   return out;
 }
 
@@ -197,15 +209,15 @@ function formFaults(lock) {
 
 // One lock entry's fields that no package fetched from the registry carries, and those npm would act on that the core's
 // lock never writes, each as a fault.
-function fieldFaults(k, e) {
-  const odd = Object.keys(e).filter(f => !ENTRY_FIELDS.has(f) && !ACTED.has(f)), acted = Object.keys(e).filter(f => ACTED.has(f));
+function fieldFaults(k, e, platforms) {
+  const odd = Object.keys(e).filter(f => !ENTRY_FIELDS.has(f) && !ACTED.has(f)), acted = platforms ? [] : Object.keys(e).filter(f => ACTED.has(f));
   const said = (fields, why) => (fields.length ? [`package-lock.json ${k}: the field${fields.length === 1 ? "" : "s"} ${fields.join(", ")}, ${why}`] : []);
   return [...said(odd, "which no package fetched from the registry carries"), ...said(acted, "which npm would act on and the core's lock never writes")];
 }
 
 // One lock entry's faults, its specs' through `specs(where, fields)`.
-function entryFaults(k, e, specs) {
-  const out = fieldFaults(k, e);
+function entryFaults(k, e, specs, platforms) {
+  const out = fieldFaults(k, e, platforms);
   if (!KEY.test(k)) out.push(`package-lock.json ${JSON.stringify(k)}: a key that names no folder of node_modules/`);
   // (the folder, the version and the address bound together: the address is exactly the registry's tarball of the
   // package the folder names, at the entry's version, so no part of an entry is free for npm to read otherwise)
@@ -220,7 +232,7 @@ function entryFaults(k, e, specs) {
 }
 
 // The core's installer, beside this file; and, for each install a script ran it for (by the name it knows the install by,
-// pypi too), what it said where it did not install it, or null where it did.
+// pypi too), what it said where it did not install it, false where the copy holds none, or null where it did.
 const INSTALLER = path.join(root, "scripts", "install.mjs");
 const tried = {};
 const lockOf = install => (install === "pypi" ? ".packages/requirements.txt" : `${INSTALLS[install]}/package-lock.json`);
@@ -230,12 +242,13 @@ const lockOf = install => (install === "pypi" ? ".packages/requirements.txt" : `
 // core, whose jobs name what they install; not in a worker thread (the parser's), whose caller asks first on the main
 // one; not where the job was told its install could not reach the registry, which a second try would only wait on.
 // `done` reads, after it, whether it installed. The installer's own words are kept out of the script's output, which a
-// job may write to a file of its own: one line on stderr says it ran.
+// job may write to a file of its own: one line on stderr says it ran. They are captured, never the printer's to read, so it
+// runs with no mark (#1825): its mend reaches the log as words this script quotes, and the field is this script's own.
 function selfInstall(install, done) {
   if (own || !isMainThread || Object.hasOwn(tried, install) || process.env.CORE_PACKAGES_UNREACHED === "1") return;
-  const r = fs.existsSync(INSTALLER) ? spawnSync(process.execPath, [INSTALLER, ...(install === FIRST ? [] : [install])], { cwd: root, encoding: "utf8", timeout: 900000 }) : null;
+  const r = fs.existsSync(INSTALLER) ? spawnSync(process.execPath, [INSTALLER, ...(install === FIRST ? [] : [install])], { cwd: root, encoding: "utf8", env: withoutMark(), timeout: 900000 }) : null;
   for (const cache of [records, current, needs]) delete cache[install];
-  tried[install] = done() ? null : r ? lastWords(r) : `the copy holds no ${shownPath(INSTALLER)}. Mend: take the core's copy back as the core holds it (node ${shownPath(path.join(root, "scripts", "sync.mjs"))})`;
+  tried[install] = done() ? null : r ? lastWords(r) : false;
   if (tried[install] === null) console.error(`note the core's packages of ${lockOf(install)} were not installed beside its copy, so this check installed them first`);
 }
 // What the installer said last, where it did not install: its failure, or its warning that the registry did not answer,
@@ -245,15 +258,25 @@ function lastWords(r) {
   const said = lines.filter(l => /^(?:FAIL: |::warning::)/u.test(l)).pop() ?? `the installer ended with ${r.status ?? r.signal ?? "no status"}, printing no failure line; to read its words, run \`node ${shownPath(INSTALLER)}\``;
   return said.replace(/^(?:FAIL: |::warning::)/u, "").replace(/^the core's packages were not installed: /u, "");
 }
+// What a script says where it ran the copy's installer for `install` and that did not install, after `head`: the
+// installer's words, a child's, shown with each marker in them quoted, then this check's own mend, recorded here
+// (own-mend.mjs); or, where the copy holds no installer (false), that, with its own mend.
+function untried(head, install) {
+  if (tried[install] === false) return ownMend`${head}: the copy holds no ${shownPath(INSTALLER)}. Mend: take the core's copy back as the core holds it (node ${shownPath(path.join(root, "scripts", "sync.mjs"))})`;
+  return ownMend`${head}: ${quotedMarkers(tried[install]).replace(/\.$/u, "")}. Mend: run the copy's installer by hand, ${installStep(install)}, act on the mend it gives, then run this again; if it fails again, file it as a fault`;
+}
 // A path as a step of a job names it, from where the script runs, with "/" between its parts on any system.
 const shownPath = f => (path.relative(process.cwd(), f) || f).split(path.sep).join("/");
 
 /** The command that installs `which` (an install's name, "all", or none for the first), as every mend that names an
- *  install gives it: guarded, so that a step written ahead of a sync passes on a copy that holds no installer yet (#1080,
- *  #1090; #1093, point 1). */
-export function installStep(which = FIRST) {
-  const at = shownPath(INSTALLER);
-  return `if [ -f ${at} ]; then node ${at}${which === FIRST ? "" : ` ${which}`}; fi`;
+ *  install gives it, each form quoted: guarded, so that a step written ahead of a sync passes on a copy that holds no
+ *  installer yet (#1080, #1090; #1093, point 1), in bash and in PowerShell (#2265, point 4). */
+export const installStep = (which = FIRST) => guardedStep(shownPath(INSTALLER), which);
+
+/** installStep() for the installer at `at`, a path as the step names it. */
+export function guardedStep(at, which = FIRST) {
+  const run = `node ${at}${which === FIRST ? "" : ` ${which}`}`;
+  return `\`if [ -f ${at} ]; then ${run}; fi\` (in PowerShell, \`if (Test-Path ${at}) { ${run} }\`)`;
 }
 
 // Whether the package could not be installed here, so that what needs it did not run, said as a warning that fails
@@ -271,9 +294,9 @@ export function unreached(name) {
 // not run (in the core), the install step, guarded (installStep()).
 export function notInstalled(name, rel) {
   const install = installOf(name) ?? FIRST, at = shownPath(path.join(dirOf(install), "node_modules"));
-  if (process.env.CORE_PACKAGES_UNREACHED === "1") return `the package ${name} could not be installed, the registry not answering. Mend: run this job again before the pull request merges; if it fails again, file it as a fault`;
-  if (tried[install]) return `the package ${name} could not be installed in ${at}: ${tried[install]}${/ Mend: /u.test(tried[install]) ? "" : ". Mend: run this again; if it fails again, file it as a fault"}`;
-  return `the package ${name} is not installed in ${at} as ${lockOf(install)} names it${rel ? ` (${rel})` : ""}. Mend: run \`${installStep(install)}\`, which installs the core's packages from its lock file (in a job, as a step before the one that runs this check), then run the check again`;
+  if (process.env.CORE_PACKAGES_UNREACHED === "1") return ownMend`the package ${name} could not be installed, the registry not answering. Mend: run this job again before the pull request merges; if it fails again, file it as a fault`;
+  if (tried[install] != null) return untried(`the package ${name} could not be installed in ${at}`, install);
+  return ownMend`the package ${name} is not installed in ${at} as ${lockOf(install)} names it${rel ? ` (${rel})` : ""}. Mend: run ${installStep(install)}, which installs the core's packages from its lock file (in a job, as a step before the one that runs this check), then run the check again`;
 }
 
 /** The warning that `what` did not run for want of the package `name`, with why and the mend (notInstalled()). A
@@ -286,7 +309,7 @@ export function didNotRun(what, name) {
 // copy taken back as the core holds it, or, in the core, the package added to a list and its lock (#254, #719).
 function unlisted(name) {
   const lists = Object.values(INSTALLS).map(f => `${f}/package.json`).join(", ");
-  console.error(`FAIL: the check did not run: the package ${name} is not installed: no package list of the core's names it (${lists}). Mend: in a project, take the core's copy back as the core holds it (node core/scripts/sync.mjs); in the core, add the package to the package list and lock file the script's install reads (${lists}), as npm's own install there writes them, then run \`${installStep()}\` and the check again`);
+  console.error(ownMend`FAIL: the check did not run: the package ${name} is not installed: no package list of the core's names it (${lists}). Mend: in a project, take the core's copy back as the core holds it (node core/scripts/sync.mjs); in the core, add the package to the package list and lock file the script's install reads (${lists}), as npm's own install there writes them, then run ${installStep()} and the check again`);
   process.exit(1);
 }
 
@@ -312,9 +335,9 @@ export function pypiFile(rel) {
 /** Why that file is not there, and the mend, as notInstalled() says of a package. */
 export function pypiNotInstalled(rel) {
   const at = shownPath(path.join(root, ".packages", "pypi"));
-  if (process.env.CORE_PACKAGES_UNREACHED === "1") return `${rel} could not be installed, the registry not answering. Mend: run this job again before the pull request merges; if it fails again, file it as a fault`;
-  if (tried.pypi) return `${rel} could not be installed in ${at}: ${tried.pypi}${/ Mend: /u.test(tried.pypi) ? "" : ". Mend: run this again; if it fails again, file it as a fault"}`;
-  return `${rel} is not installed in ${at}. Mend: run \`${installStep("pypi")}\`, which installs it from the core's .packages/requirements.txt with Python's pip, then run the check again`;
+  if (process.env.CORE_PACKAGES_UNREACHED === "1") return ownMend`${rel} could not be installed, the registry not answering. Mend: run this job again before the pull request merges; if it fails again, file it as a fault`;
+  if (tried.pypi != null) return untried(`${rel} could not be installed in ${at}`, "pypi");
+  return ownMend`${rel} is not installed in ${at}. Mend: run ${installStep("pypi")}, which installs it from the core's .packages/requirements.txt with Python's pip, then run the check again`;
 }
 
 // Whether that file could not be installed here, as unreached() says of a package.

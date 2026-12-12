@@ -28,7 +28,6 @@
 //                                                              over every screen
 // Run from the project's root by the project's own workflow, after its tool. Reads only, but for the baseline it writes
 // when told; git and Node's own modules.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,12 +35,22 @@ import { CHECKS, MENDS } from "./screens-checks.mjs";
 import { notLinked, parseBaseline, unclaimed } from "./shape.mjs";
 import { started } from "./started.mjs";
 import { parseBounded } from "./guards.mjs";
+import { MIB, ownText, readOwn } from "./own-read.mjs";
+import { guardProcess, REVISION, SAFE } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { saysMend } from "./mend.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 export const KIT = "checks/screens.json";
 const MODES = ["reports", "binds"];
 
+// (the most bytes of the config, the baseline and the file of findings the tool writes, which may run to megabytes on a
+// project of many screens: the 64 MB of a file of a project's checks, as the shape check reads its own)
+const BOUND = 64 * MIB;
+
 class Refused extends Error {}
-const refuse = (what, mend) => { throw new Refused(`${what}. Mend: ${mend}`); };
+const refuse = (what, mend) => { throw new Refused(ownMend`${what}. Mend: ${mend}`); };
 const isObject = v => !!v && typeof v === "object" && !Array.isArray(v);
 const json = (text, at, mend) => { try { return JSON.parse(text); } catch { return refuse(`${at} could not be read as JSON`, mend); } };
 const tolerant = read => { try { return read(); } catch { return null; } };
@@ -102,17 +111,17 @@ export function verdict({ config, at, self, found, baseline, base }) {
   // a check turned on whose findings were never listed from a run over every screen: what stands on the screens no
   // pull request has changed since is listed first, so none of it turns a later one red
   const unlisted = [...config.checks.keys()].filter(check => !baseline.checks.has(check));
-  if (unlisted.length) fail.push(`FAIL: ${config.baseline} has never listed what the ${unlisted.join(", ")} ${unlisted.length === 1 ? "check finds" : "checks find"} on every screen. Mend: run the project's tool over every screen, writing "all": true, then node ${self} <found> ${at} --write, which lists what stands, and commit the baseline`);
+  if (unlisted.length) fail.push(ownMend`FAIL: ${config.baseline} has never listed what the ${unlisted.join(", ")} ${unlisted.length === 1 ? "check finds" : "checks find"} on every screen. Mend: run the project's tool over every screen, writing "all": true, then node ${self} <found> ${at} --write, which lists what stands, and commit the baseline`);
   for (const id of unclaimed(new Map([...found.found].filter(([id]) => baseline.checks.has(partsOf(id).check))), baseline.listed, {}, own)) {
-    if (config.checks.get(partsOf(id).check) === "binds") fail.push(`FAIL: ${id}: new, and the check ${partsOf(id).check} binds here. Mend: ${MENDS[partsOf(id).check]}; then run the project's tool and this check again`);
+    if (config.checks.get(partsOf(id).check) === "binds") fail.push(ownMend`FAIL: ${id}: new, and the check ${partsOf(id).check} binds here. Mend: ${MENDS[partsOf(id).check]}; then run the project's tool and this check again`);
     else said.push(`said ${id}: new; the check ${partsOf(id).check} reports here and fails nothing`);
   }
   const gone = [...baseline.listed].filter(([id, n]) => config.checks.get(partsOf(id).check) === "binds" && JSON.stringify(lowered(new Map([[id, n]]), found, config.checks).get(id)) !== JSON.stringify(n)).map(([id]) => id);
-  if (gone.length) fail.push(`FAIL: ${config.baseline} lists ${plural(gone.length, "entry", "entries")} of a screen this run read that ${gone.length === 1 ? "is" : "are"} mended or smaller now, and the baseline lists only what stands. Mend: lower it with node ${self} <found> ${at} --write, and commit the baseline`, ...gone.map(id => `  ${id}`));
+  if (gone.length) fail.push(ownMend`FAIL: ${config.baseline} lists ${plural(gone.length, "entry", "entries")} of a screen this run read that ${gone.length === 1 ? "is" : "are"} mended or smaller now, and the baseline lists only what stands. Mend: lower it with node ${self} <found> ${at} --write, and commit the baseline`, ...gone.map(id => `  ${id}`));
   if (base?.listed) {
     // an entry of a check the base had not listed joins freely: the check reads more, and what stood is listed
     const joined = widened(baseline.listed, base.listed).filter(id => base.checks.has(partsOf(id).check) && !(baseline.grown[id] ?? "").trim());
-    if (joined.length) fail.push(`FAIL: ${config.baseline} lists ${plural(joined.length, "entry", "entries")} that ${base.name} did not, and the baseline only shrinks. Mend: take each out of the baseline (git checkout ${base.name} -- ${config.baseline}, then node ${self} <found> ${at} --write) and mend the screen; only where there is no other way, give each its reason under "grown" by its id, and in the pull request, with a fresh session's word there that it found no other way`, ...joined.map(id => `  ${id}`));
+    if (joined.length) fail.push(ownMend`FAIL: ${config.baseline} lists ${plural(joined.length, "entry", "entries")} that ${base.name} did not, and the baseline only shrinks. Mend: take each out of the baseline (git checkout ${base.name} -- ${config.baseline}, then node ${self} <found> ${at} --write) and mend the screen; only where there is no other way, give each its reason under "grown" by its id, and in the pull request, with a fresh session's word there that it found no other way`, ...joined.map(id => `  ${id}`));
   }
   return { fail, said, listed: baseline.listed.size };
 }
@@ -169,8 +178,8 @@ const inside = (file, what) => {
 function baseOf() {
   const name = process.env.SCREENS_BASE || "";
   if (!name) return null;
-  if (!/^\w[\w./^~-]*$/u.test(name)) refuse(`SCREENS_BASE (${JSON.stringify(name).slice(0, 80)}) is no plain name of a commit or branch`, "set it to the pull request's base, such as origin/main");
-  const git = args => execFileSync("git", ["-c", "core.fsmonitor=false", ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"] });
+  if (!REVISION.test(name)) refuse(`SCREENS_BASE (${JSON.stringify(name).slice(0, 80)}) is no plain name of a commit or branch`, "set it to the pull request's base, such as origin/main");
+  const git = args => gitExec([...SAFE, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"] });
   try { git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]); } catch { refuse(`${name} is not a commit here`, `fetch it (git fetch origin ${name.replace(/^origin\//u, "")}), or set SCREENS_BASE to the pull request's base`); }
   // a file the base does not hold is null; one it holds and that cannot be read refuses, never reading as none
   const show = file => {
@@ -211,7 +220,7 @@ function run(config, at, self, found, command) {
   if (command === "--first") return first(config, at, self, found);
   if (!fs.existsSync(inside(config.baseline, "the baseline"))) refuse(`there is no baseline at ${config.baseline}`, `write the project's first with node ${self} <found> ${at} --first, and commit it`);
   const restore = `take it back as the base holds it, or write it again with node ${self} <found> ${at} --first, in a pull request the reviews read`;
-  const read = readBaseline(fs.readFileSync(config.baseline, "utf8"), config.baseline, restore);
+  const read = readBaseline(readOwn(config.baseline, { bound: BOUND }), config.baseline, restore);
   const baseline = { ...read, checks: read.checks ?? new Set() }; // (one with no "checks" has listed none from a whole run)
   if (command === "--write") {
     const { listed, checks } = rewritten(baseline, config, found, self);
@@ -244,14 +253,14 @@ function main(argv) {
   const command = ["--first", "--write"].includes(argv.at(-1)) ? argv.at(-1) : null;
   const args = command ? argv.slice(0, -1) : argv;
   if (args.length < 1 || args.length > 2 || args.some(a => a.startsWith("--"))) refuse(`the check does not know ${argv.join(" ") || "a run with no file of findings"}`, `run node ${self} <found> [<config>] [--first | --write]`);
-  const at = args[1] ?? where(tolerant(() => fs.readFileSync("core-manifest.md", "utf8")));
+  const at = args[1] ?? where(ownText("core-manifest.md"));
   if (!fs.existsSync(inside(at, "the config"))) return off(at, args[1]);
-  const config = parseConfig(fs.readFileSync(at, "utf8"), at);
+  const config = parseConfig(readOwn(at, { bound: BOUND }), at);
   if (!fs.existsSync(inside(args[0], "the file of findings"))) refuse(`there is no file of findings at ${args[0]}`, "run the project's tool first, which writes it inside the project");
-  return run(config, at, self, parseFound(fs.readFileSync(args[0], "utf8"), args[0], config), command);
+  return run(config, at, self, parseFound(readOwn(args[0], { bound: BOUND }), args[0], config), command);
 }
 
 if (started(import.meta.url)) {
   try { process.exitCode = main(process.argv.slice(2)); }
-  catch (e) { if (!(e instanceof Refused) && !/\. Mend: /u.test(e.message)) throw e; console.error(`FAIL: ${e.message}`); process.exitCode = 1; }
+  catch (e) { if (!(e instanceof Refused) && !saysMend(e.message)) throw e; console.error(`FAIL: ${e.message}`); process.exitCode = 1; }
 }

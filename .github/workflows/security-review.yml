@@ -22,4 +22,4 @@ permissions:
 
 jobs:
   security-review:
-    uses: HaakTuah/agent-core/.github/workflows/security-review.yml@9f135bebba75738e1d7da4310cecb56e1cef0dc4
+    uses: HaakTuah/agent-core/.github/workflows/security-review.yml@dab15ba00992a1ccf1aead5ad42f92e70b9839de

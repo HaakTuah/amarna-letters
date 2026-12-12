@@ -38,23 +38,26 @@
 //   --history    how many of the newest commits the count of what changes together reads; 500 if left out
 //   --suite      a command that runs one suite, run alone from the repository's root and timed; may be repeated
 //   --json       the file every number is written to, as JSON
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { started } from "./started.mjs";
-import { copyOf, projectAt } from "./core-path.mjs";
+import { withoutMark } from "./guards.mjs";
+import { SAFE, guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { copyAside, projectAt } from "./core-path.mjs";
+import { MIB, ownText } from "./own-read.mjs";
 import { javascriptFunctions } from "./javascript-functions.mjs";
 import { jsxIn, tokens } from "./code-shape-lexer.mjs";
 import { CODE, append, cycles, globals, imports, isModule, packageName, resolve } from "./code-shape-readers.mjs";
+guardProcess();
 
 // The lexer and the readers stand in files of their own (#973); this file stays the one entrance of the measures.
-export { COMMENT_READ, NEST, commentLines, isId, isP, jsxIn, tokens } from "./code-shape-lexer.mjs";
+export { COMMENT_READ, HEAD, NEST, commentLines, isId, isP, jsxIn, tokens } from "./code-shape-lexer.mjs";
 export { CODE, append, cycles, globals, holdsUnder, imports, isModule, lyingUnder, nameTree, packageName, resolve } from "./code-shape-readers.mjs";
 
 export const OTHER = [".cs", ".fs", ".vb", ".py", ".go", ".rs", ".java", ".kt", ".scala", ".swift", ".dart", ".gd", ".lua", ".c", ".cpp", ".h", ".rb", ".php"];
-// git's settings that run a command by themselves, off: a folder measured with --repo may hold a .git it was handed
-const SAFE = ["-c", "core.fsmonitor=false"];
 const BULK = 30; // a commit that touches more of the measured files than this is a move or a sweep, not a sign
 
 const folderOf = (file, depth) => { const parts = path.posix.dirname(file).split("/"); return (depth ? parts.slice(0, depth) : parts).join("/") || "."; };
@@ -213,14 +216,14 @@ export function changedTogether(commits, measured) {
 
 // The project's root: the repository named, or the one this copy stands in, a project's whose library carries its core
 // in a submodule included (core-path.mjs).
-const rootOf = (repo, here) => (repo ? "" : projectAt(here).root) || execFileSync("git", [...SAFE, "rev-parse", "--show-toplevel"], { cwd: repo ?? here, encoding: "utf8" }).trim();
+const rootOf = (repo, here) => (repo ? "" : projectAt(here).root) || gitExec([...SAFE, "rev-parse", "--show-toplevel"], { cwd: repo ?? here, encoding: "utf8" }).trim();
 
 // What is read where none is named: the whole repository, but the core's copy where this script stands in one (the path
 // from the root to it as git itself says it, since a path worked out from two folders' names can differ in spelling,
 // as a short name of Windows' does from the long one git gives; core-path.mjs), and another repository's, at the path its
 // manifest names (core/ where it has none, or its line cannot be read).
 const specsOf = (repo, here, root) => {
-  const copy = repo ? copyOf(root) : projectAt(here).prefix.replace(/scripts\/$/u, "");
+  const copy = repo ? copyAside(root) : projectAt(here).prefix.replace(/scripts\/$/u, "");
   return copy ? [".", `:!${copy}`] : ["."];
 };
 
@@ -228,9 +231,9 @@ function main(argv) {
   const opts = parseArguments(argv);
   const here = path.dirname(fileURLToPath(import.meta.url));
   const root = rootOf(opts.repo, here), specs = opts.specs.length ? opts.specs : specsOf(opts.repo, here, root);
-  const listed = execFileSync("git", [...SAFE, "ls-files", "-z", "--", ...specs], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
+  const listed = gitExec([...SAFE, "ls-files", "-z", "--", ...specs], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
   const { texts, other } = readFiles(root, listed);
-  const log = execFileSync("git", [...SAFE, "log", "--no-merges", "-n", String(opts.history), "--format=%x00", "--name-only", "--", ...specs], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  const log = gitExec([...SAFE, "log", "--no-merges", "-n", String(opts.history), "--format=%x00", "--name-only", "--", ...specs], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
   const commits = log.split("\0").slice(1).map(c => c.split("\n").map(s => s.trim()).filter(Boolean));
   const suites = opts.suites.map(command => runSuite(root, command));
   const m = measure(texts, { depth: opts.depth, commits, suites, other });
@@ -259,8 +262,11 @@ function readFiles(root, listed) {
   const texts = {}, other = {};
   for (const f of listed) {
     const ext = path.posix.extname(f);
-    if (CODE.includes(ext) || path.posix.basename(f) === "package.json") { // never through a link, which may lead outside
-      try { if (!fs.lstatSync(path.join(root, f)).isSymbolicLink()) texts[f] = fs.readFileSync(path.join(root, f), "utf8"); } catch { /* listed, not on disk */ }
+    // (never through a link, which may lead outside; within 64 mebibytes, since a project's code file, a generated one
+    // above all, may be large; one listed but not on disk is passed over)
+    if (CODE.includes(ext) || path.posix.basename(f) === "package.json") {
+      const text = ownText(path.join(root, f), { root, bound: 64 * MIB, linked: false });
+      if (text !== null) texts[f] = text;
     }
     else if (OTHER.includes(ext)) other[ext] = (other[ext] ?? 0) + 1;
   }
@@ -269,7 +275,8 @@ function readFiles(root, listed) {
 
 function runSuite(root, command) {
   const start = process.hrtime.bigint();
-  const r = spawnSync(command, { cwd: root, shell: true, stdio: "ignore" });
+  // (a project's suite, code the core did not write, so it is given no mark: own-mend.mjs)
+  const r = spawnSync(command, { cwd: root, shell: true, env: withoutMark(), stdio: "ignore" });
   return { command, seconds: Math.round(Number(process.hrtime.bigint() - start) / 1e8) / 10, passed: r.status === 0 };
 }
 

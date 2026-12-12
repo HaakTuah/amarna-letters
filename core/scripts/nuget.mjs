@@ -132,17 +132,21 @@
 // file, as git lists it, to their lines, each as the check's failure prints it, its blanks collapsed }. With
 // --advisory it says what it would fail and passes, for a project where the check itself is at fault, while that is
 // mended.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, openSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptedList, yesFaults } from "./licence-yes.mjs";
-import { asText, leadsOut, oneLine, parseBounded } from "./guards.mjs";
+import { asText, oneLine, parseBounded } from "./guards.mjs";
 import { takeEach } from "./licence-audit-fetches.mjs";
 import { MOVED_OFF, baseOf, configAt, licenceOk, loadConfig, movedOff, policy, textAt } from "./licences.mjs";
-import { copyAside, projectAt, regularText } from "./core-path.mjs";
+import { copyAside, projectAt, underCopy } from "./core-path.mjs";
 import { guard } from "./mend.mjs";
+import { ownText } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 const PROJECT = /\.(?:cs|fs|vb)proj$/iu;
 // Whether the commit `rev` held a file of its own (a regular file, never a folder, a link or a submodule of that name)
@@ -151,7 +155,7 @@ const PROJECT = /\.(?:cs|fs|vb)proj$/iu;
 function fileAt(root, rev, file) {
   const dir = posix.dirname(file), name = posix.basename(file).toLowerCase();
   let entries = "";
-  try { entries = execFileSync("git", ["--literal-pathspecs", "ls-tree", "-z", rev, ...(dir === "." ? [] : ["--", `${dir}/`])], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 }); } catch { return false; }
+  try { entries = gitExec(["--literal-pathspecs", "ls-tree", "-z", rev, ...(dir === "." ? [] : ["--", `${dir}/`])], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 }); } catch { return false; }
   return entries.split("\0").some((e) => /^100(?:644|755) blob [0-9a-f]+\t/u.test(e) && posix.basename(e.slice(e.indexOf("\t") + 1)).toLowerCase() === name);
 }
 const LOCK = "packages.lock.json";
@@ -501,20 +505,17 @@ export function projectFilesByContent(root, own, past = []) {
   const out = [];
   for (const f of own) {
     if (BUILD_FILE.test(f)) continue;
-    let fd = null;
     try {
-      const at = join(root, f);
-      if (leadsOut(root, at)) continue; // (a link that leads out of the project: no file of its own, never opened)
-      fd = openSync(at, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-      const st = fstatSync(fd);
-      if (!st.isFile() || st.size === 0) continue;
-      const head = Buffer.alloc(Math.min(st.size, 4096));
-      readSync(fd, head, 0, head.length, 0);
-      const start = markedText(head).replace(/^[ \t\r\n\uFEFF]+/u, "");
-      if (start === "" ? st.size <= head.length : !start.startsWith("<")) continue;
-      if (st.size > BOUND) { past.push(f); continue; }
-      if (projectRooted(markedText(bytesOf(fd, st.size)))) out.push(f);
-    } catch { /* (a file that cannot be read is no project) */ } finally { if (fd !== null) closeSync(fd); }
+      // (its first bytes alone, one past those looked at so that a file no longer than them is told from one that is;
+      // none where it leads out of the project or is no file of bytes: own-read.mjs)
+      const at = join(root, f), first = ownText(at, { root, head: 4097, bytes: true });
+      if (!first?.length) continue;
+      const head = first.subarray(0, 4096), start = markedText(head).replace(/^[ \t\r\n\uFEFF]+/u, "");
+      if (start === "" ? first.length <= head.length : !start.startsWith("<")) continue;
+      const whole = ownText(at, { root, bytes: true, bound: BOUND });
+      if (whole === null) { past.push(f); continue; }
+      if (projectRooted(markedText(whole))) out.push(f);
+    } catch { /* (a file that cannot be read is no project) */ }
   }
   return out;
 }
@@ -525,7 +526,7 @@ function heldPast(c, f) {
   if (!sameEntryAsBase(c, f)) return false;
   const was = baseTree(c).get(f);
   if (was.mode === "120000") return true;
-  try { return execFileSync("git", [`--attr-source=${c.base}`, "--literal-pathspecs", "hash-object", "--", f], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 }).trim() === was.id; } catch { return false; }
+  try { return gitExec([`--attr-source=${c.base}`, "--literal-pathspecs", "hash-object", "--", f], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 }).trim() === was.id; } catch { return false; }
 }
 // what a reader gives for a path git knows that leads to no file of bytes of the project's own (NOT_A_FILE_IS), which is
 // never read: a device can be endless, a pipe never ends, and a file outside the project is none of its own (#446)
@@ -534,22 +535,10 @@ export const NOT_A_FILE = Symbol("not a file");
 const BOUND = 1 << 24;
 export const NOT_A_FILE_IS = `no file of bytes of the project's own within ${BOUND} bytes (a link that leads out of the project, or to a device, a folder or a pipe, or a file past that bound)`;
 /** The bytes of the project's file at `f`, NOT_A_FILE where it leads to none or is past BOUND, or null where it is not
- *  there: read through the one descriptor that was checked, opened without waiting (a pipe stops nothing). */
+ *  there: read as own-read.mjs reads a file of the project's own. */
 export function readProject(root, f) {
-  let fd;
-  try {
-    if (leadsOut(root, join(root, f))) return NOT_A_FILE;
-    fd = openSync(join(root, f), constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    const st = fstatSync(fd);
-    return st.isFile() && st.size <= BOUND ? bytesOf(fd, st.size) : NOT_A_FILE;
-  } catch { return existsSync(join(root, f)) ? NOT_A_FILE : null; } finally { if (fd !== undefined) closeSync(fd); }
-}
-// (the first `size` bytes of an open file, the size it was checked at: what grows after is never read)
-function bytesOf(fd, size) {
-  const bytes = Buffer.alloc(size);
-  let got = 0;
-  for (let n; got < size && (n = readSync(fd, bytes, got, size - got, got)) > 0;) got += n;
-  return bytes.subarray(0, got);
+  const bytes = ownText(join(root, f), { root, bytes: true, bound: BOUND });
+  return bytes ?? (existsSync(join(root, f)) ? NOT_A_FILE : null);
 }
 export function importsOf(own, read, roots = []) {
   const byName = new Map(), files = new Map(), brought = new Map(), unread = [], typed = [], unreadable = new Map();
@@ -615,7 +604,7 @@ const key = (id, version) => `${id}@${version}`.toLowerCase();
 /** A JSON file's text without the byte-order mark dotnet reads past. */
 export const unmarked = (text) => (text.startsWith("\uFEFF") ? text.slice(1) : text);
 // what a lock entry that names a second content hash for a version is told: a restore keeps one file of each version
-export const twoHashes = "a restore keeps one file of each version, so one entry would fail its hash and the check would read the other's licence. Mend: restore again so that each names the one file (floor rule 15)";
+export const twoHashes = ownMend`a restore keeps one file of each version, so one entry would fail its hash and the check would read the other's licence. Mend: restore again so that each names the one file (floor rule 15)`;
 // what is said of something the check came to read only lately (a second content hash, a .user file, a tool a lock
 // file also names) where the project held it as it stands before: reported, and passes (the owner's word, core archive
 // 207: what a project held before a check read more is reported, not failed)
@@ -636,30 +625,30 @@ const shown = asText;
 /** The config's "nuget", checked: { ships, tools, accepted, sources }. A key or a shape it does not know would check less. */
 export function nugetConfig(config, copy = "core/") {
   const nuget = config?.nuget;
-  if (!nuget || typeof nuget !== "object" || Array.isArray(nuget)) throw new Error('the config has no "nuget". Mend: add "nuget": { "ships": [...], "tools": [...] }, each list naming lock files');
+  if (!nuget || typeof nuget !== "object" || Array.isArray(nuget)) throw new Error(ownMend`the config has no "nuget". Mend: add "nuget": { "ships": [...], "tools": [...] }, each list naming lock files`);
   const odd = Object.keys(nuget).filter((k) => !["ships", "tools", "accepted", "sources", "unread"].includes(k));
-  if (odd.length) throw new Error(`the config's "nuget" holds keys it does not know: ${odd.join(", ")}. Mend: take them out, or correct their spelling`);
+  if (odd.length) throw new Error(ownMend`the config's "nuget" holds keys it does not know: ${odd.join(", ")}. Mend: take them out, or correct their spelling`);
   const paths = (name) => {
     const v = nuget[name] ?? [];
     const ok = (p) => typeof p === "string" && posix.normalize(p) === p && posix.basename(p) === LOCK && !p.startsWith("/") && !p.startsWith("../");
-    if (!Array.isArray(v) || !v.every(ok)) throw new Error(`the config's "nuget.${name}" is not a list of ${LOCK} files in the project. Mend: write each as git lists it, from the project's root`);
+    if (!Array.isArray(v) || !v.every(ok)) throw new Error(ownMend`the config's "nuget.${name}" is not a list of ${LOCK} files in the project. Mend: write each as git lists it, from the project's root`);
     return v;
   };
   const ships = paths("ships"), tools = paths("tools");
   const twice = ships.filter((p) => tools.includes(p)).concat(ships.filter((p, i) => ships.indexOf(p) !== i), tools.filter((p, i) => tools.indexOf(p) !== i));
-  if (twice.length) throw new Error(`the config's "nuget" names a lock file twice: ${[...new Set(twice)].join(", ")}. Mend: name each once, in "ships" or in "tools"`);
+  if (twice.length) throw new Error(ownMend`the config's "nuget" names a lock file twice: ${[...new Set(twice)].join(", ")}. Mend: name each once, in "ships" or in "tools"`);
   const accepted = acceptedList(nuget.accepted, "nuget.accepted", /^[^@\s]+@[^@\s]+$/u, "<Id>@<version>", { same: (name) => name.toLowerCase() });
   const sources = nuget.sources ?? [];
   const source = (s) => typeof s === "string" && s.length <= 300 && (SOURCE_ADDRESS.test(s) || (SOURCE_FOLDER.test(s) && !(copy !== null && s.toLowerCase().startsWith(copy.toLowerCase()))));
-  if (!Array.isArray(sources) || !sources.every(source)) throw new Error('the config\'s "nuget.sources" is not a list of sources: each an https address of a named host, with no sign-in or question in it, or a folder of the project\'s own, as git lists it, ending in "/". Mend: write each so, or take it out');
+  if (!Array.isArray(sources) || !sources.every(source)) throw new Error(ownMend`the config\'s "nuget.sources" is not a list of sources: each an https address of a named host, with no sign-in or question in it, or a folder of the project\'s own, as git lists it, ending in "/". Mend: write each so, or take it out`);
   const same = sources.map((s) => s.toLowerCase().replace(/\/$/u, ""));
-  if (same.some((s, i) => same.indexOf(s) !== i || s === REGISTRY.toLowerCase())) throw new Error(`the config's "nuget.sources" names a source twice, or NuGet's own registry, which every restore takes from already. Mend: name each source once, and NuGet's registry not at all`);
+  if (same.some((s, i) => same.indexOf(s) !== i || s === REGISTRY.toLowerCase())) throw new Error(ownMend`the config's "nuget.sources" names a source twice, or NuGet's own registry, which every restore takes from already. Mend: name each source once, and NuGet's registry not at all`);
   return { ships, tools, accepted, sources, unread: unreadOf(nuget.unread) };
 }
 // (the config's "nuget.unread", checked: a map from a file to the lines of the forms declared there)
 function unreadOf(given) {
   const unread = given ?? {}, line = (l) => typeof l === "string" && l.trim() !== "";
-  if (!unread || typeof unread !== "object" || Array.isArray(unread) || !Object.entries(unread).every(([f, lines]) => f && Array.isArray(lines) && lines.length && lines.every(line))) throw new Error('the config\'s "nuget.unread" is not a map from a file, as git lists it, to the forms declared there, each a line as this check prints it. Mend: write it so, or take it out');
+  if (!unread || typeof unread !== "object" || Array.isArray(unread) || !Object.entries(unread).every(([f, lines]) => f && Array.isArray(lines) && lines.length && lines.every(line))) throw new Error(ownMend`the config\'s "nuget.unread" is not a map from a file, as git lists it, to the forms declared there, each a line as this check prints it. Mend: write it so, or take it out`);
   return unread;
 }
 
@@ -706,12 +695,12 @@ export function sdkPacks(env = process.env, root = null) {
 export function lockPackages(text, lockPath) {
   const failures = [], split = [], packages = new Map();
   let lock;
-  try { lock = parseBounded(unmarked(text)); } catch { return { packages: [], failures: [`${lockPath} is not JSON. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`], split }; }
+  try { lock = parseBounded(unmarked(text)); } catch { return { packages: [], failures: [ownMend`${lockPath} is not JSON. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`], split }; }
   if (![1, 2].includes(lock?.version) || !lock.dependencies || typeof lock.dependencies !== "object" || Array.isArray(lock.dependencies)) {
-    return { packages: [], failures: [`${lockPath} is no lock file this check knows (NuGet's version 1 or 2, with "dependencies"). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`], split };
+    return { packages: [], failures: [ownMend`${lockPath} is no lock file this check knows (NuGet's version 1 or 2, with "dependencies"). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`], split };
   }
   for (const [framework, entries] of Object.entries(lock.dependencies)) {
-    if (!entries || typeof entries !== "object" || Array.isArray(entries)) { failures.push(`${lockPath}, ${framework}: not a list of packages. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); continue; }
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) { failures.push(ownMend`${lockPath}, ${framework}: not a list of packages. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); continue; }
     for (const [id, entry] of Object.entries(entries)) lockEntry({ failures, split, packages }, `${lockPath}, ${framework}: ${id}`, id, entry);
   }
   return { packages: [...packages.values()], failures: failures.map(shown), split: split.map(shown) };
@@ -719,12 +708,12 @@ export function lockPackages(text, lockPath) {
 // (one entry of a lock file, `at` where it stands: the package it installs, and what is wrong with it)
 function lockEntry({ failures, split, packages }, at, id, entry) {
   if (entry?.type === "Project") return;
-  if (!["Direct", "Transitive", "CentralTransitive"].includes(entry?.type)) { failures.push(`${at}: a kind of entry this check does not know (${JSON.stringify(entry?.type)}). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); return; }
+  if (!["Direct", "Transitive", "CentralTransitive"].includes(entry?.type)) { failures.push(ownMend`${at}: a kind of entry this check does not know (${JSON.stringify(entry?.type)}). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); return; }
   const { resolved, requested, contentHash } = entry;
-  if (!ID.test(id) || typeof resolved !== "string" || !VERSION.test(resolved)) { failures.push(`${at}: no package id and installed version it can read. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); return; }
-  if (typeof contentHash !== "string" || !contentHash) failures.push(`${at}: no content hash, so a restore cannot hold it to the package it was (floor rule 15). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`);
+  if (!ID.test(id) || typeof resolved !== "string" || !VERSION.test(resolved)) { failures.push(ownMend`${at}: no package id and installed version it can read. Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`); return; }
+  if (typeof contentHash !== "string" || !contentHash) failures.push(ownMend`${at}: no content hash, so a restore cannot hold it to the package it was (floor rule 15). Mend: restore again to write the lock file anew (dotnet restore --force-evaluate), and commit it`);
   if (entry.type !== "Transitive" && ![`[${resolved}, )`, `[${resolved}]`, `[${resolved}, ${resolved}]`].includes(requested)) {
-    failures.push(`${at}: the project asks for ${typeof requested === "string" ? requested : "no version it can read"} and the lock installs ${resolved}. Mend: in the project file, ask for one exact version, the one installed, ${resolved} (floor rule 7), and restore again`);
+    failures.push(ownMend`${at}: the project asks for ${typeof requested === "string" ? requested : "no version it can read"} and the lock installs ${resolved}. Mend: in the project file, ask for one exact version, the one installed, ${resolved} (floor rule 7), and restore again`);
   }
   const was = packages.get(key(id, resolved));
   // (the last entry is kept, as before this was said, so the file read is the one read then)
@@ -790,7 +779,7 @@ function withoutNonElements(text) {
 function elementsOf(plain) {
   const walk = { plain, stack: [], licences: [], prefixes: new Set(["xml"]), url: false, last: 0, open: null, roots: 0, metadatas: 0 };
   // (a name ends at XML's own blanks, a slash or the tag's end, and at nothing else)
-  const tags = /<(\/?)([^ \t\r\n/<>]+)((?:"[^"]*"|'[^']*'|[^'"<>])*?)(\/?)>/gu;
+  const tags = /<(\/?)([^ \t\r\n/<>]+)(?![^ \t\r\n/<>])((?:"[^"]*"|'[^']*'|[^'"<>])*?)(\/?)>/gu;
   for (const tag of plain.matchAll(tags)) {
     const fault = tagFault(walk, tag) ?? (tag[1] ? closed(walk, tag) : opened(walk, tag));
     if (fault) return { fault };
@@ -863,10 +852,9 @@ function licenceOf(licences, url) {
 }
 
 /** The project files among `tracked` that are the project's own: what the workflow restores, each from its lock file. */
-export const projectFiles = (tracked, copy = "core/") => tracked.filter((f) => !under(f, copy) && PROJECT.test(f));
+export const projectFiles = (tracked, copy = "core/") => tracked.filter((f) => !underCopy(f, copy) && PROJECT.test(f));
 // (a file of the core's copy, which the check leaves out: `copy` is core-path.mjs's copyAside, null in the core's own
 // repository, whatever a core-manifest.md at its root says, where nothing is left out)
-const under = (f, copy) => copy !== null && f.startsWith(copy);
 
 /** What the restore's folder holds, as { id, version }: a folder for each package, one for each version in it. */
 function restoredPackages(packagesDir) {
@@ -884,7 +872,7 @@ export function check(config, root, packagesDir, tracked, env = process.env, { b
   const failures = [], reports = [];
   // (the check's own state, which the parts below read and add to)
   const c = { config, root, copy, configPath, base, packagesDir, fetched, restored, lock, lists, allowedFor, ships, tools, unread, failures, reports, ...baseLists(base, baseConfig, sources, copy), heldIn: new Map(), tree: null, then: null };
-  const own = tracked.filter((f) => !under(f, copy));
+  const own = tracked.filter((f) => !underCopy(f, copy));
   const locks = new Set(own.filter((f) => posix.basename(f) === LOCK));
   // (what the tree alone says, read for every project by the read before the restore, which fails first where it
   // fails: said once, so a read for one project's restore, with --lock, leaves it out, as it does the failures of
@@ -915,7 +903,7 @@ export function check(config, root, packagesDir, tracked, env = process.env, { b
   for (const k of toolsRead) { c.used.add(k); c.read.add(k); }
   // (read for one project's restore, an accepted version another project installs is no stale one here)
   if (lock === null) unusedFaults(c, accepted);
-  else if (!listed.includes(lock)) failures.push(`${lock}, the lock file this read is for, is none the config names. Mend: name the lock file beside the project restored, as git lists it`);
+  else if (!listed.includes(lock)) failures.push(ownMend`${lock}, the lock file this read is for, is none the config names. Mend: name the lock file beside the project restored, as git lists it`);
   const summary = summaryOf(c, packages, listed, unnamed);
   return { failures: failures.map(shown), reports: reports.map(shown), summary };
 }
@@ -950,23 +938,23 @@ function treeFaults(c, tracked, own, locks, sources) {
   const { failures } = c, listed = [...c.ships, ...c.tools];
   layoutFaults(c, tracked, own, locks);
   buildFileFaults(c, own);
-  for (const f of own.filter((f) => RESPONSE_FILE.test(posix.basename(f)))) failures.push(`${f}: a response file gives every build of its folder options this check cannot read. Mend: give them in the project files, and delete it`);
+  for (const f of own.filter((f) => RESPONSE_FILE.test(posix.basename(f)))) failures.push(ownMend`${f}: a response file gives every build of its folder options this check cannot read. Mend: give them in the project files, and delete it`);
   // (a folder named as a source is the project's own, in the pull request for the reviews to read: every file in it is
   // one git knows, and none is a link that leads elsewhere)
   for (const s of sources.filter((x) => !x.startsWith("https://"))) {
-    if (!own.some((f) => f.startsWith(s))) failures.push(`the config's "nuget.sources" names ${s}, a folder that holds no file git knows. Mend: correct the folder's path, or take it out of "nuget.sources"`);
+    if (!own.some((f) => f.startsWith(s))) failures.push(ownMend`the config's "nuget.sources" names ${s}, a folder that holds no file git knows. Mend: correct the folder's path, or take it out of "nuget.sources"`);
     sourceFolderFaults(c, s, tracked);
   }
-  for (const f of locks) if (!listed.includes(f)) failures.push(`${f} is named in neither "nuget.ships" nor "nuget.tools" of the config. Mend: name it in "nuget.ships" where its packages reach users, else in "nuget.tools"`);
-  for (const f of listed) if (!locks.has(f)) failures.push(`the config's "nuget" names ${f}, which is no lock file git knows. Mend: correct the path, or take it out`);
+  for (const f of locks) if (!listed.includes(f)) failures.push(ownMend`${f} is named in neither "nuget.ships" nor "nuget.tools" of the config. Mend: name it in "nuget.ships" where its packages reach users, else in "nuget.tools"`);
+  for (const f of listed) if (!locks.has(f)) failures.push(ownMend`the config's "nuget" names ${f}, which is no lock file git knows. Mend: correct the path, or take it out`);
 }
 // (a project file with no lock file beside it, and a lock file this check does not read)
 function layoutFaults({ root, copy, failures }, tracked, own, locks) {
   for (const f of projectFiles(tracked, copy)) {
-    if (!locks.has(posix.join(posix.dirname(f), LOCK))) failures.push(`${f} has no ${LOCK} beside it that git knows. Mend: set RestorePackagesWithLockFile to true in it, restore, and commit the lock file (floor rule 15)`);
+    if (!locks.has(posix.join(posix.dirname(f), LOCK))) failures.push(ownMend`${f} has no ${LOCK} beside it that git knows. Mend: set RestorePackagesWithLockFile to true in it, restore, and commit the lock file (floor rule 15)`);
   }
-  for (const f of own.filter((f) => posix.basename(f).toLowerCase() === "packages.config")) failures.push(`${f}: packages.config has no lock file this check can read. Mend: move the project to PackageReference`);
-  for (const f of own.filter((f) => OTHER_LOCK.test(posix.basename(f)))) failures.push(`${f}: a lock file under another name, which NuGet takes before ${LOCK} and this check does not read. Mend: name it ${LOCK}, the one name`);
+  for (const f of own.filter((f) => posix.basename(f).toLowerCase() === "packages.config")) failures.push(ownMend`${f}: packages.config has no lock file this check can read. Mend: move the project to PackageReference`);
+  for (const f of own.filter((f) => OTHER_LOCK.test(posix.basename(f)))) failures.push(ownMend`${f}: a lock file under another name, which NuGet takes before ${LOCK} and this check does not read. Mend: name it ${LOCK}, the one name`);
 }
 
 // (each build file, and each file an Import brings in under another name, which the check reads only lately: what such
@@ -979,7 +967,7 @@ function buildFileFaults(c, own) {
   for (const f of past) {
     const what = `${f} begins as XML and is past ${BOUND} bytes, so this check does not read whether its root element is a Project: what it names, where MSBuild imports it by a property, goes unseen`;
     if (!c.base || heldPast(c, f)) c.reports.push(`${what} ${heldBefore}`);
-    else c.failures.push(`${what}. Mend: keep it within that bound, or split it`);
+    else c.failures.push(ownMend`${what}. Mend: keep it within that bound, or split it`);
   }
   c.now = importsOf(own, (f) => readNow(c, f), [...c.byContent]);
   for (const [f, text] of c.now.files) {
@@ -993,7 +981,7 @@ function buildFileFaults(c, own) {
     const what = `${f} has a document type, so this check does not read its Imports`;
     if (!c.base) c.reports.push(`${what} (reported, and passes)`);
     else if (sameAsBase(c, f)) c.reports.push(`${what} ${heldBefore}`);
-    else c.failures.push(`${what}, nor what they bring in. Mend: take the document type out`);
+    else c.failures.push(ownMend`${what}, nor what they bring in. Mend: take the document type out`);
   }
   formFaults(c, own);
 }
@@ -1006,7 +994,7 @@ function formFaults(c, own) {
   const now = formsOf(c.now, own, (f) => readNow(c, f));
   for (const f of new Set([...now.keys(), ...Object.keys(c.unread)])) {
     const forms = now.get(f) ?? [], { left, stale } = takeEach(forms.map((x) => x.line), Object.hasOwn(c.unread, f) ? c.unread[f].map(collapsed) : []);
-    for (const line of stale) c.failures.push(`the config's "nuget.unread" declares, for ${f}, ${line}, which is no form this check finds there. Mend: write it as this check prints the form, or take it out where the form is gone`);
+    for (const line of stale) c.failures.push(ownMend`the config's "nuget.unread" declares, for ${f}, ${line}, which is no form this check finds there. Mend: write it as this check prints the form, or take it out where the form is gone`);
     const unheld = c.base && left.length ? takeEach(left, (formsThen(c).get(f) ?? []).map((x) => x.line)).left : [];
     const rest = [...left];
     for (const { line, what } of forms) {
@@ -1023,7 +1011,7 @@ function formFaults(c, own) {
 // (a form's failure, worded for a session with no rule file open: the file, the exact line to declare and where)
 function formFailure(c, f, what, line) {
   const where = c.configPath ? `${c.configPath}, the licence check's config` : "the licence check's config";
-  return `${f} ${what}. Mend: take it out; or, where it stays, add to ${where}, in "nuget.unread" (its "nuget": { "unread": { "<file>": [<lines>] } }), under "${f}", this exact line: ${JSON.stringify(line)}. The line stands for the form as it is written, so any change to it needs a line of its own, which the reviews read`;
+  return ownMend`${f} ${what}. Mend: take it out; or, where it stays, add to ${where}, in "nuget.unread" (its "nuget": { "unread": { "<file>": [<lines>] } }), under "${f}", this exact line: ${JSON.stringify(line)}. The line stands for the form as it is written, so any change to it needs a line of its own, which the reviews read`;
 }
 // (the forms of each file, as its lines and what is said of each: of a build file read, and of a global.json)
 function formsOf(reading, own, read) {
@@ -1045,11 +1033,11 @@ function readNow(c, f) {
 }
 // (what is wrong with a build file, or a file one brings in, as it reads now)
 function buildFileFindings(now, f, text) {
-  return now.unreadable.get(f) === "not a file" ? [`is ${NOT_A_FILE_IS}: this check reads none, so what MSBuild would make of it is unseen. Mend: make it a file of the project's own, within that bound, or remove it`]
-    : now.unreadable.has(f) ? ["is not plain UTF-8 (a UTF-16 or UTF-32 byte-order mark, another encoding its XML declaration names, a NUL or bytes UTF-8 does not allow): MSBuild reads it by its own encoding, so this check cannot read what it names or imports. Mend: save it as UTF-8"] : [
-    /NuGetLockFilePath/iu.test(text) && "names NuGetLockFilePath, and a lock file kept elsewhere is one this check does not read. Mend: take it out, keeping each lock file beside its project",
-    /RestorePackagesPath|FallbackFolders/iu.test(text) && "names RestorePackagesPath or a fallback folder: packages restored to, or taken from, another folder are ones this check does not read. Mend: take it out",
-    /TreatAsLocalProperty/iu.test(text) && "names TreatAsLocalProperty: with it a project sets for itself what the restore sets for every project, the folder and the lock file among them. Mend: take it out",
+  return now.unreadable.get(f) === "not a file" ? [ownMend`is ${NOT_A_FILE_IS}: this check reads none, so what MSBuild would make of it is unseen. Mend: make it a file of the project's own, within that bound, or remove it`]
+    : now.unreadable.has(f) ? [ownMend`is not plain UTF-8 (a UTF-16 or UTF-32 byte-order mark, another encoding its XML declaration names, a NUL or bytes UTF-8 does not allow): MSBuild reads it by its own encoding, so this check cannot read what it names or imports. Mend: save it as UTF-8`] : [
+    /NuGetLockFilePath/iu.test(text) && ownMend`names NuGetLockFilePath, and a lock file kept elsewhere is one this check does not read. Mend: take it out, keeping each lock file beside its project`,
+    /RestorePackagesPath|FallbackFolders/iu.test(text) && ownMend`names RestorePackagesPath or a fallback folder: packages restored to, or taken from, another folder are ones this check does not read. Mend: take it out`,
+    /TreatAsLocalProperty/iu.test(text) && ownMend`names TreatAsLocalProperty: with it a project sets for itself what the restore sets for every project, the folder and the lock file among them. Mend: take it out`,
   ].filter(Boolean);
 }
 // (a .user file, read only lately, as the base held it beside a project file the base held too, which imports it:
@@ -1066,13 +1054,13 @@ function heldAsBase(c, f) {
 function baseTree(c) {
   if (!c.tree) {
     let entries = "";
-    try { entries = execFileSync("git", ["ls-tree", "-r", "-z", c.base], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { /* (no base to read: it held nothing) */ }
+    try { entries = gitExec(["ls-tree", "-r", "-z", c.base], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { /* (no base to read: it held nothing) */ }
     c.tree = new Map();
-    for (const e of entries.split("\0")) { const m = /^(100644|100755|120000|160000) (?:blob|commit) ([0-9a-f]+)\t(.*)$/su.exec(e); if (m && !under(m[3], c.copy)) c.tree.set(m[3], { mode: m[1], id: m[2] }); }
+    for (const e of entries.split("\0")) { const m = /^(100644|100755|120000|160000) (?:blob|commit) ([0-9a-f]+)\t(.*)$/su.exec(e); if (m && !underCopy(m[3], c.copy)) c.tree.set(m[3], { mode: m[1], id: m[2] }); }
   }
   return c.tree;
 }
-function bytesAt(c, f) { try { return execFileSync("git", ["show", `${c.base}:${f}`], { cwd: c.root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return null; } }
+function bytesAt(c, f) { try { return gitExec(["show", `${c.base}:${f}`], { cwd: c.root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return null; } }
 // (the file a base's path leads to, a link git knows followed where `follow` says so: its path, or null)
 function baseFile(c, file, follow = true) {
   for (let f = file, hops = 0; hops < 40; hops++) {
@@ -1105,7 +1093,7 @@ function sameAsBase(c, f, follow = true) {
   if (was === null || here === null) return false;
   if (was.equals(here) || lf(was).equals(lf(here))) return true;
   let out;
-  try { out = execFileSync("git", [`--attr-source=${c.base}`, "cat-file", "--filters", `${c.base}:${at}`], { cwd: c.root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28, timeout: 60000 }); } catch { return false; }
+  try { out = gitExec([`--attr-source=${c.base}`, "cat-file", "--filters", `${c.base}:${at}`], { cwd: c.root, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28, timeout: 60000 }); } catch { return false; }
   return out.equals(here) || lf(out).equals(lf(here));
 }
 // (a path to no file of bytes, a link or a submodule, stands as the base held it where git holds the same entry at
@@ -1114,7 +1102,7 @@ function sameEntryAsBase(c, f) {
   const was = baseTree(c).get(f);
   if (!was) return false;
   let entry = "";
-  try { entry = execFileSync("git", ["--literal-pathspecs", "ls-files", "-s", "-z", "--", f], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return false; }
+  try { entry = gitExec(["--literal-pathspecs", "ls-files", "-s", "-z", "--", f], { cwd: c.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return false; }
   return entry.split("\0").some((e) => e.endsWith(`\t${f}`) && e.startsWith(`${was.mode} ${was.id} `));
 }
 
@@ -1124,9 +1112,9 @@ function sourceFolderFaults(c, dir, tracked) {
   try { entries = readdirSync(join(c.root, dir), { withFileTypes: true }); } catch { /* (a folder that is not there holds nothing) */ }
   for (const e of entries) {
     const at = `${dir}${e.name}`;
-    if (e.isSymbolicLink()) c.failures.push(`${at}: a link, in a folder the config names as a source: what it leads to is not what the pull request shows. Mend: put the file itself there`);
+    if (e.isSymbolicLink()) c.failures.push(ownMend`${at}: a link, in a folder the config names as a source: what it leads to is not what the pull request shows. Mend: put the file itself there`);
     else if (e.isDirectory()) sourceFolderFaults(c, `${at}/`, tracked);
-    else if (!tracked.includes(at)) c.failures.push(`${at}: a file git does not know, in a folder the config names as a source: a restore would take packages the pull request does not show. Mend: add it to git, or delete it`);
+    else if (!tracked.includes(at)) c.failures.push(ownMend`${at}: a file git does not know, in a folder the config names as a source: a restore would take packages the pull request does not show. Mend: add it to git, or delete it`);
   }
 }
 // (whether a source NuGet recorded is one the restore was given: an address, or a folder, as the system spells it)
@@ -1163,7 +1151,7 @@ const lockAsBase = (c, f, text) => !c.base || (c.listedThen.includes(f) && textA
 function lockText(c, f, failures = c.failures) {
   if (!c.lockTexts.has(f)) {
     const bytes = readProject(c.root, f);
-    if (bytes === NOT_A_FILE) failures.push(`${f} is ${NOT_A_FILE_IS}, and this check reads none. Mend: make it a file of the project's own, within that bound`);
+    if (bytes === NOT_A_FILE) failures.push(ownMend`${f} is ${NOT_A_FILE_IS}, and this check reads none. Mend: make it a file of the project's own, within that bound`);
     c.lockTexts.set(f, bytes === NOT_A_FILE ? null : bytes?.toString("utf8") ?? "");
   }
   return c.lockTexts.get(f);
@@ -1212,9 +1200,9 @@ function auditEntries(config, root) {
   let entries = [];
   if (config.audit) {
     const bytes = readProject(root, config.audit);
-    if (bytes === NOT_A_FILE) throw new Error(`${config.audit} is ${NOT_A_FILE_IS}. Mend: make it a file of the project's own, within that bound`);
-    try { entries = parseBounded(bytes === null ? "" : bytes.toString("utf8")).entries; } catch { throw new Error(`${config.audit} cannot be read as JSON. Mend: write the audit there as JSON, { "entries": [...] }, or correct the config's "audit"`); }
-    if (!Array.isArray(entries)) throw new Error(`${config.audit} has no "entries" list. Mend: write it as { "entries": [...] }`);
+    if (bytes === NOT_A_FILE) throw new Error(ownMend`${config.audit} is ${NOT_A_FILE_IS}. Mend: make it a file of the project's own, within that bound`);
+    try { entries = parseBounded(bytes === null ? "" : bytes.toString("utf8")).entries; } catch { throw new Error(ownMend`${config.audit} cannot be read as JSON. Mend: write the audit there as JSON, { "entries": [...] }, or correct the config's "audit"`); }
+    if (!Array.isArray(entries)) throw new Error(ownMend`${config.audit} has no "entries" list. Mend: write it as { "entries": [...] }`);
   }
   return entries;
 }
@@ -1230,10 +1218,10 @@ function judge(c, k, p) {
   const where = p.lock ?? "brought by the restore, and named in no lock file read here";
   const manifest = join(packagesDir ?? "", p.id.toLowerCase(), p.version.toLowerCase(), `${p.id.toLowerCase()}.nuspec`);
   if (readElsewhere(c, p, manifest)) { c.used.add(k); c.read.add(k); return; }
-  if (!packagesDir || !existsSync(manifest)) { failures.push(`${name} (${where}): its manifest is not in the restore's folder, so its licence cannot be read. Mend: restore from the lock files first (dotnet restore --locked-mode), then run the check`); return; }
+  if (!packagesDir || !existsSync(manifest)) { failures.push(ownMend`${name} (${where}): its manifest is not in the restore's folder, so its licence cannot be read. Mend: restore from the lock files first (dotnet restore --locked-mode), then run the check`); return; }
   takenFaults(c, name, where, manifest);
-  const text = regularText(manifest, { bound: BOUND });
-  if (text === null) { failures.push(`${name} (${where}): its manifest in the restore's folder is no file of bytes, or is past ${BOUND} bytes, so its licence cannot be read. Mend: restore from the lock files again (dotnet restore --locked-mode) into an empty folder`); return; }
+  const text = ownText(manifest, { root: packagesDir, bound: BOUND });
+  if (text === null) { failures.push(ownMend`${name} (${where}): its manifest in the restore's folder is no file of bytes, or is past ${BOUND} bytes, so its licence cannot be read. Mend: restore from the lock files again (dotnet restore --locked-mode) into an empty folder`); return; }
   const licence = manifestLicence(text);
   const entry = c.audited.get(k), a = c.yes.get(k);
   // (the lists hold a package as a package: a name the config gives data or a font, for npm's, widens nothing here)
@@ -1243,7 +1231,7 @@ function judge(c, k, p) {
   if (a) {
     c.used.add(k);
     failures.push(...yesFaults(name, a, p.shipped, [licence.expression, entry?.licence], c.lists, '"nuget.accepted"'));
-    if (entry) failures.push(`${name}: named in "nuget.accepted" and in ${config.audit} both, and an accepted package stands in "nuget.accepted" alone, since the licence check holds every audit entry to its list. Mend: take its entry out of ${config.audit}`);
+    if (entry) failures.push(ownMend`${name}: named in "nuget.accepted" and in ${config.audit} both, and an accepted package stands in "nuget.accepted" alone, since the licence check holds every audit entry to its list. Mend: take its entry out of ${config.audit}`);
     return;
   }
   failures.push(`${name} (${where}): ${why}`);
@@ -1251,41 +1239,41 @@ function judge(c, k, p) {
 // (where NuGet took it from, by NuGet's own record of this restore: nothing a project file says is read for it)
 function takenFaults(c, name, where, manifest) {
   let taken;
-  try { taken = JSON.parse(regularText(join(dirname(manifest), TAKEN)) ?? "")?.source; } catch { /* (no record) */ }
-  if (typeof taken !== "string" || !taken) c.failures.push(`${name} (${where}): the restore left no record of where it took it from (${TAKEN}), so its source cannot be read. Mend: restore again from the lock files (dotnet restore --locked-mode) into an empty folder`);
-  else if (!takenFromGiven(c, taken)) c.failures.push(`${name} (${where}): the restore took it from ${taken}, which is neither NuGet's own registry nor a source the config's "nuget.sources" names (floor rule 7). Mend: take the package from NuGet's registry, or name its source in "nuget.sources" where the project keeps it`);
+  try { taken = JSON.parse(ownText(join(dirname(manifest), TAKEN), { root: c.packagesDir }) ?? "")?.source; } catch { /* (no record) */ }
+  if (typeof taken !== "string" || !taken) c.failures.push(ownMend`${name} (${where}): the restore left no record of where it took it from (${TAKEN}), so its source cannot be read. Mend: restore again from the lock files (dotnet restore --locked-mode) into an empty folder`);
+  else if (!takenFromGiven(c, taken)) c.failures.push(ownMend`${name} (${where}): the restore took it from ${taken}, which is neither NuGet's own registry nor a source the config's "nuget.sources" names (floor rule 7). Mend: take the package from NuGet's registry, or name its source in "nuget.sources" where the project keeps it`);
 }
 // (why a package whose manifest names an SPDX expression fails, or null where it passes or is reported)
 function expressionWhy(c, { k, p, name, where, list, licence, entry, a, allowed }) {
   const { config, failures } = c;
-  if (entry) { c.read.add(k); failures.push(`${name}: ${config.audit} holds an entry for it, and its manifest names its licence itself (${licence.expression}). Mend: take that entry out of ${config.audit}`); }
-  if (licenceOk(licence.expression, allowed)) { if (a) { c.used.add(k); failures.push(`"nuget.accepted" names ${a.package}, which is on its list and needs no yes. Mend: take that yes out of "nuget.accepted"`); } return null; }
+  if (entry) { c.read.add(k); failures.push(ownMend`${name}: ${config.audit} holds an entry for it, and its manifest names its licence itself (${licence.expression}). Mend: take that entry out of ${config.audit}`); }
+  if (licenceOk(licence.expression, allowed)) { if (a) { c.used.add(k); failures.push(ownMend`"nuget.accepted" names ${a.package}, which is on its list and needs no yes. Mend: take that yes out of "nuget.accepted"`); } return null; }
   if (!a && p.shipped && p.lock && movedOff(licence.expression, allowed) && shippedAtBase(c, p.lock, k)) {
     c.reports.push(`${name} (${where}) ships under ${licence.expression}, which since ${[...MOVED_OFF].filter(([id]) => licence.expression.includes(id)).map(([id, day]) => `${day} (${id})`).join(", ")} waits for the owner's yes (floor rule 10): ${c.base ? "shipped at the pull request's base" : c.restored ? "with no base read after the restore" : "with no base to read it against"}, it passes; file an issue for the owner, who gives the yes in "nuget.accepted" or has it replaced`);
     return null;
   }
-  return `${licence.expression} is off ${list}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner\'s yes, which goes in the config\'s "nuget.accepted" with the owner\'s words (floor rule 10)`;
+  return ownMend`${licence.expression} is off ${list}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner\'s yes, which goes in the config\'s "nuget.accepted" with the owner\'s words (floor rule 10)`;
 }
 // (why a package whose manifest names no licence a machine can read fails, or null where its audit entry passes it)
 function byHandWhy(c, { k, p, name, list, licence, entry, a, allowed }) {
   const { config, failures } = c;
   if (p.shipped) {
     // (what ships under a licence only a reading by hand gives waits for the owner's yes, whatever was read)
-    if (entry) { c.read.add(k); if (!a) failures.push(`${name}: it ships, so ${config.audit} holds no entry for it, its licence read by hand standing in "nuget.accepted" with the owner's yes. Mend: take the entry out, and file an issue asking the owner's yes`); }
-    return `it ships, and its manifest names ${licence.other}, no licence a machine can read, and what ships under a licence read by hand waits for the owner's yes (floor rule 10). Mend: read the licence by hand, and file an issue asking the owner's yes, which goes in the config's "nuget.accepted" with the licence as it was read`;
+    if (entry) { c.read.add(k); if (!a) failures.push(ownMend`${name}: it ships, so ${config.audit} holds no entry for it, its licence read by hand standing in "nuget.accepted" with the owner's yes. Mend: take the entry out, and file an issue asking the owner's yes`); }
+    return ownMend`it ships, and its manifest names ${licence.other}, no licence a machine can read, and what ships under a licence read by hand waits for the owner's yes (floor rule 10). Mend: read the licence by hand, and file an issue asking the owner's yes, which goes in the config's "nuget.accepted" with the licence as it was read`;
   }
-  if (!entry) return `its manifest names ${licence.other}, no licence a machine can read. Mend: read it by hand and record it in ${config.audit ?? "the audit"} as "${name}", of "kind": "nuget"`;
+  if (!entry) return ownMend`its manifest names ${licence.other}, no licence a machine can read. Mend: read it by hand and record it in ${config.audit ?? "the audit"} as "${name}", of "kind": "nuget"`;
   c.read.add(k);
-  if (typeof entry.licence !== "string") return `its entry in ${config.audit} names no licence. Mend: give the entry the licence read by hand`;
-  if (licenceOk(entry.licence, allowed)) { if (a) { c.used.add(k); failures.push(`${name}: named in "nuget.accepted" and in ${config.audit} both, and the entry is on its list. Mend: take the yes out of "nuget.accepted"`); } return null; }
-  return `${entry.licence}, as ${config.audit} records it, is off ${list}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner\'s yes, which goes in the config\'s "nuget.accepted" with the owner\'s words (floor rule 10)`;
+  if (typeof entry.licence !== "string") return ownMend`its entry in ${config.audit} names no licence. Mend: give the entry the licence read by hand`;
+  if (licenceOk(entry.licence, allowed)) { if (a) { c.used.add(k); failures.push(ownMend`${name}: named in "nuget.accepted" and in ${config.audit} both, and the entry is on its list. Mend: take the yes out of "nuget.accepted"`); } return null; }
+  return ownMend`${entry.licence}, as ${config.audit} records it, is off ${list}. Mend: replace it with a package under a licence on that list; or, where the owner wants it anyway, file an issue asking the owner\'s yes, which goes in the config\'s "nuget.accepted" with the owner\'s words (floor rule 10)`;
 }
 
 // (before the restore, a yes or an entry may be for what only the restore brings: the check after it holds those)
 function unusedFaults(c, accepted) {
   if (c.fetched) return;
-  for (const a of accepted) if (!c.used.has(a.package.toLowerCase())) c.failures.push(`"nuget.accepted" names ${a.package}, which nothing installs. Mend: take that yes out of "nuget.accepted"`);
-  for (const [k, e] of c.audited) if (!c.read.has(k)) c.failures.push(`${c.config.audit}: the entry ${e.name}, of "kind": "nuget", is for no package whose licence had to be read by hand. Mend: take the entry out of ${c.config.audit}`);
+  for (const a of accepted) if (!c.used.has(a.package.toLowerCase())) c.failures.push(ownMend`"nuget.accepted" names ${a.package}, which nothing installs. Mend: take that yes out of "nuget.accepted"`);
+  for (const [k, e] of c.audited) if (!c.read.has(k)) c.failures.push(ownMend`${c.config.audit}: the entry ${e.name}, of "kind": "nuget", is for no package whose licence had to be read by hand. Mend: take the entry out of ${c.config.audit}`);
 }
 function summaryOf(c, packages, listed, unnamed) {
   const all = [...packages.values()], named = all.filter((p) => p.lock), shipped = named.filter((p) => p.shipped).length;
@@ -1298,27 +1286,27 @@ if (guard(import.meta.url)) {
   const args = process.argv.slice(2), advisory = args.includes("--advisory");
   const here = fileURLToPath(new URL(".", import.meta.url));
   const project = () => {
-    const root = projectAt(here).root || execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: here, encoding: "utf8" }).trim();
-    return { root, tracked: execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean) };
+    const root = projectAt(here).root || gitExec(["rev-parse", "--show-toplevel"], { cwd: here, encoding: "utf8" }).trim();
+    return { root, tracked: gitExec(["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean) };
   };
   if (args.includes("--projects")) {
     let files;
     try { const p = project(); files = projectFiles(p.tracked, copyAside(p.root)); } catch (e) { fail(e.message); }
     // (a line each, for a shell to read: a name that would be more than one line is refused, never cut)
     const odd = files.filter((f) => oneLine(f) !== f);
-    if (odd.length) fail(`a project file whose name holds a line break or a control character: ${odd.join(", ")}. Mend: rename it`);
+    if (odd.length) fail(ownMend`a project file whose name holds a line break or a control character: ${odd.join(", ")}. Mend: rename it`);
     for (const f of files) console.log(f);
     process.exit(0);
   }
   if (args.includes("--imports")) {
     let files;
     try {
-      const { root, tracked } = project(), copy = copyAside(root), own = tracked.filter((f) => !under(f, copy)), past = [], byContent = projectFilesByContent(root, own, past);
+      const { root, tracked } = project(), copy = copyAside(root), own = tracked.filter((f) => !underCopy(f, copy)), past = [], byContent = projectFilesByContent(root, own, past);
       // (one past the bound too, unread: whether MSBuild imports it is unseen, so a change to it alone is one to check)
       files = [...new Set([...byContent, ...past, ...importsOf(own, (f) => readProject(root, f), byContent).brought.keys()])];
     } catch (e) { fail(e.message); }
     const odd = files.filter((f) => oneLine(f) !== f);
-    if (odd.length) fail(`a file an Import brings in whose name holds a line break or a control character: ${odd.join(", ")}. Mend: rename it`);
+    if (odd.length) fail(ownMend`a file an Import brings in whose name holds a line break or a control character: ${odd.join(", ")}. Mend: rename it`);
     for (const f of files) console.log(f);
     process.exit(0);
   }
@@ -1326,17 +1314,17 @@ if (guard(import.meta.url)) {
   const lockAt = args.indexOf("--lock"), lock = lockAt >= 0 ? args[lockAt + 1] ?? "" : null;
   const configPath = args.find((a, i) => !a.startsWith("--") && (at < 0 || i !== at + 1) && (lockAt < 0 || i !== lockAt + 1));
   if (args.includes("--sources")) {
-    if (!configPath) fail("no config was named. Mend: name it: node core/scripts/nuget.mjs <config> --sources");
+    if (!configPath) fail(ownMend`no config was named. Mend: name it: node core/scripts/nuget.mjs <config> --sources`);
     let from;
     try { const { root } = project(); from = sourcesOf(loadConfig(configPath, root), root); } catch (e) { fail(e.message); }
     for (const s of from) console.log(s);
     process.exit(0);
   }
-  if (!configPath || !packagesDir) fail("the config or the restore's folder was not named. Mend: name both: node core/scripts/nuget.mjs <config> --packages <folder> [--restored] [--advisory]");
+  if (!configPath || !packagesDir) fail(ownMend`the config or the restore's folder was not named. Mend: name both: node core/scripts/nuget.mjs <config> --packages <folder> [--restored] [--advisory]`);
   // (the config is read only where it is a file of bytes: a device would never end)
-  try { if (!statSync(configPath).isFile()) fail(`${configPath} is no file of bytes (a link to a device, a folder or a pipe). Mend: make it a file`); } catch { /* (one that is not there fails as it is loaded) */ }
-  if (args.includes("--restored") && args.includes("--fetched")) fail("--restored and --fetched were both given: --restored is for the run after a restore, which the read with --fetched comes before. Mend: run the read with --fetched before the restore and the one with --restored after it, each on its own");
-  if (lock !== null && !args.includes("--restored")) fail("--lock was given without --restored: it names the lock file of the one project a restore just restored. Mend: give it beside --restored alone, after that project's restore");
+  try { if (!statSync(configPath).isFile()) fail(ownMend`${configPath} is no file of bytes (a link to a device, a folder or a pipe). Mend: make it a file`); } catch { /* (one that is not there fails as it is loaded) */ }
+  if (args.includes("--restored") && args.includes("--fetched")) fail(ownMend`--restored and --fetched were both given: --restored is for the run after a restore, which the read with --fetched comes before. Mend: run the read with --fetched before the restore and the one with --restored after it, each on its own`);
+  if (lock !== null && !args.includes("--restored")) fail(ownMend`--lock was given without --restored: it names the lock file of the one project a restore just restored. Mend: give it beside --restored alone, after that project's restore`);
   let result;
   try {
     const { root, tracked } = project(), config = loadConfig(configPath, root);
