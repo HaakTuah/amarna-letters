@@ -144,13 +144,10 @@
     "cycle: src/engine/src/turn/unrest.ts -> src/engine/src/rules/views.ts": true,
     "cycle: src/engine/src/turn/unrest.ts -> src/engine/src/turn/rulers.ts": true,
     "cycle: src/engine/src/turn/works.ts -> src/engine/src/rules/views.ts": true,
-    "cycle: src/game/src/bots/brain.ts -> src/game/src/bots/statecraft-clauses.ts": true,
     "cycle: src/game/src/bots/council.ts -> src/game/src/bots/script-leader.ts": true,
     "cycle: src/game/src/bots/errands.ts -> src/game/src/bots/statecraft-court.ts": true,
-    "cycle: src/game/src/bots/investment.ts -> src/game/src/bots/brain.ts": true,
     "cycle: src/game/src/bots/rides.ts -> src/game/src/bots/errands.ts": true,
     "cycle: src/game/src/bots/script-leader.ts -> src/game/src/bots/council.ts": true,
-    "cycle: src/game/src/bots/statecraft-clauses.ts -> src/game/src/bots/investment.ts": true,
     "cycle: src/game/src/bots/statecraft-court.ts -> src/game/src/bots/errands.ts": true,
     "cycle: src/game/src/bots/statecraft-court.ts -> src/game/src/bots/rides.ts": true,
     "cycle: src/web/src/map/memory.ts -> src/web/src/map/scene.ts": true,
@@ -1389,11 +1386,6 @@
       "lines": 116,
       "depth": 3,
       "branches": 76
-    },
-    "function: src/game/src/bots/statecraft-clauses.ts#readReport": {
-      "lines": 14,
-      "depth": 1,
-      "branches": 17
     },
     "function: src/game/src/bots/statecraft-court.ts#court": {
       "lines": 423,
