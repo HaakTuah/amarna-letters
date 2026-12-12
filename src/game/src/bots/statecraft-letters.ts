@@ -37,7 +37,7 @@ import { atHand, oursFirst } from "./errands.ts";
 import { outweighs, rivals, touches } from "./statecraft-strategy.ts";
 import { joints } from "./tactics.ts";
 import { TextKit } from "./textkit.ts";
-import { clausePlays } from "./statecraft-clauses.ts";
+import { clausePlays } from "./statecraft-reading.ts";
 import { authorityFor, authorityOn, basingTablet, passageClause, stagingFor } from "./authority.ts";
 import { wantsTradeRights } from "./trade.ts";
 import { Letter, closing } from "./voices.ts";
