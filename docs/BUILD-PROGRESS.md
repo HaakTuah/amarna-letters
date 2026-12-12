@@ -10,15 +10,19 @@ keep the decisions and reports.
 - **18, the balance pass.** Finish F4 (the bold road from `f2e973c` and Arzawa). Follow
   [trial 2](rounds/2026-11-12-model-trial-2.md) for #1024 and #1025. Only one merges before the next numbered part.
   Then F5 (17+'s people, positions, banditry and commanders) and review. See
-  [the split](rounds/2026-11-11-balance-pass-f3.md) in #899 and
-  [the remaining measurements](rounds/2026-11-12-balance-pass-f3-rest.md) in #961, including patched play,
-  vassalage and the coffer. Check why a city-state won all eight first games (#1023).
+  [the split](rounds/2026-11-11-balance-pass-f3.md) in [PR 899](https://github.com/HaakTuah/amarna-letters/pull/899) and
+  [the remaining measurements](rounds/2026-11-12-balance-pass-f3-rest.md) in
+  [PR 961](https://github.com/HaakTuah/amarna-letters/pull/961), including patched play,
+  vassalage and the coffer. Check why city-states won all eight runs of 18b’s first game.
 - **18a, the world in graphs.** After 18.
 - **18b, the player's screen.** Beside 18. Next comes the seal button in
   [screen order](intent/interface-and-the-council/the-players-screen.md). Carry forward
-  [part one's open finds](rounds/2026-11-19-players-screen-1.md) from #1023, including drawing absent land
+  [part one's open finds](rounds/2026-11-19-players-screen-1.md) from
+  [PR 1023](https://github.com/HaakTuah/amarna-letters/pull/1023), including drawing absent land
   beyond the map. Try the changed request with the free local model.
-- **19+** answers the review of 19 (#201 and #202). **19++** is the visual pass.
+- **19+** answers the review of 19
+  ([PR 201](https://github.com/HaakTuah/amarna-letters/pull/201) and
+  [PR 202](https://github.com/HaakTuah/amarna-letters/pull/202)). **19++** is the visual pass.
 
 ## Issue queue
 
@@ -41,7 +45,8 @@ keep the decisions and reports.
 - **Orchestrator.** Check archive item 189's private follow-up under floor rule 9. Report any missing completed
   Security Review row in Codex's review summary. Reconcile #1014 against #1030, #1031 and #1058 without editing
   GitHub records. The design session decides any change to par from #1028's investigation (#1063).
-- **Polish.** Resume [the remaining frame work](rounds/2026-11-19-phone-frames-5.md) from #1027, then
+- **Polish.** Resume [the remaining frame work](rounds/2026-11-19-phone-frames-5.md) from
+  [PR 1027](https://github.com/HaakTuah/amarna-letters/pull/1027), then
   [finds and fixes](rounds/2026-10-31-polish-lane.md), including both themes and rulebook wording. Keep play,
   replays and benchmarks unchanged. Carry the report's request and save changes to the items, and its
   question about automatic troop pay and food to design.
