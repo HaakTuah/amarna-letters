@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   copies:
-    uses: HaakTuah/agent-core/.github/workflows/copies.yml@9f135bebba75738e1d7da4310cecb56e1cef0dc4
+    uses: HaakTuah/agent-core/.github/workflows/copies.yml@a32b9e76c760638872d6a5a0ac1ae5ba5dee2de1
     with:
       config: scripts/copies.json
       sizes: scripts/sizes.json

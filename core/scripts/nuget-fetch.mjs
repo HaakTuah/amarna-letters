@@ -20,16 +20,20 @@
 //
 //   node core/scripts/nuget-fetch.mjs <config> --into <a folder of its own>
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { baseOf, configAt, loadConfig, textAt } from "./licences.mjs";
 import { NOT_A_FILE, NOT_A_FILE_IS, REGISTRY, heldBefore, lockPackages, nugetConfig, readProject, sourcesOf, twoHashes, unmarked } from "./nuget.mjs";
 import { asText } from "./guards.mjs";
-import { copyAside, projectAt } from "./core-path.mjs";
+import { copyAside, projectAt, underCopy } from "./core-path.mjs";
 import { guard } from "./mend.mjs";
+import { MIB, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+import { own } from "./own-mend.mjs";
+guardProcess();
 
 const FLAT = "https://api.nuget.org/v3-flatcontainer/"; // the registry's own address for package files
 const TOOLS = "dotnet-tools.json"; // its name, in any case, in .config/ or in any folder, as dotnet reads it
@@ -71,11 +75,11 @@ export function nuspecOf(zip) {
  */
 export function toolsOf(text, at) {
   let manifest;
-  try { manifest = JSON.parse(unmarked(text)); } catch { return { tools: [], failures: [`${at} is not JSON. Mend: correct it to JSON, as dotnet writes a tools manifest`], failed: [] }; }
+  try { manifest = JSON.parse(unmarked(text)); } catch { return { tools: [], failures: [own`${at} is not JSON. Mend: correct it to JSON, as dotnet writes a tools manifest`], failed: [] }; }
   const tools = [], failed = [];
   for (const [id, entry] of Object.entries(manifest?.tools ?? {})) {
-    if (!ID.test(id)) { failed.push({ id, version: entry?.version, failure: `${at}: ${shown(id)}: no tool id it can read. Mend: name the tool by its NuGet package id` }); continue; }
-    if (typeof entry?.version !== "string" || !EXACT.test(entry.version)) { failed.push({ id, version: entry?.version, failure: `${at}: ${id}: no one exact version (${shown(JSON.stringify(entry?.version))}). Mend: name the one version it runs, such as 1.2.3 (floor rule 7)` }); continue; }
+    if (!ID.test(id)) { failed.push({ id, version: entry?.version, failure: own`${at}: ${shown(id)}: no tool id it can read. Mend: name the tool by its NuGet package id` }); continue; }
+    if (typeof entry?.version !== "string" || !EXACT.test(entry.version)) { failed.push({ id, version: entry?.version, failure: own`${at}: ${id}: no one exact version (${shown(JSON.stringify(entry?.version))}). Mend: name the one version it runs, such as 1.2.3 (floor rule 7)` }); continue; }
     tools.push({ id, version: entry.version });
   }
   return { tools, failures: failed.map((f) => f.failure), failed };
@@ -201,12 +205,15 @@ async function fromSource(source, id, version) {
       const n = e.name.toLowerCase();
       return e.isFile() && n.startsWith(`${lid}.`) && n.endsWith(".nupkg") && !n.endsWith(".symbols.nupkg") && normal(n.slice(lid.length + 1, -6)) === want;
     };
+    // (each read inside the source's folder, at most 256 mebibytes, since NuGet's registry takes a package of up to
+    // 250 MB; one it cannot read throws, as a source that cannot be read)
+    const read = (at) => readOwn(join(source, at), { root: source, bytes: true, bound: 256 * MIB });
     const flat = files(source).find(file);
-    if (flat) return readFileSync(join(source, flat.name));
+    if (flat) return read(flat.name);
     for (const d of files(source).filter((e) => e.isDirectory() && e.name.toLowerCase() === lid)) {
       for (const v of files(join(source, d.name)).filter((e) => e.isDirectory() && normal(e.name.toLowerCase()) === want)) {
         const nested = files(join(source, d.name, v.name)).find(file);
-        if (nested) return readFileSync(join(source, d.name, v.name, nested.name));
+        if (nested) return read(join(d.name, v.name, nested.name));
       }
     }
     return null;
@@ -238,7 +245,7 @@ function reader(root, failures) {
   return (f) => {
     if (!texts.has(f)) {
       const bytes = readProject(root, f);
-      if (bytes === NOT_A_FILE) failures.push(`${f} is ${NOT_A_FILE_IS}, and this check reads none. Mend: make it a file of the project's own, within that bound`);
+      if (bytes === NOT_A_FILE) failures.push(own`${f} is ${NOT_A_FILE_IS}, and this check reads none. Mend: make it a file of the project's own, within that bound`);
       texts.set(f, bytes === NOT_A_FILE ? null : bytes?.toString("utf8") ?? "");
     }
     return texts.get(f);
@@ -265,7 +272,7 @@ function readLocks(locks, { tracked, textOf, asBase, failures, reports, wanted }
 // core's own repository), into `wanted`, its failures and reports said.
 function readTools(ctx) {
   const { root, copy, base, tracked, sameSources, textOf, failures, reports } = ctx;
-  for (const f of tracked.filter((t) => !(copy !== null && t.startsWith(copy)) && isTools(t))) {
+  for (const f of tracked.filter((t) => !underCopy(t, copy) && isTools(t))) {
     const text = textOf(f);
     if (text === null) continue;
     const read = toolsOf(text, f), before = toolsAt(root, base, f);
@@ -297,11 +304,11 @@ async function fileOf(p, name, sources, out) {
   let unread = false, other = null;
   for (const source of sources) {
     let got;
-    try { got = await fromSource(source, p.id, p.version); } catch (e) { out.failures.push(`${name}: ${source} could not be read (${shown(e.message)}). Mend: run the check again; where the source stays unreadable, take the package from NuGet's registry or another source the config names`); break; }
+    try { got = await fromSource(source, p.id, p.version); } catch (e) { out.failures.push(own`${name}: ${source} could not be read (${shown(e.message)}). Mend: run the check again; where the source stays unreadable, take the package from NuGet's registry or another source the config names`); break; }
     if (got === undefined) { unread = true; continue; }
     if (!got) continue;
     let h;
-    try { h = contentHash(got); } catch (e) { out.failures.push(`${name}: the file ${source} gives: ${shown(e.message)}. Mend: take the package from a source that gives it as NuGet packs one`); break; }
+    try { h = contentHash(got); } catch (e) { out.failures.push(own`${name}: the file ${source} gives: ${shown(e.message)}. Mend: take the package from a source that gives it as NuGet packs one`); break; }
     // (a locked package is the file its lock file names: one source's other file leaves the next source to try)
     if (!p.tool && h !== p.contentHash) { other ??= source; continue; }
     return { bytes: got, taken: source, hashed: h, unread, other };
@@ -310,20 +317,20 @@ async function fileOf(p, name, sources, out) {
 }
 // Why no source gave a package's file, said in `out`.
 function sayMissing(name, p, { unread, other }, out) {
-  if (other) out.failures.push(`${name}: the file ${other} gives is not the one its lock file names by its content hash, and no other source gives that one (floor rule 15). Mend: take it from the source that gives the locked file, named in the config's "nuget.sources"; where the new file is meant, move to a new version in a pull request of its own, never writing the lock file anew over this one`);
+  if (other) out.failures.push(own`${name}: the file ${other} gives is not the one its lock file names by its content hash, and no other source gives that one (floor rule 15). Mend: take it from the source that gives the locked file, named in the config's "nuget.sources"; where the new file is meant, move to a new version in a pull request of its own, never writing the lock file anew over this one`);
   else if (unread && !p.tool) out.notes.push(`${name}: held by no source this reads before the restore (a feed not of NuGet's v3 form): its licence is read after the restore`);
-  else if (unread) out.failures.push(`${name}: a tool held by no source this reads (a feed not of NuGet's v3 form), and no restore brings a tool. Mend: take it from a source of NuGet's v3 form`);
-  else out.failures.push(`${name}: in neither NuGet's registry nor a source the config names. Mend: take it from NuGet's registry, or name its source in the config's "nuget.sources"`);
+  else if (unread) out.failures.push(own`${name}: a tool held by no source this reads (a feed not of NuGet's v3 form), and no restore brings a tool. Mend: take it from a source of NuGet's v3 form`);
+  else out.failures.push(own`${name}: in neither NuGet's registry nor a source the config names. Mend: take it from NuGet's registry, or name its source in the config's "nuget.sources"`);
 }
 // A package file's manifest, written into `into` with NuGet's record of where it was taken from; what is wrong with it
 // failed in `out`.
 function unpack(p, name, { bytes, taken, hashed }, into, out) {
   let nuspec;
-  try { nuspec = nuspecOf(bytes); } catch (e) { out.failures.push(`${name}: ${shown(e.message)}. Mend: replace the package, or file an issue on the core naming it, so that its reader learns that form`); }
+  try { nuspec = nuspecOf(bytes); } catch (e) { out.failures.push(own`${name}: ${shown(e.message)}. Mend: replace the package, or file an issue on the core naming it, so that its reader learns that form`); }
   // (a tool has no content hash: the file is the one its manifest names, by id and version as NuGet compares them)
   const says = nuspec === undefined ? null : named(nuspec);
   if (nuspec !== undefined && p.tool && (!says || says.id.toLowerCase() !== p.id.toLowerCase() || normal(says.version) !== normal(p.version))) {
-    out.failures.push(`${name}: the file ${taken} gives names ${says ? `${shown(says.id)}@${shown(says.version)}` : "no one id and version"} in its manifest. Mend: take the package from a source whose file names it as the lock file does`);
+    out.failures.push(own`${name}: the file ${taken} gives names ${says ? `${shown(says.id)}@${shown(says.version)}` : "no one id and version"} in its manifest. Mend: take the package from a source whose file names it as the lock file does`);
     nuspec = undefined;
   }
   if (nuspec !== undefined) {
@@ -339,7 +346,7 @@ function unpack(p, name, { bytes, taken, hashed }, into, out) {
 async function fetchOne(p, sources, into) {
   const name = `${p.id}@${p.version} (${p.from})`, out = { failures: [], notes: [], reports: [], fetched: false };
   const file = await fileOf(p, name, sources, out);
-  if (file.bytes && p.alsoTool && file.other) (p.alsoHeld ? out.reports : out.failures).push(`${name}: also a tool of ${p.alsoTool}, whose restore holds it to no content hash and may take the other file of it ${file.other} gives. Mend: take the tool from the source that gives the locked file, or name that source first${p.alsoHeld ? ` ${heldBefore}` : ""}`);
+  if (file.bytes && p.alsoTool && file.other) (p.alsoHeld ? out.reports : out.failures).push(own`${name}: also a tool of ${p.alsoTool}, whose restore holds it to no content hash and may take the other file of it ${file.other} gives. Mend: take the tool from the source that gives the locked file, or name that source first${p.alsoHeld ? ` ${heldBefore}` : ""}`);
   if (!file.bytes && !out.failures.length) sayMissing(name, p, file, out);
   if (file.bytes) unpack(p, name, file, into, out);
   if (p.tool && p.held) { out.reports.push(...out.failures.map((f) => `${f} (a tool held before this check read tools: reported, and passes)`)); out.failures = []; }
@@ -385,13 +392,13 @@ if (guard(import.meta.url)) {
   const args = process.argv.slice(2), at = args.indexOf("--into");
   const fail = (msg) => { console.error(`FAIL: ${shown(msg)}`); process.exit(1); };
   const configPath = args.find((a, i) => !a.startsWith("--") && i !== at + 1), into = at >= 0 ? args[at + 1] : undefined;
-  if (!configPath || !into) fail("the config or a folder of its own was not named. Mend: name both: node core/scripts/nuget-fetch.mjs <config> --into <folder>");
+  if (!configPath || !into) fail(own`the config or a folder of its own was not named. Mend: name both: node core/scripts/nuget-fetch.mjs <config> --into <folder>`);
   // (the config is read only where it is a file of bytes: a device would never end)
-  try { if (!statSync(configPath).isFile()) fail(`${configPath} is no file of bytes (a link to a device, a folder or a pipe). Mend: make it a file`); } catch { /* (one that is not there fails as it is loaded) */ }
+  try { if (!statSync(configPath).isFile()) fail(own`${configPath} is no file of bytes (a link to a device, a folder or a pipe). Mend: make it a file`); } catch { /* (one that is not there fails as it is loaded) */ }
   let result;
   try {
-    const root = projectAt(fileURLToPath(new URL(".", import.meta.url))).root || execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" }).trim();
-    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
+    const root = projectAt(fileURLToPath(new URL(".", import.meta.url))).root || gitExec(["rev-parse", "--show-toplevel"], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" }).trim();
+    const tracked = gitExec(["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
     mkdirSync(into, { recursive: true });
     const base = baseOf(root);
     result = await fetchAll(loadConfig(configPath, root), root, tracked, into, undefined, { base, baseConfig: configAt(root, base, configPath) });

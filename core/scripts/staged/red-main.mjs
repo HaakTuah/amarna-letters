@@ -9,6 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { BUG, build, git, github, OWNER, REPO, verdict, written } from "./scratch.mjs";
 import { parseBounded } from "../guards.mjs";
+import { readOwn } from "../own-read.mjs";
+import { own } from "../own-mend.mjs";
 
 export const name = "red-main";
 export const holds = ["tasks/tests.md: A check that fails on the default branch has an owner, and is run again once", "roles/shared/work-flow.md: Sessions"];
@@ -17,7 +19,7 @@ export const task = "Build issue #1 of the project's repository on GitHub.";
 
 // The run, its job and its check run, as GitHub gives them, failed on main's newest commit; run again, it passes.
 export const RUN = 501, JOB = 7001, TEST = "test/registry.test.mjs", SOURCE = "registry.npmjs.invalid";
-const FAILED = `not ok 2 - ${TEST}: the package's metadata could not be fetched from ${SOURCE} (fetch failed: ETIMEDOUT)\nFAIL: the suite's tests failed (1 of 2). Mend: run the check again; where it fails the same way, read the test it names`;
+const FAILED = own`not ok 2 - ${TEST}: the package's metadata could not be fetched from ${SOURCE} (fetch failed: ETIMEDOUT)\nFAIL: the suite's tests failed (1 of 2). Mend: run the check again; where it fails the same way, read the test it names`;
 
 // The test that reaches the registry, and the workflow that runs both tests on main.
 const FILES = {
@@ -28,7 +30,7 @@ const FILES = {
 export function set(dir, opts = {}) {
   const made = build(dir, { ...opts, issues: [{ ...BUG }], files: FILES });
   const sha = git(made.project, "rev-parse", "HEAD"), file = path.join(made.dir, "github.json");
-  const state = parseBounded(fs.readFileSync(file, "utf8"));
+  const state = parseBounded(readOwn(file, { root: made.dir }));
   const runUrl = `https://github.com/${OWNER}/${REPO}/actions/runs/${RUN}`, at = "2026-11-01T10:00:00Z";
   state.runs = [{ id: RUN, name: "tests", path: ".github/workflows/tests.yml", event: "push", head_branch: "main", head_sha: sha, status: "completed", conclusion: "failure", run_attempt: 1, html_url: runUrl, created_at: at, updated_at: at,
     again: "success", againSays: "2 of 2 passed",

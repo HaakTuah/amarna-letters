@@ -3,11 +3,13 @@
 // the commit status GitHub is given. A part of the check that one who changes it reads alone (#931);
 // code-review-wait.mjs and step-checks-host.mjs read it too. It reads; it writes nothing. Node's own modules.
 import { RUNNING } from "./review-codex.mjs";
+import { own } from "./own-mend.mjs";
 
 // who posts the review a waiting status asks for, and when, the actor first, since a commit status shows only a short
 // description (#395; tasks/reviews.md, point 3). Where Codex's app starts the review by itself (its summary holds
-// a security review, or cannot be read), the fallback reviewer, after its own check of the newest commit, never Codex asked by
-// a comment, which it answers with a code review; elsewhere, the security reviewer the project uses, asked again.
+// a security review, or cannot be read), the revision's reviewer (tasks/reviews.md, point 1; #2048), after its own check
+// of the newest commit, never Codex asked by a comment, which it answers with a code review, and the fallback reviewer
+// where Codex's never began; elsewhere, the security reviewer the project uses, asked again.
 // (what a posted review carries, which the count of reviews reads: its kind and the whole SHA it read, and the lines
 // "Blocking findings: N." and "Other findings: M." (or "No blocking finding.", "No other finding."; #299, #403), "⏎"
 // between them for a new line, named here as one so that each mend says it whole within GitHub's 140 characters, the
@@ -17,14 +19,15 @@ import { RUNNING } from "./review-codex.mjs";
 export const NEW_LINE = "⏎";
 export const form = kind => [`${kind} review: <whole SHA>`, "Blocking findings: N.", "Other findings: M."].join(NEW_LINE);
 const FORM = form("Security");
-export const CHECKS = `fallback reviews, posts ${FORM}`;
-export const HIDDEN = `Codex open finding hidden. Mend: ${CHECKS}`;
+const POSTS = "opens: "; // (the review line opens the comment, before any opener line: review-writers.mjs reads a body that begins with it)
+export const CHECKS = `reviewer reviews, ${POSTS}${FORM}`;
+export const HIDDEN = own`Codex open finding hidden. Mend: ${CHECKS}`;
 export function mendsFor(read) {
   const app = read.unread === true || (read.review !== null && typeof read.review === "object");
   // (one begun gets about 30 minutes, one not begun about 5: point 3)
   const begun = RUNNING.includes(read.review?.status);
   return app ? { post: CHECKS, none: `wait ${begun ? "30 min for Codex's" : "5 min"}; then the fallback reviewer reviews, posts one` }
-    : { post: `your reviewer reviews, posts ${FORM}`, none: "your security reviewer reviews; with Codex's app, the fallback reviewer after 5 min" };
+    : { post: `your reviewer reviews, ${POSTS}${FORM}`, none: "your security reviewer reviews; with Codex's app, the fallback reviewer after 5 min" };
 }
 export const CONTEXT = "security-review";
 
@@ -39,9 +42,9 @@ export const CONTEXT = "security-review";
 // (its why carried whole where it fits, with room for "Advisory: " and "; summary unreadable" in GitHub's 140
 // characters; else what it waits for with a mend that points to that status's own, which GitHub shows beside this
 // one; else that pointer alone)
-export const CODE_UNREAD = "code-review not worked out. Mend: run this job again; failing again, mend scripts/code-review-wait.mjs";
-export const CODE_WAITS = "code-review waits. Mend: do what the code-review status's own mend says; this status then follows it";
-const POINTS = "Mend: do what the code-review status's own mend says";
+export const CODE_UNREAD = own`code-review not worked out. Mend: run this job again; failing again, mend scripts/code-review-wait.mjs`;
+export const CODE_WAITS = own`code-review waits. Mend: do what the code-review status's own mend says; this status then follows it`;
+const POINTS = own`Mend: do what the code-review status's own mend says`;
 export function withCode(verdict, code, pure = false) {
   if (verdict === undefined || code === undefined || !verdict.done || pure) return verdict;
   const read = code !== null && typeof code === "object" && code.sha === verdict.sha && typeof code.done === "boolean" && typeof code.why === "string";

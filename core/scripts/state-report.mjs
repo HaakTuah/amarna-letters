@@ -3,9 +3,9 @@
 // (floor rule 14): led by the five outcomes and what the work cost (outcomes.mjs, beside this file; #302), each measure that keeps a baseline against the last report, in the core the rules of the floor and
 // the modules by what holds them, and in a project its own rules (#662), those with none listed (holders.mjs, beside this file), whether the rules' pruning is
 // due (pruning.mjs, beside this file; #303), which rules each role cited in
-// the month before (cited.mjs, beside this file), what the look keeps open past a week, and the step that files a check
-// for each rule the reviews found twice and the step that adds the rounds of review the pull requests took (#477), both
-// read by review-record.mjs, and the step that adds the merge line's measure (merge-line.mjs, beside this file; #702). In a project it ends with its counts for the core,
+// the month before (cited.mjs, beside this file), what the look keeps open past a week, the open bugs and their age (bug-age.mjs, beside this file; #2222), and the step that files a check
+// for each rule the reviews found twice or each finding a reviewer named a missing check on one (#1120) and the step that adds the rounds of review the pull requests took (#477), both
+// read by review-record.mjs, the step that adds the merge line's measure (merge-line.mjs, beside this file; #702), beside it the wait from ready to merge (merge-wait.mjs, beside this file; #2217), which GitHub's job reads, and in the core the step that writes the evidence page again (evidence.mjs, beside this file; #1114). In a project it ends with its counts for the core,
 // counts and conclusions only: the commit its copy holds and how far behind the core's main that is, the steps of a
 // release not done, and of the pull requests merged the month before, how many were the core's upkeep (core-cost.mjs,
 // beside this file, sorts them). In the core it says that a session adds the projects' part, which --projects prints:
@@ -18,7 +18,6 @@
 //   node scripts/state-report.mjs --projects                 in the core, where gh answers for the owner's account
 //   node scripts/state-report.mjs --projects --repo o/n ...  the same, of the repositories named alone (where gh may
 //                                                            not list the account's, as in a cloud session)
-import fs from "node:fs";
 import path from "node:path";
 import { HEADING as CITED, citedFrom, mergedIn } from "./cited.mjs";
 import { CORE } from "./core-address.mjs";
@@ -39,6 +38,8 @@ import { started } from "./started.mjs";
 import { billedLine, line as waitLine, measure as measureWait, selfHosted } from "./wait.mjs";
 import { parseBounded } from "./guards.mjs";
 import { ownWhole } from "./own-repo.mjs";
+import { readOwn } from "./own-read.mjs";
+import { own as ownMend } from "./own-mend.mjs";
 
 export const TITLE = "State report";
 export const COUNTS = "Counts for the core";
@@ -53,8 +54,8 @@ export function copies(root, manifest) {
   const config = /^\|[ \t]*\*copies check\*[ \t]*\|.*`([^`]+\.json)`/m.exec(manifest ?? "")?.[1];
   if (!config) return null;
   try {
-    const at = JSON.parse(fs.readFileSync(path.join(root, config), "utf8")).baseline;
-    const windows = JSON.parse(fs.readFileSync(path.join(root, at), "utf8")).windows ?? {};
+    const at = JSON.parse(readOwn(path.join(root, config), { root })).baseline;
+    const windows = JSON.parse(readOwn(path.join(root, at), { root })).windows ?? {};
     return { at, count: Object.keys(windows).length };
   } catch { return null; }
 }
@@ -70,7 +71,7 @@ export function shape(root, manifest) {
 // lists; null where it stands nowhere or cannot be read.
 function strength(root, config) {
   const at = baselineOf(config);
-  try { return { at, count: Object.values(JSON.parse(fs.readFileSync(path.join(root, at), "utf8")).listed).reduce((n, e) => n + (e.count ?? 0), 0) }; } catch { return null; }
+  try { return { at, count: Object.values(JSON.parse(readOwn(path.join(root, at), { root })).listed).reduce((n, e) => n + (e.count ?? 0), 0) }; } catch { return null; }
 }
 
 // What a push waits on (wait.mjs), against the shape check's mark "wait", and the minutes GitHub bills a pull request,
@@ -118,14 +119,20 @@ function totalRead(now, previous) {
     `- The last report's: ${last === undefined ? "none" : `${last} KB`}.`];
 }
 
+// What is overdue, and the open bugs' line below it where bug-age.mjs gave one.
+const overdueLines = (overdue, bugs) => ["**What is overdue**",
+  ...(overdue.length ? overdue.map(o => `- #${o.number} ${o.title}: open since ${o.since.slice(0, 10)}.`) : ["- Nothing: no task the look keeps has stood open past a week."]),
+  ...(bugs ? ["", "**The open bugs**", bugs] : [])];
+
 // The report's text. `core`: whether this is the core's own repository; `previous`: the last report's text, or null;
 // `overdue`: [{ number, title, since }]; `counts` (a project): { pin, behind, steps, merged, held } as readCounts gives them;
 // `holders`: the lines holders.mjs gives, in the core the rules of the floor and the modules by what holds them, read
 // here where left out, and in a project its own rules (--own; #662), and null where they could not be read; `cited`: the lines cited.mjs gives for the month before,
 // null where they were not counted; `outcomes`: the lines outcomes-read.mjs gives for the month before, which the report
 // leads with (#302), null where they were not read; `pruning` (the core): the lines pruning.mjs gives for `month`;
-// `read` (the core): the total read in KB, null where it could not be read.
-export function body({ core, month, measures, shape: shaped = null, wait = null, previous, overdue, counts = null, holders = core ? heldNow() : null, cited = null, outcomes = null, pruning = core ? pruningSaid({ month }) : null, read = core ? totalNow() : null, scripts }) {
+// `read` (the core): the total read in KB, null where it could not be read; `ready` and `bugs`: the lines merge-wait.mjs
+// and bug-age.mjs give, each left out where null.
+export function body({ core, month, measures, shape: shaped = null, wait = null, ready = null, bugs = null, previous, overdue, counts = null, holders = core ? heldNow() : null, cited = null, outcomes = null, pruning = core ? pruningSaid({ month }) : null, read = core ? totalNow() : null, scripts }) {
   const lines = [
     `The state of ${core ? "the core" : "this project"} for ${month}, as the scheduled look reads it on its first run of the month (\`${scripts}/state-report.mjs\`). It reports and asks nothing: whatever is due already has its task. A session that reads it files as a task anything it shows that has none, and closes it.`,
     "",
@@ -144,21 +151,21 @@ export function body({ core, month, measures, shape: shaped = null, wait = null,
     `**${CITED}**`,
     ...(cited ?? [`- Not counted: \`${scripts}/cited.mjs\` was not run for ${before(month)}.`]),
     "",
-    "**What is overdue**",
-    ...(overdue.length ? overdue.map(o => `- #${o.number} ${o.title}: open since ${o.since.slice(0, 10)}.`) : ["- Nothing: no task the look keeps has stood open past a week."]),
+    ...overdueLines(overdue, bugs),
   ];
   if (core) lines.push("", `**Changes to the floor and the review guidelines merged in ${before(month)}, and whether each quoted the owner's yes**`,
     `- Not read by GitHub's job. The session that takes this report adds, as a note, what \`node scripts/meaning-kept.mjs --month ${before(month)}\` prints, so the owner can look them over (#886, point 2).`);
   if (core) lines.push("", "**The projects that take the core**",
     "- Not read by GitHub's job, whose token reaches this repository alone. A session where gh answers for the owner's account runs `node scripts/state-report.mjs --projects` and adds what it prints here as a note; where its tool cannot reach a project, a session started in that project reads it and passes back counts and conclusions alone.",
     "", "**The security-review status against the host's record**",
-    "- Not read by GitHub's job, whose token may not read the collaborators. A session where gh answers for the owner's account runs `node scripts/security-review-record.mjs`, commits what it records in a pull request of its own, and files each difference it prints as a bug (#626).");
+    "- Not read by GitHub's job, whose token may not read the collaborators. A session where gh answers for the owner's account runs `node scripts/security-review-record.mjs`, commits what it records in a pull request of its own, and files each difference it prints as a bug (#626).",
+    "", "**The evidence page**",
+    "- Not written by GitHub's job, whose token may not read what its scripts read. A session where gh answers for the owner's account, in a full clone, runs `node scripts/evidence.mjs --write` and commits `EVIDENCE.md` in a pull request of its own (#1114).");
   lines.push("", "**What the reviews found twice**",
-    `- Not read by GitHub's job. The session that takes this report runs \`node ${scripts}/review-record.mjs --since ${before(month)}-01\` and, for each rule it lists under "Found twice" that no open issue takes, files an issue as \`${scripts.replace(/scripts$/u, "tasks")}/reviews.md\`, point 8, says.`,
+    `- Not read by GitHub's job. The session that takes this report runs \`node ${scripts}/review-record.mjs --since ${before(month)}-01\` and, for each rule it lists under "Found twice", each finding it lists under "Named a missing check on a rule that stands" (#1120) and each it lists as named "by a posted review, so filed as an idea" that no open issue takes, files an issue as \`${scripts.replace(/scripts$/u, "tasks")}/reviews.md\`, point 8, says.`,
     "", "**The rounds of review**",
     `- Not read by GitHub's job. The same session adds, as a note, the last two lines that run printed under "Rounds of review": the median over the last 30 merged pull requests beside the last report's, and the five that took the most rounds.`,
-    "", "**The merge line**",
-    `- Not read by GitHub's job, whose token may not read the runs. The same session adds, as a note, the line \`node ${scripts}/merge-line.mjs --repo <this repository> --measure\` prints, the pushes whose checks ran for each merged pull request and the minutes from its turn to its merge, beside the last report's (#702).`);
+    ...mergeLine(scripts, ready));
   if (counts) lines.push("", `**${COUNTS}**`,
     `- copy: ${counts.pin ?? "not read"}${counts.behind === null ? "" : `, ${counts.behind} commits behind the core's main`}.`,
     `- steps not done: ${counts.steps ?? "not read"}.`,
@@ -194,6 +201,14 @@ export function heldHere(manifest) {
     const nothing = readNothing(process.cwd(), manifest ?? "", readHere).filter(n => !n.partial).map(n => n.script);
     return { own: holderCounts(ownHolders(process.cwd())), there: heldThere(ROOT, nothing, leftOut(manifest ?? "")) };
   } catch { return null; }
+}
+
+// The merge line's section: the measure a session adds by hand, then the wait from ready to merge where the look read it.
+function mergeLine(scripts, ready) {
+  const out = ["", "**The merge line**",
+    `- Not read by GitHub's job, whose token may not read the runs. The same session adds, as a note, the line \`node ${scripts}/merge-line.mjs --repo <this repository> --measure\` prints, the pushes whose checks ran for each merged pull request and the minutes from its turn to its merge, beside the last report's (#702).`];
+  if (ready) out.push(ready);
+  return out;
 }
 
 // What a push waits on and the minutes GitHub bills a pull request (wait.mjs), from a state report's measures, above its
@@ -342,5 +357,5 @@ if (started(import.meta.url)) {
   if (what !== "--projects" || rest.some((a, i) => a !== "--repo" && rest[i - 1] !== "--repo") || !named.every(n => /^[\w-]+\/[\w.-]+$/.test(n) && !/\/\.+$/.test(n))) {
     console.error("FAIL: it takes --projects, and --repo owner/name for each repository to read in place of the account's (the look writes the monthly report itself)");
     process.exitCode = 1;
-  } else try { projects(named); } catch { console.error("FAIL: gh gave no answer, or none that could be read, for the account, a repository named or a manifest, so no project was read (not none found). Mend: run it again where gh answers for the owner's account, or name the repositories it can reach by --repo"); process.exitCode = 1; }
+  } else try { projects(named); } catch { console.error(ownMend`FAIL: gh gave no answer, or none that could be read, for the account, a repository named or a manifest, so no project was read (not none found). Mend: run it again where gh answers for the owner's account, or name the repositories it can reach by --repo`); process.exitCode = 1; }
 }

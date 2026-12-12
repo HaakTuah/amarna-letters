@@ -25,20 +25,22 @@
 //
 // A token: each word ("id", a keyword among them, an @ before it left out), number ("num"), string and character
 // ("str", one for each, an interpolated string's code in its { } read after it, its alignment and format passed over;
-// a raw string's code not read) and sign ("punct", one for each character but =>), as the lexer gave them; comments and
-// the preprocessor's lines are none, and each line of a comment is read apart, with its line, for a change's marks.
+// a raw string's code not read; its source's first HEAD characters its `head`) and sign ("punct", one for each
+// character but =>), as the lexer gave them; comments and the preprocessor's lines are none, and each line of a
+// comment is read apart, with its line, for a change's marks.
 //
 // A line of the preprocessor is one whose first word, outside a string or a comment, opens with # (csharp-text.mjs,
-// which also reads C# 14's extension headers). Those lines are blank to the parser where it reads the rest, so that it
-// reads both sides of an #if as code, as the lexer did. It never guesses: a file the grammar cannot read whole (C# newer than the grammar the core installs, or no C#) has no
+// which also writes the word extension where the grammar misreads it as a keyword). Those lines are blank to the parser
+// where it reads the rest, so that it reads both sides of an #if as code, as the lexer did. It never guesses: a file the grammar cannot read whole (C# newer than the grammar the core installs, or no C#) has no
 // functions told, and the shape check counts it and says so, and fails one a pull request brings (shape.mjs, "lost");
 // its usings and declarations are those the grammar read whole, and the selection runs a test that reaches the file as
 // one that reaches every file, since the part lost may hold a using (shape.mjs, "unsure"). A file past LARGEST, or one
 // it cannot read in time, has none told. Proven old against new by tests/shape-readers-csharp-test.mjs, and against counts taken by hand.
-import { commentLines } from "./code-shape.mjs";
-import { asTypes, extensionHeaders, leaves, preprocessor } from "./csharp-text.mjs";
+import { HEAD, commentLines } from "./code-shape.mjs";
+import { asIdentifiers, leaves, preprocessor } from "./csharp-text.mjs";
 import { inParser } from "./parser.mjs";
 import { LARGEST, budgetOf, parseWithin, walkFunctions } from "./tree-walk.mjs";
+import { own } from "./own-mend.mjs";
 
 /** The file `src` read: { functions: [{ name, line, lines, depth, branches }] in the order their bodies open, null
  *  where they cannot be told; usings: [{ target, static, alias }]; namespaces; types; toks: [{ t, v, line }] }; null
@@ -48,7 +50,7 @@ export function csharpTree(src) {
   try { return inParser(import.meta.url, "read", src); } catch (e) {
     if (e?.kind === "read") return null;
     // (the load's own mend where it gives one, packages.mjs's, which in a job names the install step: #719)
-    if (e?.kind === "load") throw new Error(`The parser or C#'s grammar could not be loaded: ${/ Mend: /u.test(e.message) ? e.message : `${e.message}. Mend: run \`if [ -f core/scripts/install.mjs ]; then node core/scripts/install.mjs parser; fi\` (in the core, node scripts/install.mjs parser), which installs the parser's packages from its lock file, then run the check again`}`);
+    if (e?.kind === "load") throw new Error(`The parser or C#'s grammar could not be loaded: ${/ Mend: /u.test(e.message) ? e.message : own`${e.message}. Mend: run \`if [ -f core/scripts/install.mjs ]; then node core/scripts/install.mjs parser; fi\` (in PowerShell, \`if (Test-Path core/scripts/install.mjs) { node core/scripts/install.mjs parser }\`; in the core, node scripts/install.mjs parser), which installs the parser's packages from its lock file, then run the check again`}`);
     throw e;
   }
 }
@@ -65,7 +67,7 @@ const WORD = /^@?[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*$/u;
 /** `src` read with the parser's `parse` (in its thread: csharpTree, above). */
 export function read(parse, src) {
   // (one budget for the file, which its parses share: the plain one, and again with the directives blanked and with the
-  // headers of extension blocks read as types')
+  // word extension written where the grammar misread it)
   const until = performance.now() + budgetOf(src), parsed = text => parseWithin(parse, "csharp", text, Math.max(until - performance.now(), 0));
   let tree = parsed(src), text = src;
   if (!tree) return null;
@@ -77,11 +79,11 @@ export function read(parse, src) {
       tree.delete(); tree = parsed(text);
       if (!tree) return null;
     }
-    const headers = /\bextension\s*[<(]/u.test(text) ? extensionHeaders(text, tree.rootNode) : [];
-    if (headers.length) { text = asTypes(text, headers); tree.delete(); tree = parsed(text); if (!tree) return null; }
+    const kept = asIdentifiers(text, tree.rootNode);
+    if (kept !== text) { text = kept; tree.delete(); tree = parsed(text); if (!tree) return null; }
     const root = tree.rootNode, before = root.hasError ? null : leafBefore(root), comments = [], toks = tokensOf(root, text, comments);
     const functions = before ? walkFunctions(root, { functionBody, nameOf: node => nameOf(node, before), branches, isControl }) : null;
-    return { functions, ...declarations(root, new Set(headers.map(([start]) => start))), toks, comments };
+    return { functions, ...declarations(root), toks, comments };
   } finally { tree?.delete(); }
 }
 
@@ -171,9 +173,8 @@ function dotted(node) {
 
 // The using directives, namespaces and types under `root`: { usings, namespaces, types }, each one the grammar read
 // whole, inside a part it could not read too, where its recovery kept it (a using directive with no error in it, a
-// declaration whose name it read); a type a header of C# 14's extension blocks was read as (`injected`, by where each
-// starts) is none.
-function declarations(root, injected) {
+// declaration whose name it read).
+function declarations(root) {
   const usings = [], namespaces = new Set(), types = new Set();
   const stack = [{ node: root, within: "" }];
   while (stack.length) {
@@ -185,7 +186,7 @@ function declarations(root, injected) {
       const name = join(within, dotted(node.childForFieldName("name")));
       namespaces.add(name);
       if (node.type === "namespace_declaration") scope = name;
-    } else if (DECLARES.has(node.type) && !injected.has(node.startIndex)) {
+    } else if (DECLARES.has(node.type)) {
       const name = node.childForFieldName("name");
       if (name && !name.hasError) types.add(join(within, name.text.replace(/^@/u, "")));
     }
@@ -218,8 +219,7 @@ function usingOf(node) {
 const WORDLIKE = /^@?[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*$/u;
 const NUMBERS = new Set(["integer_literal", "real_literal"]);
 const STRINGS = new Set(["string_literal", "verbatim_string_literal", "raw_string_literal", "character_literal"]);
-// The file's tokens in the order they stand, from its tree with the preprocessor's lines blank (and the header of each
-// of C# 14's extension blocks read as a type's, `class _`, its own words no tokens): a comment is none; a
+// The file's tokens in the order they stand, from its tree with the preprocessor's lines blank: a comment is none; a
 // string or character is one, an interpolated string's code in its { } after it. Each line of a comment goes to
 // `comments` instead, its text after the // or /* (shape.mjs reads them for a change's marks), and one on a line of the
 // preprocessor, blank, nowhere, as the lexer read it.
@@ -228,9 +228,9 @@ function tokensOf(root, text, comments) {
   while (stack.length) {
     const node = stack.pop(), line = node.startPosition.row + 1;
     if (node.type === "comment") { for (const c of commentOf(node, text, line)) comments.push(c); continue; } // (one at a time: a comment of many lines would pass the limit of a call's arguments)
-    if (STRINGS.has(node.type)) { toks.push({ t: "str", v: node.type === "character_literal" ? node.text.slice(1, -1) : "", line }); continue; }
+    if (STRINGS.has(node.type)) { toks.push({ t: "str", v: node.type === "character_literal" ? node.text.slice(1, -1) : "", line, head: node.text.slice(0, HEAD) }); continue; }
     if (node.type === "interpolated_string_expression") {
-      toks.push({ t: "str", v: "", line });
+      toks.push({ t: "str", v: "", line, head: node.text.slice(0, HEAD) });
       RAW.lastIndex = node.startIndex;
       const raw = RAW.test(text); // (the grammar's interpolation_start holds the $ signs alone, as many as they are)
       const holes = raw ? [] : node.namedChildren.filter(c => c.type === "interpolation");

@@ -15,19 +15,21 @@ code is held to: `tasks/code-shape.md`.
   | Paying down | less | a fixed part, a quarter | every 30 days |
   | In standard | 0.5% or less | nothing beyond "Never worse" | only once what the check reads has moved by a quarter since the last |
 
-  The numbers are first guesses, which use tunes. The one condition that changes the state: the project's owner names
-  it in one line of the manifest, its *dose*, and is not asked to. The trigger is the scheduled look
-  (`roles/orchestrator.md`): it keeps one issue for the cleaning the state makes due and one for each audit that
-  is due, each a task an agent takes alone, and the orchestrator hands out lanes by the share. The share is shown: the
-  cleaning issue says what the lane got, of the changes of the last 30 days those that lowered the baseline, against
-  its target. In debt the baseline is smaller at each audit than at the last; where an audit comes due by its days
-  and it is not, the look labels the audit's issue `needs-owner`. It does not mean that a check blocks a feature for a
-  missed share, that anything fails or waits where the baseline did not shrink, or that all work goes to cleaning:
-  some of a project's own work goes on in every state. What is hard, in every state, is "Never worse" and that the
-  measures run on every pull request, so the state is always current. Reason: a codebase already in standard needs
-  little auditing, one in debt gives cleaning most of its work for a time, and neither should rest on someone
-  remembering to measure. Held by the shape check and by the scheduled look, which opens the tasks; the share by no
-  check, on purpose.
+  The numbers are first guesses, which use tunes. The one condition that changes the state: the project's owner names it
+  in one line of the manifest, its *dose*, and is not asked to. The trigger is the scheduled look
+  (`roles/orchestrator.md`): it keeps one issue for the cleaning the state makes due and one for each audit that is due,
+  each a task an agent takes alone, and the orchestrator hands out lanes by the share, to the cleanups alone that
+  "Choose work before starting builders" (`tasks/planning.md`) chooses, the share left unspent where it chooses none
+  (#2043.1). The share is shown: the cleaning issue says what the lane got, of the changes of the last 30 days those
+  that lowered the baseline, against its target. In debt the baseline is smaller at each audit than at the last; where
+  an audit comes due by its days and it is not, the look labels the audit's issue `needs-owner`, which, where the share
+  went unspent because that rule chose no cleanup, shows the owner the debt and asks no word to leave it so. It does not
+  mean that a check blocks a feature for a missed share, that anything fails or waits where the baseline did not shrink,
+  or that all work goes to cleaning: some of a project's own work goes on in every state. What is hard, in every state,
+  is "Never worse" and that the measures run on every pull request, so the state is always current. Reason: a codebase
+  already in standard needs little auditing, one in debt gives cleaning most of its work for a time, and neither should
+  rest on someone remembering to measure. Held by the shape check and by the scheduled look, which opens the tasks; the
+  share by no check, on purpose.
 - **How cleaning is done.** By default a cleaning task is a small pull request that proves, by the project's tests,
   that behaviour is unchanged, and takes what it mended out of the baseline; a fault the tests' strength baseline lists
   is mended by a test that catches it, and taken out by `core/scripts/strength.mjs --lower <its file>`. Its builder
@@ -55,7 +57,7 @@ code is held to: `tasks/code-shape.md`.
   starts that reader, writes its answers as a report in the *audits*, named by its day, beside the
   last one's, and records the audit in the baseline (`core/scripts/dose.mjs --audited`), in one pull request.
   - **The brief:** it answers for the project's owner and for the cleaning lane: where the code resists change, what to clean up first, and what no check sees.
-  - **Ten questions, the same at every audit,** on this scale: 0, nothing found; 1, found, and it costs no work
+  - The same thirteen questions at every audit, on this scale: 0, nothing found; 1, found, and it costs no work
     yet; 2, it costs work today; 3, it stops a lane or makes work merge one change after another.
     1. Can what each system offers be said in a sentence, and do the others use only that?
     2. How many systems would each of the next three entries of the queue touch?
@@ -71,9 +73,16 @@ code is held to: `tasks/code-shape.md`.
        longer matches? Each it finds is a task of the cleaning lane, taken at the dose (#563).
     10. What here is a version built by hand of something maintained, free to use, that does its job (a package, a
        tool, a standard), each with what would replace it? Each it finds is an ordinary task of the project's, taken at
-       the dose, and a move among them is built in steps or capped and passes the same gates, as `tasks/choices.md`
+       the dose, and a move among them is built in steps or capped and passes the same gates, as `tasks/moves.md`
        says of any move (#534). In the core's own repository the inventory (`INVENTORY.md`) is that answer, and the
        reader names only what it lacks.
+    11. Which systems run as a process or a service of their own, and does each one's choice record name the need
+       that forced it (`tasks/code-shape.md`, "One program by default"; #310)?
+    12. Can someone who knows the language and not the project follow a sample of files, one from each system, without
+       the session that wrote them? Each place the reader, reading as a newcomer, loses the thread is a finding, by its
+       file and line ("Code is written for a person to read").
+    13. Which interfaces, layers or generics have a single use outside a declared boundary, and which behaviours are
+       spread over a chain of classes ("No layer without a second use", "Calls go one way through a hierarchy")?
   - **In the core's own repository** the reader is also given what `scripts/read-total.mjs --candidates` prints: the
     files several kinds of task open, most read first. It says of each whether a part is all most of its readers need,
     as "A cut or a join lowers the total read" asks.
@@ -110,7 +119,9 @@ code is held to: `tasks/code-shape.md`.
   - **Its question, for each rule it is given:** met, partly, not met or not applicable, with its evidence and what
     holds it in the project: a check, a test, the review, or nothing.
 
-  It does not mean that anything fails, blocks or waits on the owner; that the reading runs at every sync; a second
+  It does not mean that anything fails, blocks or waits on the owner; that a repository the starter kit takes the core
+  into while it holds nothing of its own, no file and no commit, is read, where nothing of its own stands to read (the kit records
+  the reading as made that day; #1113); that the reading runs at every sync; a second
   audit of how the code is put together, a score that ranks projects, that a module taken after a reading is read
   whole at its taking (its rules are read as they change, as the rest are), or that anything of the project's code or
   findings leaves it: the core gets counts alone, where the manifest shares them. Reason: the core tells a project what
@@ -163,12 +174,21 @@ code is held to: `tasks/code-shape.md`.
   issue names, and nothing in the flow asks what the issue itself left out. Held, in part, where a check reads that the
   line is there, as the core's does of its own inventory; whether the challenge was made, no check can read, and
   `core/scripts/holders.mjs` counts it among the rules held in part.
+- **A pass is a sweep** (#593). By default a pass, a reading made once of each thing of a kind (the challenge above,
+  the first reading of a part for its whole input, `core/tasks/code-shape.md`, a reading of the open queue or of the
+  sweeps already built), is made by the session its task names, as that task says. Nothing changes it. The trigger is
+  its record written: that session names there the source the pass covers (the open queued issues, the closed sweeps,
+  an inventory's lines, a part's bugs) and the one command that counts it, or the check that holds the sweep, gives
+  each thing the source holds a line of its own, "nothing" where it found nothing, and sets the count the command gives
+  beside the count of its lines, on a line that opens `Both counts:`. It does not mean a script written for one pass
+  alone. Reason: a pass that skips is the fault "A sweep's scope is read, not listed" is about, one level up. Held by
+  nothing yet: the record's two counts, which a review reads.
 - **The state report leads with the outcomes** (#302). By default the monthly state report names the five outcomes the
   owner named, the product does what was asked, is fast, can be read and changed by a newcomer, can be used by a new
   user, does not break, each with its direct measure first or the words that it has none yet, every other number under
   the outcome it stands for, and what the work cost last; each count stands with the range chance alone gives it, twice
   its square root, and where one is under 30 the months before are added; while a move from one stack to another is
-  open, the share of its code moved, which the session adds from the move's issue (`tasks/choices.md`, "A move has an
+  open, the share of its code moved, which the session adds from the move's issue (`tasks/moves.md`, "A move has an
   end and states its cost"). `core/scripts/outcomes.mjs` writes the rest so, and whoever changes that script keeps the
   form. It does not mean a number is shown under an outcome it does not measure. Reason: most of what was counted were
   stand-ins, and a small count read as a trend misleads. Held by `core/scripts/outcomes.mjs`, which writes the report
@@ -197,23 +217,30 @@ code is held to: `tasks/code-shape.md`.
   that stood, and a mark a pull request raises on a line that stood, for the reviews to read that its why still holds;
   and by the look's reader (`core/scripts/look-split.mjs`), which keeps each such file the default branch changed in
   one issue until it is answered.
-- **A cut or a join lowers the total read** (#469). By default what a change to how the core's rule files are cut
+- **A cut or a join lowers the total read** (#469; #2141). By default what a change to how the core's rule files are cut
   brings down is the sum of what the core's tasks read, each file opened counted as a cost of its own, never one file's
   size: `core/scripts/read-total.mjs` works it out from what the reading script gives each role and kind of task and
   from the last 30 merged pull requests, each read as the kinds of task its changed paths make it. A cut or a join is
   a file the reading script names added with text the base's files held, or taken out with its text standing in
   another; a file of new rules, one taken out whose rules go and a rename are none. Whoever cuts or joins such files
   runs it on the base and on the branch (`--compare`) and shows both in the pull request, which passes three
-  conditions: the sum goes down; no role or kind of task reads more, its extra opens counted; and none loses a file it
-  read before, unless the pull request says why it never needed it, on a line `Never needed:`. It goes both ways: two
+  conditions: the sum goes down; no reader, a role, a kind of task or a merged pull request's, reads more, its extra
+  opens counted; and none loses a file it read before, unless the pull request says why it never needed it, on a line
+  `Never needed:`. Where the floor's or the review guidelines' lines move on the owner's yes to the measure's list, the
+  move named with its issue in `.github/read-total.json`, a merged pull request's reader that reads more only because
+  its case now opens the topic that agreed list names does not fail the move, nor does a kind of task whose case that
+  topic's opening names and that reads more only by opening it, by no more than the topic's opening and its pointer
+  (#2311), while every role and every other kind of task reads less and the sum falls. It goes both ways: two
   files the same readers always open together are joined where the sum goes down by it, and a file of any size that
   several kinds of task open is a candidate, the core's audit's reader being shown those most read first (`--candidates`).
   It does not mean reading is cut by keeping a session from what its task calls for, nor anything in a project, whose
-  copy of the core changes only by a sync and whose own files "Size asks" holds. Reason: the lowest total has an
-  optimum, since each file opened is a call and one more file a session can miss. Held by `read-total.mjs --compare` in
-  the core's size workflow, which fails a cut or a join where a condition fails, and any pull request whose tree's
-  path patterns run past the total read's budget of steps, and by the state report, which gives the sum beside the
-  last one's.
+  copy of the core changes only by a sync and whose own files "Size asks" holds, nor a split of a file whose lines are
+  for two places, which the core's "A file is taken or left whole" (`core-changes/rules.md`) weighs by what the core
+  and a project read together. Reason: the lowest total has an optimum, since each file opened is a call and one more
+  file a session can miss. Held by `read-total.mjs --compare` in the core's size workflow, which fails a cut or a join
+  where a condition fails, an agreed move where a role or another kind of task reads no less, and any pull request
+  whose tree's path patterns run past the total read's budget of steps, and by the state report, which gives the sum
+  beside the last one's.
 - **A role's start holds what any of its tasks can break** (#469). By default a line of a file a role reads at its
   start, as `scripts/reading.mjs` gives it, stays there only where any task of that role can break it, the test the
   floor's own file keeps; a line only some kinds of task can break moves to a module read when a task calls for it.

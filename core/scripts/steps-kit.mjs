@@ -6,16 +6,21 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CORE } from "./core-address.mjs";
-import { differences, fresh, kind, report as freshReport } from "./fresh.mjs";
+import { coreBeside, differences, fresh, kind, report as freshReport } from "./fresh.mjs";
 import { notes as manifestNotes } from "./manifest-reads.mjs";
 import { STEPS, configs, notDone, project, report } from "./steps.mjs";
 import { moved } from "./step-checks-moved.mjs";
-import { hookCommands, readCore } from "./core-path.mjs";
+import { hooksAt, readCore } from "./core-path.mjs";
+import { SKILLS } from "./core-owned.mjs";
+import { skillAt } from "./kit-skills.mjs";
 import { READ, TEMPLATES, files, licences, sizes } from "./kit-files.mjs";
 import { READERS } from "./shape-readers.mjs";
 import { linksIn, ruleFiles } from "./rule-files.mjs";
 import { hostSays, root } from "./scratch-core.mjs";
-import { parseBounded } from "./guards.mjs";
+import { coreText, readOwn } from "./own-read.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
+guardProcess();
 
 export const PIN = "a".repeat(40);
 const modules = ["roles/shared", "tasks", "tools"].flatMap(d => fs.readdirSync(path.join(root, d)).filter(n => n.endsWith(".md")));
@@ -31,26 +36,26 @@ export function kitIn(tmp) {
   function kit(name, o, { at = "core/", library = null, submodule = false } = {}) {
     const dir = path.join(tmp, name);
     fs.mkdirSync(dir);
-    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    gitExec(["init", "-q", "-b", "main"], { cwd: dir });
     hostSays(dir, o.private);
     const there = text => at === "core/" ? text : text.replace(/(?<![\w-])core\//gu, at);
     const readAt = f => at === "core/" ? f : f.replace(/^core\//u, at);
-    for (const [to, text] of files({ owner: "someone-else", name, ...o }, PIN, modules, n => fs.readFileSync(path.join(root, TEMPLATES, n), "utf8"))) {
+    for (const [to, text] of files({ owner: "someone-else", name, ...o }, PIN, modules, n => coreText(path.join(TEMPLATES, n)), coreBeside(path.join(root, TEMPLATES)))) {
       fs.mkdirSync(path.dirname(path.join(dir, there(to))), { recursive: true });
-      fs.writeFileSync(path.join(dir, there(to)), there(text));
+      // (a skill's pointer alone names the copy's path, its description the module's words: kit-skills.mjs, skillAt)
+      fs.writeFileSync(path.join(dir, there(to)), SKILLS.test(to) && at !== "core/" ? skillAt(text, at) : there(text));
     }
     if (library) {
-      const manifest = path.join(dir, "core-manifest.md"), own = /^Core: .*$/m.exec(fs.readFileSync(manifest, "utf8"))[0];
-      fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace(own, `Core: ${CORE}, carried by ${library} under ${at} (never edited here).\nFloor copy: floor-copy/`));
+      const manifest = path.join(dir, "core-manifest.md"), text = readOwn(manifest, { root: dir }), own = /^Core: .*$/m.exec(text)[0];
+      fs.writeFileSync(manifest, text.replace(own, `Core: ${CORE}, carried by ${library} under ${at} (never edited here).\nFloor copy: floor-copy/`));
       fs.mkdirSync(path.join(dir, library), { recursive: true });
       fs.writeFileSync(path.join(dir, library, "core-manifest.md"), `${own.replace(`under ${at}`, `under ${at.slice(library.length)}`)}\n`);
       fs.cpSync(path.join(root, "floor"), path.join(dir, "floor-copy"), { recursive: true });
     }
     if (at !== "core/") {
       // (its hooks are the commands core-path.mjs gives for that path, which stop a session whose floor cannot be read there)
-      const settings = path.join(dir, ".claude/settings.json"), hooks = parseBounded(fs.readFileSync(settings, "utf8")), commands = hookCommands(readCore(fs.readFileSync(path.join(dir, "core-manifest.md"), "utf8")));
-      hooks.hooks.SessionStart[0].hooks[0].command = commands.start; hooks.hooks.PreToolUse[0].hooks[0].command = commands.helper; hooks.hooks.Stop[0].hooks[0].command = commands.stop; hooks.hooks.Stop[0].hooks[1].command = commands.report;
-      fs.writeFileSync(settings, `${JSON.stringify(hooks, null, 2)}\n`);
+      const settings = path.join(dir, ".claude/settings.json");
+      fs.writeFileSync(settings, hooksAt(readOwn(settings, { root: dir }), readCore(readOwn(path.join(dir, "core-manifest.md"), { root: dir }))));
     }
     fs.mkdirSync(path.join(dir, "checks"), { recursive: true });
     fs.writeFileSync(path.join(dir, "checks/licences.json"), `${JSON.stringify(licences(o, () => false), null, 2)}\n`);
@@ -58,17 +63,17 @@ export function kitIn(tmp) {
     // synced project, where staging them cost a Windows runner over a minute; and the size marks the kit writes for it)
     for (const part of ["floor", "modules", "roles", "tasks", "tools", "scripts", ".packages", "setup", ".gitignore"]) fs.cpSync(path.join(root, part), path.join(dir, at, part), { recursive: true });
     if (submodule) {
-      const lib = path.join(dir, library), git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args], { cwd: lib, stdio: "ignore" });
+      const lib = path.join(dir, library), git = (...args) => gitExec(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args], { cwd: lib, stdio: "ignore" });
       git("init", "-q", "-b", "main");
       git("add", "-A");
       git("commit", "-q", "-m", "the library");
-      execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", `${lib.replace(/\\/g, "/")}-origin.git`, library.replace(/\/$/, "")], { cwd: dir, stdio: "ignore" });
+      gitExec(["-c", "protocol.file.allow=always", "submodule", "add", "-q", `${lib.replace(/\\/g, "/")}-origin.git`, library.replace(/\/$/, "")], { cwd: dir, stdio: "ignore" });
     }
     // (the files the marks name stand under the copy's path; the total counts the project's own alone, as for core/)
     const marks = sizes(Object.fromEntries(READ.map(f => [f, fs.statSync(path.join(dir, readAt(f))).size])));
     marks.read = Object.fromEntries(Object.entries(marks.read).map(([f, mark]) => [readAt(f), mark]));
     fs.writeFileSync(path.join(dir, "checks/sizes.json"), `${JSON.stringify(marks, null, 2)}\n`);
-    execFileSync("git", ["add", "-A"], { cwd: dir });
+    gitExec(["add", "-A"], { cwd: dir });
     // (the copies check's first baseline as the starter kit writes it, its two entry files' shared sentence listed)
     execFileSync(process.execPath, [`${at}scripts/copies.mjs`, "checks/copies.json", "--first"], { cwd: dir, stdio: "ignore" });
     fs.writeFileSync(path.join(dir, "checks/shape-baseline.json"), `${JSON.stringify({ reads: Object.keys(READERS), listed: {} }, null, 2)}\n`);
@@ -117,7 +122,7 @@ export const copiesOf = (...a) => configs(inMemory(...a)).copies;
 export const notRead = (what, ...a) => { const at = configs(inMemory(...a)); return at[what] === null && at.unread.length > 0; };
 // The project's manifest with its differences "None" changed to `line`, a step left undone on the owner's word.
 // (the manifest's line ends kept: a tree git writes with core.autocrlf holds Windows ones)
-export const declare = (d, line) => fs.writeFileSync(path.join(d, "core-manifest.md"), fs.readFileSync(path.join(d, "core-manifest.md"), "utf8").replace(/^## Differences(\r?\n)(?:\r?\n)*None\.(?:\r?\n)?/m, (_, eol) => `## Differences${eol}- ${line}${eol}`));
+export const declare = (d, line) => fs.writeFileSync(path.join(d, "core-manifest.md"), readOwn(path.join(d, "core-manifest.md"), { root: d }).replace(/^## Differences(\r?\n)(?:\r?\n)*None\.(?:\r?\n)?/m, (_, eol) => `## Differences${eol}- ${line}${eol}`));
 
 // `kitIn(tmp)`'s kit, each read back as it is written, before any case changes it, with `ok` told what it found
 // (unless `held` is false): every step done, its kind read from what it holds, no difference from a fresh start, and
@@ -126,7 +131,7 @@ export const declare = (d, line) => fs.writeFileSync(path.join(d, "core-manifest
 // is made with held: false, which spares the suite's time its round trip.
 export function heldKitIn(tmp, ok) {
   const writeKit = kitIn(tmp);
-  const texts = dir => Object.fromEntries(fs.readdirSync(path.join(root, dir)).filter(n => n.endsWith(".md")).map(n => [n, fs.readFileSync(path.join(root, dir, n), "utf8")]));
+  const texts = dir => Object.fromEntries(fs.readdirSync(path.join(root, dir)).filter(n => n.endsWith(".md")).map(n => [n, coreText(path.join(dir, n))]));
   function roundTrip(name, given, dir) {
     const missed = notDone(dir);
     ok(!missed.length && report(missed).startsWith("Every step a check reads is done"), `${name}, as the starter kit writes it: no step is reported not done`, report(missed));

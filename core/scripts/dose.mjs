@@ -21,14 +21,21 @@
 //                                          whether an audit is due (in the core: node scripts/dose.mjs)
 //   node core/scripts/dose.mjs --audited   record that the audit was made today: the session that takes the audit's
 //                                          task runs it in the pull request that holds the audit's report
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileOf, notLinked, parseBaseline, parseConfig, standing, survey, where } from "./shape.mjs";
-import { manifestRead, manifestText } from "./core-path.mjs";
+import { bothSignals } from "./core-both.mjs";
+import { coreItself, manifestRead, manifestText } from "./core-path.mjs";
+import { andHidden } from "./hidden.mjs";
 import { started } from "./started.mjs";
+import { SAFE, guardProcess } from "./revision.mjs";
+import { gitExec } from "./git-entry.mjs";
 import { parseBounded } from "./guards.mjs";
+import { MIB, readOwn } from "./own-read.mjs";
 import { dayOf, shallowGap } from "./shallow.mjs";
+import { saysMend } from "./mend.mjs";
+import { own, ownParts } from "./own-mend.mjs";
+guardProcess();
 
 export const STATES = ["in debt", "paying down", "in standard"];
 export const DEBT = 0.05, STANDARD = 0.005, DAYS = 30, BATCH = 0.1, MOVED = 0.25;
@@ -81,8 +88,7 @@ export function worstFirst(ids, changes) {
     .sort((a, b) => b.entries * (b.changes + 1) - a.entries * (a.changes + 1) || a.file.localeCompare(b.file));
 }
 
-const SAFE = ["-c", "core.fsmonitor=false"];
-const git = (args, root) => execFileSync("git", [...SAFE, ...args], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
+const git = (args, root) => gitExec([...SAFE, ...args], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
 const tolerant = (read, otherwise) => { try { return read(); } catch { return otherwise; } };
 
 // How often each file changed in the newest commits git holds here (a merge is none), and how many it read.
@@ -122,6 +128,9 @@ function shareGot(config, at, root) {
   return { all: all.length, cleaning: touched.filter(lowered).length, gap: null };
 }
 
+// (a baseline lists each old breach of a project, so a large project's can pass a mebibyte: it is read up to sixteen)
+const BASELINE_MAX = 16 * MIB;
+
 // The project at `root` as the dose reads it: null where it has no config of the shape check yet; else its config,
 // what the baseline lists, what the check reads (`found`, the survey's own: its counts and what stands today), the state
 // and the last audit. It throws where the config or the baseline cannot be read, with the mend the shape check gives.
@@ -129,8 +138,8 @@ function shareGot(config, at, root) {
 export function reading(rules, root = ".") {
   const at = where(rules);
   if (!fs.existsSync(notLinked(at, root))) return null;
-  const config = parseConfig(fs.readFileSync(path.join(root, at), "utf8"), at);
-  const baseline = parseBaseline(fs.readFileSync(notLinked(config.baseline, root), "utf8"), config.baseline, "run the shape check, which says how");
+  const config = parseConfig(readOwn(path.join(root, at), { root }), at);
+  const baseline = parseBaseline(readOwn(notLinked(config.baseline, root), { root, bound: BASELINE_MAX }), config.baseline, "run the shape check, which says how");
   const now = standing(config, root), found = survey(now.texts, config, now.tests);
   const counts = { listed: baseline.listed.size, read: found.read.functions + found.read.imports };
   return { at, config, baseline, found, ...counts, state: stateOf(counts, named(rules)), named: named(rules) };
@@ -164,10 +173,10 @@ export function auditBody(r, at, home) {
 }
 
 // The rules a project's dose is read from, and where its copy of the core lies: its manifest, else the core's own
-// AGENTS.md.
+// AGENTS.md with its part in the hidden place (hidden.mjs).
 export function rulesOf(manifest, root) {
   if (manifest !== null && manifest !== undefined) return { rules: manifest, home: "core/" };
-  return { rules: manifestText(path.join(root, "AGENTS.md")) ?? "", home: "" };
+  return { rules: andHidden(root, "AGENTS.md", manifestText(path.join(root, "AGENTS.md")), f => manifestText(path.join(root, f))) ?? "", home: "" };
 }
 
 // The scheduled look's readers (look.mjs, DUE): each the issue it keeps, its body null where nothing is due, so the
@@ -193,7 +202,7 @@ export const auditIsDue = reader(TITLES.audit, (r, at, home) => auditBody(r, at,
 
 // The audit recorded in the baseline: its day and the counts it stood at.
 function audited(r, at) {
-  const raw = parseBounded(fs.readFileSync(r.config.baseline, "utf8"));
+  const raw = parseBounded(readOwn(r.config.baseline, { bound: BASELINE_MAX }));
   const { audited: _was, ...rest } = raw;
   fs.writeFileSync(r.config.baseline, `${JSON.stringify({ audited: { day: at.slice(0, 10), listed: r.listed, read: r.read }, ...rest }, null, 2)}\n`);
   return `${r.config.baseline}: the audit of ${at.slice(0, 10)} is recorded, at ${r.listed} listed of ${r.read} read.`;
@@ -201,9 +210,11 @@ function audited(r, at) {
 
 function main(args) {
   const at = new Date().toISOString();
+  const both = bothSignals();
+  if (both) console.error(`note ${both}`);
   // (a manifest that stands but was not read is never read as none, which would read the starter kit's config, and
   // record an audit in its baseline, in the project's place)
-  const { text, unread } = manifestRead("core-manifest.md");
+  const { text, unread } = coreItself() ? { text: null, unread: null } : manifestRead("core-manifest.md"); // (the core's own repository reads AGENTS.md, #1842)
   if (unread) throw new Error(unread);
   const { rules, home } = rulesOf(text, ".");
   const r = reading(rules);
@@ -216,6 +227,12 @@ function main(args) {
 
 if (started(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args[0] && args[0] !== "--audited")) { console.error("FAIL: the dose does not know that. Mend: run it with no option, or with --audited"); process.exitCode = 1; }
-  else try { console.log(main(args)); } catch (e) { console.error(`FAIL: the dose could not be read here (${String(e.message).replace(/^FAIL: /u, "")})${/Mend: /u.test(e.message) ? "" : ". Mend: run it from the project's root, a git repository, once the shape check passes there"}`); process.exitCode = 1; }
+  if (args.length > 1 || (args[0] && args[0] !== "--audited")) { console.error(own`FAIL: the dose does not know that. Mend: run it with no option, or with --audited`); process.exitCode = 1; }
+  else try { console.log(main(args)); } catch (e) {
+    // (a cause's own mend, the tag's, is passed on last, so the printer gives it as the line's field: own-mend.mjs)
+    const { what, mend } = ownParts(String(e.message).replace(/^FAIL: /u, ""));
+    console.error(mend !== null ? own`FAIL: the dose could not be read here (${what}). Mend: ${mend}`
+      : `FAIL: the dose could not be read here (${what})${saysMend(what) ? "" : own`. Mend: run it from the project's root, a git repository, once the shape check passes there`}`);
+    process.exitCode = 1;
+  }
 }

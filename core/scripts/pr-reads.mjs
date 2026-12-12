@@ -1,11 +1,14 @@
 // What the paths a pull request changes call for, for the line "Read for it:" (split from pr-description.mjs, #888; "One
 // script says what to read" in tasks/tools.md). pr-description.mjs, beside this file, runs it and exports it.
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT, MANIFEST, OWN as CORE_OWN, readCore } from "./core-path.mjs";
 import { coreAtBase } from "./owner-yes.mjs";
-import { OWN, calledByPaths, coreAt, leftOut, library, ownOf, ownPaths, pathIn, regular, shown, taken, whole } from "./reading.mjs";
+import { OWN, calledByPaths, coreAt, knownOf, leftOut, library, ownOf, ownPaths, pathIn, regular, shown, taken, whole } from "./reading.mjs";
+import { guardProcess } from "./revision.mjs";
+import { gitSync } from "./git-entry.mjs";
+import { own as ownMend } from "./own-mend.mjs";
+guardProcess();
 
 // What the paths a pull request changes call for, [{ file, why }], in the checkout at `dir`, the merge commit against
 // its first parent, the base: each file by its path from the root (under core/ in a project). The kinds a project
@@ -14,15 +17,15 @@ import { OWN, calledByPaths, coreAt, leftOut, library, ownOf, ownPaths, pathIn, 
 // modules' own lines are the copy's, which core.yml holds to the core's. Null where the change cannot be read; a git
 // read that did not finish throws, with its mend (whole(), reading.mjs).
 export function calledFor(dir) {
-  const git = (...args) => whole(spawnSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 26 }));
+  const git = (...args) => whole(gitSync(args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 26 }));
   const prefix = coreAt(dir), diff = prefix === null ? null : git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD");
   if (diff === null) return null;
   const own = prefix ? ownPaths(OWN.map(f => git("show", `HEAD^1:${f}`)).find(text => text !== null)) : [];
   const all = library(dir, prefix);
   // (a link among the modules is read as no file: a failure with its mend, never a module that asks nothing; each
   // printed as shown() writes it, so that no name reads as a line of the script's own)
-  if (all.links.length) throw new Error(`FAIL: what the changed paths call for cannot be read: ${all.links.map(shown).join(", ")} ${all.links.length === 1 ? "is a link" : "are links"} where the core's rules stand. Mend: put each file and folder itself in its place, as the base holds it, and run the check again`);
-  const lib = taken(all, leftOut(prefix ? git("show", "HEAD^1:core-manifest.md") : ""), prefix);
+  if (all.links.length) throw new Error(ownMend`FAIL: what the changed paths call for cannot be read: ${all.links.map(shown).join(", ")} ${all.links.length === 1 ? "is a link" : "are links"} where the core's rules stand. Mend: put each file and folder itself in its place, as the base holds it, and run the check again`);
+  const lib = taken(all, leftOut(prefix ? git("show", "HEAD^1:core-manifest.md") : "", knownOf(all)), prefix);
   return calledByPaths(lib, ownOf(diff.split("\0").filter(Boolean), prefix), own).map(c => ({ ...c, file: `${prefix}${c.file}` }));
 }
 
@@ -37,11 +40,11 @@ export function calledFor(dir) {
 export function coreHere(dir) {
   let stat = null;
   try { stat = fs.lstatSync(path.join(dir, "core-manifest.md")); } catch { /* (none: the core's own root, or a project's first) */ }
-  if (stat && !stat.isFile()) return { at: null, mend: "core-manifest.md is no regular file of the checkout's own, and the description's lines read from it where the core lies. Mend: put the manifest itself in its place, a file as the sync writes it, and run the check again" };
+  if (stat && !stat.isFile()) return { at: null, mend: ownMend`core-manifest.md is no regular file of the checkout's own, and the description's lines read from it where the core lies. Mend: put the manifest itself in its place, a file as the sync writes it, and run the check again` };
   const at = coreAt(dir), base = coreAtBase(dir);
   const own = ownAt(dir, base);
-  if (at === null && base !== null) return { at, mend: "the head holds the core's roles/ and floor nowhere as a real folder and file, though its base held them, so the description's lines cannot be read for it. Mend: put the core's copy back as the base held it, each file and folder itself in its place, and run the check again" };
-  if (own && at !== "") return { at: null, mend: `the head holds the core's rules under ${at}, where its base held them at its root, so the description's lines are not read for it. Mend: keep the rules at the root as the base holds them, with no core-manifest.md naming another place, and run the check again` };
+  if (at === null && base !== null) return { at, mend: ownMend`the head holds the core's roles/ and floor nowhere as a real folder and file, though its base held them, so the description's lines cannot be read for it. Mend: put the core's copy back as the base held it, each file and folder itself in its place, and run the check again` };
+  if (own && at !== "") return { at: null, mend: ownMend`the head holds the core's rules under ${at}, where its base held them at its root, so the description's lines are not read for it. Mend: keep the rules at the root as the base holds them, with no core-manifest.md naming another place, and run the check again` };
   const apart = readApart(stat ? regular(dir, MANIFEST) : null);
   if (apart) return { at: null, mend: apart };
   return { at, mend: null };
@@ -49,7 +52,7 @@ export function coreHere(dir) {
 // Whether the base is the core's own repository: one that holds its rules at the root, no manifest, and the core's
 // own script (CORE_OWN), as coreItself in core-path.mjs knows it, so that a project's first sync is not read as the core's.
 function ownAt(dir, base) {
-  const tracked = f => whole(spawnSync("git", ["ls-tree", "--name-only", "HEAD^1", "--", f], { cwd: dir, encoding: "utf8" }))?.trim() ?? "";
+  const tracked = f => whole(gitSync(["ls-tree", "--name-only", "HEAD^1", "--", f], { cwd: dir, encoding: "utf8" }))?.trim() ?? "";
   return base === "" && tracked(MANIFEST) === "" && tracked(CORE_OWN) !== "";
 }
 // The mend where the manifest's text, as coreAt reads it whole (so that no reader's bound makes the two agree on
@@ -57,6 +60,6 @@ function ownAt(dir, base) {
 function readApart(text) {
   const read = text === null ? null : readCore(text);
   const named = read === null ? null : read.path ?? DEFAULT, sought = text === null ? null : pathIn(text);
-  if (named !== sought) return read.wrong ? `the head's manifest names the core under ${sought} as this check reads its lines, where core.yml reads its "Core:" line as wrong: ${read.wrong}` : `the head's manifest names the core under ${sought} as this check reads its lines, where its "Core:" line, as core.yml reads it, names ${named}, so the description's lines are not read for it. Mend: write that line once, on a line of its own, as the sync writes it, and run the check again`;
+  if (named !== sought) return read.wrong ? `the head's manifest names the core under ${sought} as this check reads its lines, where core.yml reads its "Core:" line as wrong: ${read.wrong}` : ownMend`the head's manifest names the core under ${sought} as this check reads its lines, where its "Core:" line, as core.yml reads it, names ${named}, so the description's lines are not read for it. Mend: write that line once, on a line of its own, as the sync writes it, and run the check again`;
   return null;
 }
