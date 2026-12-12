@@ -26,7 +26,7 @@ import {
 } from "@amarna/llm";
 import { z } from "zod";
 import { Assert, at, str } from "../../engine/test/support.ts";
-import { IdleSeat } from "./small-world.ts";
+import { IdleSeat, Near } from "./small-world.ts";
 
 const has = (o: unknown, k: string): boolean => typeof o === "object" && o !== null && k in o;
 const props = (body: JsonObject): JsonObject => (at(body, "tools", 0, "input_schema", "properties") as JsonObject | undefined) ?? {};
@@ -43,10 +43,10 @@ function build(
   seed = 3,
   api = new SimulatedApi(),
   courteous = false,
-  only: readonly Power[] | null = null,
+  only: readonly Power[] = Near,
 ): [GameRunner, SimulatedApi, SeatChoices] {
   const c = new SeatChoices();
-  const idle = (p: Power): boolean => only !== null && !only.includes(p);
+  const idle = (p: Power): boolean => !only.includes(p);
   for (const p of AllPowers) c.leaders.set(p, p === "Hatti" || p === "Babylonia" || idle(p) ? "Script" : "Sonnet");
   f(c);
   const state = newGame(seed, newGameConfig({ capMin: 12, capMax: 12, endMedian: 10000 }));
@@ -383,20 +383,28 @@ describe("Who decides (item 6c)", () => {
   });
 
   test("A game with the ladder replays exactly, rungs and audits in its log", async () => {
+    // Two seasons with the neighbouring kings cover orders and an envoy's audience without planning shadow orders for every power.
     const [runner] = build((c) => {
       c.characters = "Haiku";
       c.spending = newSpendingSettings({ auditShare: 0.5 });
     });
-    await play(runner, 6);
+    const turns = 2;
+    await play(runner, turns);
     Assert.notEmpty(runner.log.audits);
     const text = runner.log.toJsonl();
     const log = GameLog.fromJsonl(text);
     Assert.equal(runner.log.audits.length, log.audits.length);
+    // The log writes audits in key order within each turn, regardless of which call finished first.
+    const audits = new Map(log.audits.map((a) => [a.key, a]));
+    Assert.all(runner.log.audits, (a) => Assert.equal(a, audits.get(a.key)));
     const replay = GameRunner.forReplay(log);
-    await replay.prepare();
-    for (let i = 0; i < 6 && (await replay.playTurn()); i++) {}
+    await play(replay, turns);
     Assert.equal(hash(GameStateSchema, runner.state), hash(GameStateSchema, replay.state));
     Assert.equal(runner.log.authorOf(log.decisions.find((d) => d.by?.rung === "small")!.key)!.rung, "small");
+    Assert.contains(log.decisions, (d) => d.by?.rung === "large");
+    for (const { key, by } of runner.log.decisions) {
+      if (by?.rung) Assert.equal(by.rung, replay.log.authorOf(key)?.rung);
+    }
   });
 
   test("The table's choices go into the log header and come back with a continued game", () => {
