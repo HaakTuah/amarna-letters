@@ -4,6 +4,22 @@ import { NameOrder } from "./markup.ts";
 /** Each name's box as last measured, and the view it was measured in (`placeNamesNow`). */
 export type NameBoxes = WeakMap<Element, { key: string; r: DOMRect }>;
 
+// A mark outside the drawing has no boxes (map.css). Keep the city and its pieces in their province's group:
+// a counter can still be in view when its city isn't, since it reaches farther (in-view.ts).
+function rects(e: Element, sel: string): DOMRect[] {
+  if (e.hasAttribute("data-out")) return [];
+  return [...e.querySelectorAll(sel)].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+}
+
+function badgeParts(city: Element): SVGGraphicsElement[] {
+  if (city.hasAttribute("data-out")) return [];
+  // cities() draws concentric circles from the outside in. Even with their strokes, the first encloses all the rest.
+  // A siege's tents stand apart, so measure the full badge there.
+  if (city.classList.contains("besieged")) return [...city.querySelectorAll<SVGGraphicsElement>(".seal, .walls, .cap-ring, .tent")];
+  const outer = city.querySelector<SVGGraphicsElement>(".walls, .cap-ring, .seal");
+  return outer === null ? [] : [outer];
+}
+
 /**
  * Markers never overlap (item 11c++), and names give way to everything drawn over the land (item 11c+). In order of
  * importance (NameOrder), each city is shown with its full badge, its counters, its people and its news where none of
@@ -24,8 +40,6 @@ export function placeNamesNow(view: HTMLElement, labels: ReadonlyMap<string, SVG
   const t0 = performance.now();
   view.querySelector(".map-marks")!.getBoundingClientRect();
   performance.measure("map:names:layout", { start: t0 });
-  const rects = (e: Element, sel: string): DOMRect[] =>
-    [...e.querySelectorAll(sel)].map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
   // A seal's parts with their rims: the box drawn holds only the fill, so it grows by half the stroke, at the scale drawn.
   const perUnit = (x: SVGGraphicsElement, r: DOMRect): number => {
     const b = x.getBBox();
@@ -45,8 +59,8 @@ export function placeNamesNow(view: HTMLElement, labels: ReadonlyMap<string, SVG
     }
     return w;
   };
-  const rimmed = (e: Element, sel: string): DOMRect[] =>
-    [...e.querySelectorAll<SVGGraphicsElement>(sel)].flatMap((x) => {
+  const rimmed = (e: Element): DOMRect[] =>
+    badgeParts(e).flatMap((x) => {
       const r = x.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return [];
       // A drawn figure (a siege's tent, <use>) strokes at its symbol's own scale: under a third of a board unit past its
@@ -86,8 +100,7 @@ export function placeNamesNow(view: HTMLElement, labels: ReadonlyMap<string, SVG
       c,
       // The badge as one box round its seal, rings and a siege's tents: the tents stand apart, and a counter between two
       // of them would still crowd the city.
-      badge: union(rimmed(c, ".seal, .walls, .cap-ring, .tent")),
-      seal: c.querySelector<SVGGraphicsElement>(".seal") ?? undefined,
+      badge: union(rimmed(c)),
       rest: [
         ...(units.get(id) ?? []).flatMap((u) => rects(u, ":scope > .sym")),
         ...(courts.get(id) ?? []).flatMap((e) => rects(e, ".person, .person-more, .news-bg")),
@@ -135,7 +148,7 @@ export function placeNamesNow(view: HTMLElement, labels: ReadonlyMap<string, SVG
   const writes: (() => void)[] = [];
   const off = new Set<Element>();
   for (const f of followed) place(f.rs, null);
-  for (const { id, c, badge, seal, rest } of cityRects) {
+  for (const { id, c, badge, rest } of cityRects) {
     // A city's own markers must not touch each other either (two pieces of news, say), nor its own badge (a siege's tents).
     const own = rest.every((r, i) => !rest.slice(i + 1).some((o) => touch(r, o)) && !badge.some((b) => touch(r, b)));
     if (own && free(badge) && free(rest)) {
@@ -144,7 +157,8 @@ export function placeNamesNow(view: HTMLElement, labels: ReadonlyMap<string, SVG
       continue;
     }
     for (const e of [...(units.get(id) ?? []), ...(courts.get(id) ?? [])]) off.add(e);
-    if (seal === undefined) continue;
+    const seal = c.querySelector<SVGGraphicsElement>(".seal");
+    if (seal === null) continue;
     // The small seal: the seal's own centre, at the size the stylesheet shrinks it to (.city.small, map-uncluttered.css),
     // with its rim, the marked one where its counters gave way or it is besieged.
     const at = seal.getBoundingClientRect();
