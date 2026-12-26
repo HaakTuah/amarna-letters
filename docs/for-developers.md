@@ -16,6 +16,9 @@ Then open <http://localhost:5183>, pick a preset, choose whether to watch or tak
 
 ## Tests and the batch runner
 
+The workflow tests need Git and Bash on your path. To run Vitest directly with `npm test`, run `npm ci` and
+`node core/scripts/install.mjs` first. The second command installs the core's locked YAML reader.
+
 ```bash
 scripts/cloud-setup.sh   # on a fresh cloud machine: the core's Node, the npm packages and Playwright's Chromium, if missing
 scripts/test.sh          # type-check (a local, import or parameter nothing reads fails it), lint (the engine's determinism,

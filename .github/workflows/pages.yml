@@ -24,8 +24,8 @@ jobs:
   # Tests run only where a change can affect them ("The smallest setup that tests the rule" in
   # core/roles/shared/how-to-work.md): notes alone (docs/, .claude/, any .md, but docs/history/, which a test reads) skip them;
   # the build still runs for the preview. The core's copy, which the core tested before a sync brings it, counts only
-  # for what the suites take from it: its Node version runs them all, and its scripts run the type check and the tests
-  # that read them ("copy" below). The rest of the copy does not count (core.yml checks it against the core), nor does
+  # for what the suites take from it. A Node version change selects them all. The scripts and their runtime lock
+  # select the copy job below. The rest of the copy does not count (core.yml checks it against the core), nor does
   # a workflow in which only the pin of a call to a core workflow moved.
   # With no selection, lint, test, copy and browser stay skipped. Only the preview needs a build on drafts.
   changes:
@@ -60,7 +60,7 @@ jobs:
           norm='s#(haaktuah/agent-core/\.github/workflows/[a-z0-9._-]+\.ya?ml@)[0-9a-f]{40}#\1<pin>#Ig'
           own=$(echo "$files" | while IFS= read -r f; do
             case $f in
-              core/.node-version|core/scripts/*) ;;
+              core/.node-version) ;;
               core/*) continue ;;
               .github/workflows/*)
                 # (a file missing on either side, or sed failing, leaves it counted)
@@ -69,8 +69,8 @@ jobs:
             esac
             printf '%s\n' "$f"
           done)
-          code=$(echo "$own" | { grep -v '^core/scripts/' || true; } | awk '/^docs\/history\// || !/^(docs\/|\.claude\/)|\.md$/' | { grep -c . || true; })
-          copy=$(echo "$own" | { grep -c '^core/scripts/' || true; })
+          code=$(echo "$own" | awk '/^docs\/history\// || !/^(docs\/|\.claude\/)|\.md$/' | { grep -c . || true; })
+          copy=$(echo "$files" | grep -c -e '^core/scripts/' -e '^core/\.packages/package-lock\.json$' || true)
           echo "code=$([ "$code" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "copy=$([ "$code" -eq 0 ] && [ "$copy" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           # What the app bundles and draws: the app, the packages it bundles (the map and its names live in the engine),
@@ -119,9 +119,7 @@ jobs:
       - run: node core/scripts/install.mjs
       - run: npx --no-install vitest run --shard=${{ matrix.shard }}/4
 
-  # A change to the core's scripts alone, as a sync brings: only what reads them, the type check (a test's import of
-  # one takes its types from the copy) and the tests that name core/scripts/, where the whole suite would test again
-  # what no line of the game changed.
+  # For changes confined to the core's scripts or their runtime lock, check types and the tests that use the copy.
   copy:
     needs: changes
     if: needs.changes.outputs.copy == 'true'

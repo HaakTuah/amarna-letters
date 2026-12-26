@@ -1,11 +1,16 @@
 // #1099. Draft previews must leave verification expected. A ready check needs all work the change selects.
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { expect, it } from "vitest";
 
 const load = createRequire(import.meta.url);
 const { parseYaml } = load("../../../core/scripts/parse-yaml.mjs");
-const { fill, holds } = load("../../../core/scripts/workflow-expressions.mjs");
+const { gitExec } = load("../../../core/scripts/git-entry.mjs");
+const { gitEnv } = load("../../../core/scripts/revision.mjs");
+const { RETRIED } = load("../../../core/scripts/removal-retries.mjs");
+const { absolutePath, fill, holds, runWorkflow } = load("../../../core/scripts/workflow-run.mjs");
 const pages = parseYaml(readFileSync(new URL("../../../.github/workflows/pages.yml", import.meta.url), "utf8"), { strict: true });
 const { jobs } = pages;
 const ok = { failed: false };
@@ -46,6 +51,42 @@ it("starts fresh verification at readiness and later pushes, keeping previews an
   }
   expect(group(main)).not.toBe(group(open[0]));
   expect(jobs.test.strategy.matrix.shard).toEqual([1, 2, 3, 4]);
+});
+
+const lock = "core/.packages/package-lock.json";
+const idle = { code: "false", copy: "false", web: "false" };
+const copy = { ...idle, copy: "true" };
+it.each([
+  { files: ["docs/notes.md", "core/.packages/parser/package-lock.json"], want: idle },
+  { files: ["core/scripts/parse-yaml.mjs"], want: copy },
+  { files: [lock], want: copy },
+  { files: [lock, "core/.packages/package.json", "core-manifest.md"], want: copy },
+  { files: [lock, "src/web/src/app.ts"], want: { code: "true", copy: "false", web: "true" } },
+])("selects the required checks for $files", ({ files, want }) => {
+  // Run just the changes job's own shell against an isolated checkout.
+  const repo = mkdtempSync(resolve(tmpdir(), "amarna-pages-"));
+  try {
+    const base = gitEnv({ PATH: absolutePath(process.env.PATH ?? process.env.Path), HOME: repo, GIT_CEILING_DIRECTORIES: dirname(repo) });
+    const git = (...args: string[]) => gitExec(args, { cwd: repo, env: base });
+    const commit = () => git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture", "--allow-empty");
+    git("init", "-q", "-b", "main");
+    commit();
+    for (const file of files) {
+      const path = join(repo, file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "changed\n");
+    }
+    git("add", "-A");
+    commit();
+    const [job] = runWorkflow(JSON.stringify({ jobs: { changes: jobs.changes } }), {
+      github: { ...main.github, event: { before: "HEAD^" } }, base, temp: repo,
+      workspace: () => repo, uses: { "actions/checkout": () => {} },
+    });
+    expect(job.passed, job.steps.at(-1)?.out).toBe(true);
+    expect(job.declared).toEqual(want);
+  } finally {
+    rmSync(repo, { recursive: true, force: true, ...RETRIED });
+  }
 });
 
 it("requires exactly the selected work, including the actual browser step for app changes", () => {
@@ -93,5 +134,8 @@ it("requires exactly the selected work, including the actual browser step for ap
       expect(accepted({ ...needs, changes })).toBe(false);
     }
     expect(accepted({ ...needs, browser: success })).toBe(false);
+    const absent = { outcome: "skipped" };
+    const missing = fill(browser.outputs.proof, { steps: { smoke: absent, unaffected: absent } }, ok);
+    expect(accepted({ ...needs, browser: { ...success, outputs: { proof: missing } } })).toBe(false);
   }
 });
