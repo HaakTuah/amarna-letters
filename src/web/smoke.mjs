@@ -1,12 +1,14 @@
 // The web app's smoke test: builds nothing itself; serves dist/ (after `npm run build`), opens it in Chromium at a desktop
 // and a phone size, plays script kings for a few seasons and a human seat for one, and fails on any page error.
+// Last line: yes
+// Done: Stop publication if the built page or worker fails the connect-src probe, either viewport fails its checks, or the human turn fails.
 //   node src/web/smoke.mjs [--shots <dir>]
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beginScriptGame } from "./script-game.mjs";
+import { beginScriptGame, browserStep } from "./script-game.mjs";
 
 // Playwright is the machine's own (cloud sessions have it installed globally), not a dependency of the project.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -85,15 +87,16 @@ const slowMotion = (p) =>
  * And markers never overlap (item 11c++): no marker shown may touch another, a city's badge its own counters included.
  */
 async function namesClear(p, name) {
-  await p.evaluate(() => document.querySelector('[aria-label="Show the whole map"], [aria-label="Back to where you were"]')?.click());
-  if (await p.$('[aria-label="Back to where you were"]')) await p.evaluate(() => document.querySelector('[aria-label="Back to where you were"]').click());
-  await p.evaluate(() => document.querySelector('[aria-label="Show the whole map"]')?.click());
+  await browserStep(`${name}, Show the whole map or Back to where you were`, () => p.evaluate(() => document.querySelector('[aria-label="Show the whole map"], [aria-label="Back to where you were"]')?.click()));
+  if (await browserStep(`${name}, find Back to where you were`, () => p.$('[aria-label="Back to where you were"]')))
+    await browserStep(`${name}, Back to where you were`, () => p.evaluate(() => document.querySelector('[aria-label="Back to where you were"]').click()));
+  await browserStep(`${name}, Show the whole map`, () => p.evaluate(() => document.querySelector('[aria-label="Show the whole map"]')?.click()));
   let first = null;
   for (let step = 0; step < 8; step++) {
-    if (step > 0) await p.evaluate(() => document.querySelector('[aria-label="Zoom in"]').click());
-    await p.waitForTimeout(300);
-    await still(p);
-    const bad = await p.evaluate(() => {
+    if (step > 0) await browserStep(`${name}, Zoom in (step ${step})`, () => p.evaluate(() => document.querySelector('[aria-label="Zoom in"]').click()));
+    await browserStep(`${name}, wait after zoom step ${step}`, () => p.waitForTimeout(300));
+    await browserStep(`${name}, wait for map transitions to finish at zoom step ${step}`, () => still(p));
+    const bad = await browserStep(`${name}, measure names and markers at zoom step ${step}`, () => p.evaluate(() => {
       const touch = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
       const names = [...document.querySelectorAll(".labels g[data-label]")]
         .map((g) => ({ id: g.dataset.label, t: g.querySelector("text") }))
@@ -133,7 +136,7 @@ async function namesClear(p, name) {
       });
       const small = document.querySelectorAll(".cities .city.small").length;
       return { zoom: document.querySelector(".mapview").dataset.zoom, shown: names.length, markers: markers.length, small, out: out.slice(0, 5), crowded: crowded.slice(0, 5), many: crowded.length };
-    });
+    }));
     if (bad.out.length > 0) failures.push(`${name}: at zoom ${bad.zoom}, names overlap: ${bad.out.join("; ")}`);
     if (bad.crowded.length > 0) failures.push(`${name}: at zoom ${bad.zoom}, ${bad.many} markers touch: ${bad.crowded.join("; ")}`);
     // Zoomed in, the badges and counters come back: fewer small seals and more markers than on the whole board.
@@ -155,28 +158,28 @@ async function openingDrawn(p) {
 }
 
 async function playSeason(p, name) {
-  const before = await seasons(p);
+  const before = await browserStep(`${name}, read the Season slider before Play one season`, () => seasons(p));
   try {
-    await p.click('button[aria-label="Play one season"]');
-    await p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 });
+    await browserStep("click", () => p.click('button[aria-label="Play one season"]'));
+    await browserStep("wait for the Season slider to advance", () => p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 }));
   } catch (e) {
     const phase = await p.locator(".when .phase").textContent({ timeout: 1000 }).catch(() => null);
-    throw new Error(`${name}, Play one season from ${before}: ${phase ?? "phase unavailable · "}${e.message}`);
+    throw new Error(`${name}, Play one season from ${before}: ${phase ?? "phase unavailable · "}${e.message}`, { cause: e });
   }
 }
 
 async function watch(viewport, name) {
-  const p = await page(viewport, name);
-  await p.goto(root);
-  await beginScriptGame(p);
-  await p.waitForSelector(".game .timebar", { timeout: 60000 });
-  await openingDrawn(p);
-  await shot(p, `${name}-start`);
+  const p = await browserStep(`${name}, create the game page`, () => page(viewport, name));
+  await browserStep(`${name}, load the landing page`, () => p.goto(root));
+  await beginScriptGame(p, { name });
+  await browserStep(`${name}, wait for the opening timebar`, () => p.waitForSelector(".game .timebar", { timeout: 60000 }));
+  await browserStep(`${name}, wait for the opening map's courts and name placement after map:life`, () => openingDrawn(p));
+  await browserStep(`${name}, take the opening screenshot`, () => shot(p, `${name}-start`));
   await namesClear(p, `${name}, the opening`);
   // Part D: the season's ground lies under the realms' colours, and both under the relief, so no border is drawn over by it.
-  const order = await p.evaluate(() => [...document.querySelectorAll(".mapzoom > svg.map")].map((x) => x.classList[1]).join(" "));
+  const order = await browserStep(`${name}, read map layer order`, () => p.evaluate(() => [...document.querySelectorAll(".mapzoom > svg.map")].map((x) => x.classList[1]).join(" ")));
   if (!/map-lower map-ground map-realms map-relief/.test(order)) throw new Error(`${name}: the map's drawings are out of order: ${order}`);
-  await slowMotion(p);
+  await browserStep(`${name}, slow down map transitions`, () => slowMotion(p));
   const t0 = Date.now();
   for (let i = 0; i < 4; i++) await playSeason(p, name);
   report.push(`${name}: 4 script seasons in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -218,13 +221,12 @@ async function watch(viewport, name) {
   await p.getByRole("button", { name: "Stop following" }).click();
   await p.getByRole("button", { name: "Provinces", exact: true }).click();
   await p.locator(".prow").first().click();
-  await p.getByRole("button", { name: "Season", exact: true }).click();
-  // History: one season back, then the replay control.
-  await p.click('button[aria-label="One season back"]');
-  await p.waitForSelector(".hist");
-  await p.getByRole("button", { name: "Standings", exact: true }).click();
-  await p.waitForTimeout(300);
-  await p.click(".tb.now");
+  await browserStep(`${name}, open Season before history`, () => p.getByRole("button", { name: "Season", exact: true }).click());
+  await browserStep(`${name}, click One season back`, () => p.click('button[aria-label="One season back"]'));
+  await browserStep(`${name}, wait for the History label`, () => p.waitForSelector(".hist"));
+  await browserStep(`${name}, open Standings in History`, () => p.getByRole("button", { name: "Standings", exact: true }).click());
+  await browserStep(`${name}, wait for Standings in History`, () => p.waitForTimeout(300));
+  await browserStep(`${name}, click Back to now`, () => p.click(".tb.now"));
   // No error leaves a white page (item 17a): an error uncaught on the page shows the error screen, with the seed and the
   // season in its report, and "Back to the game" returns to the game as it was.
   await p.evaluate(() => window.dispatchEvent(new ErrorEvent("error", { error: new Error("smoke: a planted error"), message: "smoke: a planted error" })));
