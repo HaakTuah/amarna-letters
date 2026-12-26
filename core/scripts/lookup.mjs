@@ -25,6 +25,12 @@
 // token, for the packages the project names itself alone (at most GITHUB_MOST), so the hour's limit is never reached.
 // Node's own modules; run by the licence workflow (npm and PyPI) and the NuGet workflow (--nuget).
 //
+// Last line: yes.
+// Done: refuse new packages the registry cannot verify as existing and at least YOUNG days old, new or changed
+// npm lock entries without a registry source or integrity, except entries held by a bundle or the project's own
+// packed file, and PyPI hashes the registry does not list for the pinned version on new packages or changed lines
+// of held packages.
+//
 //   node core/scripts/lookup.mjs <the licence check's config> [--nuget]
 import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import path, { posix } from "node:path";
@@ -37,6 +43,7 @@ import { reach } from "./reach.mjs";
 import { copyAside, projectAt } from "./core-path.mjs";
 import { MIB, readOwn } from "./own-read.mjs";
 import { asShown, guard, saysMend } from "./mend.mjs";
+import { EDGE_KINDS as KINDS, NPM_NAME, npmEntries } from "./npm-lock.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { own as ownMend } from "./own-mend.mjs";
@@ -49,9 +56,6 @@ const NPM = "https://registry.npmjs.org/";
 const registryOf = (nuget) => `${nuget ? "NuGet" : "the npm"} registry`;
 const NUGET = "https://api.nuget.org/v3/registration5-gz-semver2/";
 const NUGET_PAGES = 100;
-// (a name as npm's registry gives one, an old one in capitals too: at most a scope and a name, nothing an address reads)
-const NPM_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/iu;
-const KINDS = ["dependencies", "optionalDependencies", "peerDependencies"];
 // (any sign-in cut out before the text is cut short, so an "@" past the cut still ends it: floor rule 1)
 export const said = (value) => asShown(noSignInWhole(String(value)).slice(0, 200));
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -66,8 +70,7 @@ function parsed(text, lockPath) {
 
 /** The packages of an npm lock file's text that npm's registry gives: each { name, version, path, direct, brings }. */
 export function npmPackages(text, lockPath) {
-  const lock = parsed(text, lockPath), packages = lock?.packages;
-  if (!packages || typeof packages !== "object" || Array.isArray(packages)) throw new Error(ownMend`${lockPath} holds no "packages". Mend: write it anew with npm, version 7 or later: its install, given --package-lock-only`);
+  const packages = npmEntries(lockPath, () => text);
   const own = new Set(Object.keys(packages).filter((p) => !lockInstalled(p)));
   // (what the project's own packages ask for, their development dependencies too, it names itself; what an installed
   // package asks for, its development dependencies left out, it brings)
@@ -161,23 +164,31 @@ export function nugetPackages(text, lockPath) {
 
 // ---- What is new
 
-/** The packages of `head` (lists of packages, one for each lock file) whose name no list of `base` holds, one for each
- *  name, its lock file named: npm's names as written, NuGet's in any case. */
-export function newPackages(head, base, nuget = false) {
+// Each entry no list of the base holds, without copying it: PyPI needs the names before it checks the graph.
+function* newEntries(head, base, nuget) {
   // (an entry from elsewhere than the registry is kept apart from one of the same name the registry gives, so that it
   // never stands in for the one the lookup asks of)
   const key = (p) => `${nuget ? p.name.toLowerCase() : p.name}${p.from ? "\u0000from" : ""}`;
   // (a registry name is held only by the base's registry entry: a name the base took from git, which the pull request
   // now takes from the registry, may be another publisher's package, and is looked up)
-  const held = new Set(base.flat().map(key)), out = new Map();
+  const held = new Set(base.flat().map(key));
   for (const [lockPath, packages] of head) for (const p of packages) {
-    if (held.has(key(p))) continue;
-    const was = out.get(key(p));
+    const id = key(p);
+    if (!held.has(id)) yield { id, lockPath, p };
+  }
+}
+
+/** The packages of `head` (lists of packages, one for each lock file) whose name no list of `base` holds, one for each
+ *  name, its lock file named: npm's names as written, NuGet's in any case. */
+export function newPackages(head, base, nuget = false) {
+  const out = new Map();
+  for (const { id, lockPath, p } of newEntries(head, base, nuget)) {
+    const was = out.get(id);
     // (a package of PyPI's keeps the hashes of each file that names it, each held to PyPI's list: #1368, point 1; one
     // list for each name, added to in place, so a name given any number of times is kept in one pass)
     const lines = p.hashes ? (was?.lines ?? []) : was?.lines;
     if (p.hashes) lines.push({ lockPath, version: p.version, hashes: p.hashes });
-    if (!was || (p.direct && !was.direct)) out.set(key(p), { ...p, lockPath, ...(lines && { lines }) });
+    if (!was || (p.direct && !was.direct)) out.set(id, { ...p, lockPath, ...(lines && { lines }) });
     else if (lines) was.lines = lines;
   }
   return [...out.values()];
@@ -293,11 +304,24 @@ const brought = (p) => (p.by ?? []).map(said).join(", ");
 // Where a package was first published under YOUNG days before `now`, what is wrong and its mend: for one the project
 // names, take another or wait; for one another brings, hold what brings it or take a version of that which does not.
 function tooYoung(p, facts, now) {
-  const age = Math.floor((now - facts.first) / DAY), until = day(facts.first + YOUNG * DAY), by = brought(p);
+  const age = Math.floor((now - facts.first) / DAY);
+  // Round only the advice up to the first UTC midnight at or after the cutoff.
+  const until = `${day(Math.ceil((facts.first + YOUNG * DAY) / DAY) * DAY)} at 00:00 UTC`, by = brought(p);
   if (age >= YOUNG) return null;
   const mend = p.direct ? `take a package that does the job and was first published ${YOUNG} days ago or more, or wait until ${until} to add this one`
     : `hold the change that brings it${by ? ` (to ${by})` : ""} until ${until}, or take a version of ${by || "what brings it"} that does not bring it`;
   return ownMend`first published ${day(facts.first)}, ${age} days ago, under the ${YOUNG} days floor rule 15 asks. Mend: ${mend}`;
+}
+
+// Share the three-name limit across both reasons a parent did not bear out its "# via" line.
+function viaNote(p) {
+  if (!p.unborne?.length) return "";
+  const absent = [], unread = [], reasons = [];
+  for (const name of p.unborne.slice(0, 3)) (p.unread?.has(name) ? unread : absent).push(said(name));
+  if (absent.length) reasons.push(`${absent.join(", ")}, which PyPI does not list as requiring it at the version the file holds`);
+  if (unread.length) reasons.push(`${unread.join(", ")}, which PyPI could not be read for`);
+  if (p.unborne.length > 3) reasons.push("and more");
+  return ` (its "# via" names ${reasons.join("; ")})`;
 }
 
 // What the review is shown of one package, GitHub asked only of one the project names, and of GITHUB_MOST at most.
@@ -307,8 +331,8 @@ async function described(p, facts, now, { get, nuget, github }) {
   if (p.direct && facts.repo?.owner) repo += github.asked++ < GITHUB_MOST ? await onGitHub(facts.repo, p.name, get, nuget || p.pypi) : `, GitHub not asked: past the ${GITHUB_MOST} packages a lookup asks of it`;
   const brings = p.brings === null ? "what it brings, its lock file does not say" : p.brings === undefined ? "what it brings, too many paths to count"
     : `brings ${p.brings} package${p.brings === 1 ? "" : "s"} with it`;
-  const unborne = p.unborne?.length ? ` (its "# via" names ${p.unborne.slice(0, 3).map(said).join(", ")}${p.unborne.length > 3 ? " and more" : ""}, which PyPI does not list as requiring it at the version the file holds)` : "";
-  return `${p.direct ? `named by the project${unborne}` : `brought by ${brought(p) || "another"}`}; first published ${day(facts.first)} (${age} days ago); last release ${day(facts.last)}; repository ${repo}; published by ${said(facts.publisher)}; ${brings}; provenance: ${said(facts.provenance)}${facts.note ? `; ${said(facts.note)}` : ""}`;
+  const fallback = p.pypi && p.by === undefined ? "another (too many paths to list)" : "another";
+  return `${p.direct ? `named by the project${viaNote(p)}` : `brought by ${brought(p) || fallback}`}; first published ${day(facts.first)} (${age} days ago); last release ${day(facts.last)}; repository ${repo}; published by ${said(facts.publisher)}; ${brings}; provenance: ${said(facts.provenance)}${facts.note ? `; ${said(facts.note)}` : ""}`;
 }
 
 // What the registry says of the package: its facts, { missing } where it has no such package, or, on NuGet where the
@@ -443,8 +467,9 @@ function pypiLists(config, root, base, baseConfig) {
 // PyPI's part of the lookup, from its `lists`: `fresh`, the packages new to the project, each "# via" parent of one held
 // to what PyPI lists that parent as requiring at the version its file holds (#1388, point 2); and `changed`, the lines
 // the pull request adds or changes of a package its base held, whose hashes alone are compared with PyPI's (point 1).
-async function pypiNew(lists, get) {
-  const names = new Set(newPackages(lists.head, lists.base).map((p) => p.name));
+export async function pypiNew(lists, get) {
+  const names = new Set();
+  for (const { p } of newEntries(lists.head, lists.base, false)) names.add(p.name);
   // (each parent a new package's line names, at each version its file holds it, asked of PyPI once)
   const asked = new Map();
   for (const [, packages] of lists.head) {
@@ -453,8 +478,15 @@ async function pypiNew(lists, get) {
   }
   await pool([...asked.keys()], 8, async (k) => { const [name, version] = k.split("\u0000"); asked.set(k, await pypiRequires(name, version, get)); });
   const head = lists.head.map(([f, packages]) => {
-    const versions = versionsOf(packages);
-    return [f, pypiGraphed(packages, (parent, child) => !names.has(child) || (versions.get(parent) ?? []).some((v) => asked.get(`${parent}\u0000${v}`)?.has(child)))];
+    const versions = versionsOf(packages), unread = new Set();
+    // Any version can confirm an edge. A negative answer needs every version in this file.
+    const checked = pypiGraphed(packages, (parent, child) => !names.has(child) || (versions.get(parent) ?? []).some((v) => {
+      const requirements = asked.get(`${parent}\u0000${v}`);
+      if (!requirements || requirements.unread) unread.add(parent);
+      return requirements?.has(child);
+    }));
+    for (const p of checked) if (p.unborne.length) Object.assign(p, { unread });
+    return [f, checked];
   });
   return { fresh: newPackages(head, lists.base), changed: changedLines(head, lists.held, names) };
 }

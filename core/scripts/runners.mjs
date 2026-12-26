@@ -1,5 +1,5 @@
-// Where a project's tests run and who pays for them (tasks/tests.md, "The slow suites run once per batch, wherever
-// they run"; #733, point 6), read and never asked (the core's core-changes/rules.md, "What can be read is never asked or
+// Where a project's tests run and who pays for them (tasks/test-runs.md, "The slow suites run once per batch, wherever
+// they run"; #733, point 6), read and never asked (tasks/rules.md, "What can be read is never asked or
 // declared"). From the project's workflows (.github/workflows/, a folder that is no link, each a file of bytes of at
 // most LONGEST bytes that leads nowhere outside the checkout; what is not is said not read) it reads the jobs on a pull
 // request or a push that start a suite through the shape check (`shape.mjs ... --suite`), as every suite is started, and the runner each takes
@@ -27,10 +27,12 @@ import { ghApi } from "./labels.mjs";
 import { coreOwn, override } from "./merge-line.mjs";
 import { ownText, readOwn } from "./own-read.mjs";
 import { MANIFEST, rulesFile } from "./core-path.mjs";
+import { slotChoice } from "./manifest-rows.mjs";
 import { loadSync } from "./packages.mjs";
 import { started } from "./started.mjs";
 import { LONGEST } from "./yaml-keys.mjs";
 import { own } from "./own-mend.mjs";
+import { writtenOut } from "./reading.mjs";
 
 const WHERE = ["hosted", "self-hosted", "local"];
 const ON = ["pull_request", "pull_request_target", "push", "merge_group"];
@@ -174,7 +176,7 @@ function unseen(job, read, seen) {
 // A workflow's jobs, as a list; none where it holds no mapping of them.
 const jobsOf = wf => (wf?.jobs && typeof wf.jobs === "object" ? Object.values(wf.jobs) : []);
 
-// The platforms of the host's runners a job runs on, each once, as `linux`, `windows` or `macos` (tasks/tests.md, "The
+// The platforms of the host's runners a job runs on, each once, as `linux`, `windows` or `macos` (tasks/test-runs.md, "The
 // slow suites run once per batch, wherever they run"; #2216), read exactly: its runs-on the host's own labels, or
 // `${{ matrix.<key> }}` whose values the matrix lists plainly, an `include` a list and no `exclude`; null where it
 // runs on a runner of the owner's own or one not read so, as a matrix an expression chooses by the event.
@@ -188,8 +190,8 @@ export function platformsOf(job) {
 
 // The manifest's row *test runners*, or undefined where none holds a value it takes.
 export function runnersRow(manifest) {
-  const m = /^\|[ \t]*\*test runners\*[ \t]*\|[ \t]*`([a-z-]+)`/mu.exec(String(manifest ?? ""));
-  return m && WHERE.includes(m[1]) ? m[1] : undefined;
+  const runner = slotChoice(manifest, "test runners", { closingPipe: false });
+  return WHERE.includes(runner) ? runner : undefined;
 }
 
 // Whether the repository is private, as the host says: true, false, or null where it did not answer.
@@ -217,6 +219,21 @@ const PLACES = { hosted: "the host's runners", "self-hosted": "a runner of the o
 const WHEN = { merge: "on each pull request, before its merge, every merge going live (the manifest's *users get*, `merges` where no row says)", hourly: "once an hour, where it moved", nightly: "once a night, where it moved", release: "before each release, on that computer" };
 
 // The lines that say what was read, and from where.
+const WORKFLOW_NAME_LIMIT = 60;
+function shortWorkflowName(file) {
+  const name = oneLine(file), full = writtenOut(name);
+  if (full.length <= WORKFLOW_NAME_LIMIT) return full;
+
+  // Leave room for the ellipsis and append each displayed character whole.
+  let prefix = "";
+  for (const character of name) {
+    const piece = writtenOut(character);
+    if (prefix.length + piece.length >= WORKFLOW_NAME_LIMIT) break;
+    prefix += piece;
+  }
+  return `${prefix}…`;
+}
+
 function saidOf(s, priv, unread) {
   const whereBy = s.whereRow ? `, as the manifest's row *test runners* says (read: ${s.whereRead})` : "";
   const paidBy = s.billedRow ? ", as the manifest's row *billed minutes* says"
@@ -226,7 +243,7 @@ function saidOf(s, priv, unread) {
   const mend = s.unlisted ? "; mend: run this script from the project's root, and there make .github/workflows a folder of the checkout's own that can be listed, not a link"
     : s.unreadFiles ? `; mend: make each workflow named below a file of the checkout's own, not a link that leads out of it, of at most ${LONGEST} bytes, whose YAML parses` : "";
   return [`where the tests run: ${PLACES[s.where]}${whereBy}${s.unknown && !s.whereRow ? ` (${why}, so taken as the owner's own${mend})` : ""}`, `who pays: ${s.billed ? "minutes billed" : "the host's free minutes"}${paidBy}`,
-    ...unread.length ? [`workflows not read: ${unread.map(f => oneLine(f).slice(0, 60)).join(", ")}`] : []];
+    ...unread.length ? [`workflows not read: ${unread.map(shortWorkflowName).join(", ")}`] : []];
 }
 
 // The floor rule 18 advice for a public repository whose jobs may run on a runner of the owner's own, or null.
@@ -240,7 +257,7 @@ function adviceOf(w, priv) {
 }
 
 // Where the tests run, who pays and how often the slow suites run: { where, billed, cadence, said, when, advice }.
-export function read({ repo, dir = ".github/workflows", manifest = null, gh = ghApi, parse }) {
+export function read({ repo, dir = ".github/workflows", manifest = null, gh = ghApi, parse = undefined }) {
   const w = workflowsIn(dir, parse), priv = privateOf(repo, gh), s = settled(w, priv, manifest);
   // (where every merge goes live, each merge is a release: the slow suites run before it, on its pull request)
   const users = override(manifest, "users get", ["merges", "releases"]) ?? "merges";
@@ -257,8 +274,8 @@ export function main(argv, { gh = ghApi, say = console.log } = {}) {
   const manifest = rulesFile() === MANIFEST ? readOwn(MANIFEST) : coreOwn();
   const r = read({ repo, manifest, gh });
   say([`Where ${repo}'s tests run and who pays:`, ...r.said.map(s => `- ${s}`),
-    r.cadence === "merge" ? `The slow and platform suites run ${r.when}, and in full before each release (the core's tasks/tests.md).`
-      : `A pull request runs the fast suites its change reaches; the slow and platform suites run at the default branch's newest commit ${r.when}, and in full before each release (the core's tasks/tests.md).`,
+    r.cadence === "merge" ? `The slow and platform suites run ${r.when}, and in full before each release (the core's tasks/test-runs.md).`
+      : `A pull request runs the fast suites its change reaches; the slow and platform suites run at the default branch's newest commit ${r.when}, and in full before each release (the core's tasks/tests.md and tasks/test-runs.md).`,
     ...r.advice ? [r.advice] : []].join("\n"));
   return 0;
 }

@@ -11,8 +11,7 @@
 // files, the lines), read with it. Each check's own test reads its failures here (tests/mend-test.mjs holds that it
 // does). A check's entry runs through guard(), so that an error it did not catch fails with its mend too (#1140, point
 // 1); and a mend that names a script to run (`node <path>`) names one that is there from the folder the check ran in,
-// where the caller gives that folder, or else the process's own (point 3; #1488). Node's own modules, guards.mjs and
-// started.mjs beside it.
+// where the caller gives that folder, or else the process's own (point 3; #1488).
 //
 //   import { guard, mended, unmended } from "./mend.mjs";
 //   if (guard(import.meta.url)) { ... }      (a check's entry, in place of started())
@@ -21,8 +20,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { logged, loggedAlone, loggedCause, markers, noSignInWhole, unmarked, unmarkedEnd, visible } from "./guards.mjs";
-import { fields, isFile, markOf, own, ownMendOf } from "./own-mend.mjs";
+import { Worker } from "node:worker_threads";
+import { localReport, logged, loggedAlone, loggedCause, markers, noSignInWhole, unmarked, unmarkedEnd, visible } from "./guards.mjs";
+import { fields, isFile, markOf, own, ownMendOf, ownParts } from "./own-mend.mjs";
 import { started } from "./started.mjs";
 
 export const MEND = "Mend: ";
@@ -58,6 +58,16 @@ export const saysMend = text => SAID.test(mendOf(text) ?? "");
  *  and holding no marker, nor a "mend" at its end, or one written right to left at its start, that the check's own
  *  colon beside it would make one (guards.mjs, unmarkedEnd), so the line's one mend is the check's. */
 export const asShown = text => unmarkedEnd(logged(text));
+/** Why a reading failed, for a line of a report that says it was not read: the failure's cause (cut at 300 characters) and,
+ *  where the check's own tag recorded a mend for them (own-mend.mjs, ownParts), "; to read it: " and that mend whole,
+ *  as one shown line (asShown); words with no mend so recorded give none, whatever they show. */
+export function unreadWhy(error) {
+  // (the mend is the tag's record alone, never a split of the words at a ". Mend: ", which a value they show may hold; an
+  // error that crossed the parser's thread has its record written again here, parser.mjs, failedWith)
+  const text = String(error?.message ?? error), { what, mend } = ownParts(text);
+  const flat = s => s.replace(/\s+/gu, " ").trim();
+  return asShown(flat(what).slice(0, 300) + (mend === null ? "" : "; to read it: " + flat(mend)));
+}
 /** A failure line with each control and format character it holds as an escape (guards.mjs, visible), so what it shows
  *  is what it holds, and, where it holds more than one marker, each quoted (unmarked) and a mend of its own naming the
  *  script that printed it, so no marker of a project's text stands as the check's: any other line as it stands. */
@@ -145,6 +155,45 @@ export function named(url) {
   return (rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel) ? rel : file).replace(/\\/gu, "/");
 }
 
+// Under Stop the shell still has its own work and deadline. Leave only a check name
+// and its keys, never a lookup. The hook puts the file's own identity in its
+// fresh name. Never create, truncate or follow a link at an environment path.
+function quickReport(script, report) {
+  const file = process.env.CORE_QUICK_RULES;
+  if (!file || !path.isAbsolute(file) || /^[\\/]{2}/u.test(file)) return;
+  const name = path.basename(file);
+  if (!/^quick-[0-9a-f]{32}-\d+-\d+$/u.test(name) || !fs.lstatSync(file).isFile()) return;
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n || !name.endsWith(`-${stat.dev}-${stat.ino}`)) return;
+    if (process.getuid && (stat.uid !== BigInt(process.getuid()) || stat.mode & 0o077n)) return;
+    const data = JSON.stringify([script, report]) + "\n";
+    if (Buffer.byteLength(data) <= 256 * 1024) fs.writeSync(fd, data, 0);
+  } finally { fs.closeSync(fd); }
+}
+
+// An exit handler cannot await the printer's rule lookup, and some checks call process.exit
+// directly. Let a worker do it within five seconds, only for a failed check beside this file.
+// No check's status depends on the explanation, even on a partial copy.
+function localRules(url) {
+  const worker = new URL("./local-rule.mjs", import.meta.url);
+  if (markOf() || isFile(2) || process.env.CORE_LOCAL_RULES === "off" || new URL(".", url).href !== new URL(".", worker).href) return;
+  let failed = false;
+  process.once("exit", code => {
+    if (!code || !failed || localReport === "[]" || !fs.existsSync(worker)) return;
+    try {
+      const script = fileURLToPath(url), report = localReport ?? null;
+      if (process.env.CORE_LOCAL_RULES === "quick") return quickReport(script, report);
+      const signal = new Int32Array(new SharedArrayBuffer(4));
+      const workerData = { signal, script, report };
+      new Worker(worker, { workerData, execArgv: [] }).unref();
+      Atomics.wait(signal, 0, 0, 5000);
+    } catch { /* No change to the failure. */ }
+  });
+  return line => { failed ||= FAILURE.test(line); };
+}
+
 // A check's entry: whether its file was started by itself (as started() of started.mjs says), and, where it was, an
 // error it does not catch, thrown or rejected, ends it with the failure unknown() words and exit code 1, never Node's
 // own trace. The script is named by its path from the folder it runs in, as a mend names it.
@@ -153,7 +202,7 @@ export function guard(url) {
   if (!started(url)) return false;
   if (guarded) return true;
   guarded = true;
-  const script = named(url);
+  const script = named(url), note = localRules(url);
   // (with no printer above it, each line it prints, to its output or its errors, as defused() writes it, so a failure
   // that shows a project's text holding a mend's marker gives the check's own mend or one of its own, never the planted
   // one; under the printer the mend is the check's own field, marked as own-mend.mjs writes it, and the printer defuses
@@ -162,7 +211,7 @@ export function guard(url) {
     if (markOf() && !isFile(stream.fd)) continue;
     const write = stream.write.bind(stream);
     stream.write = (chunk, ...rest) => write(typeof chunk === "string" || Buffer.isBuffer(chunk)
-      ? String(chunk).split("\n").map(l => defused(l, script)).join("\n") : chunk, ...rest);
+      ? String(chunk).split("\n").map(l => { note?.(l); return defused(l, script); }).join("\n") : chunk, ...rest);
   }
   const stop = error => {
     try { process.stderr.write(`${unknown(script, error)}\n`); } catch { /* the line cannot be written: the exit code still says it */ }

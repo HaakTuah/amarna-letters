@@ -66,12 +66,14 @@ The index, and how an item is written: `archive/instructions.md`.
      owner state something about the set-up that another owner would never say. It stands behind the mark on each slot
      of the README's table, the owner's account read where a person's account holds the repository, and the tools a
      project's record shows read before the core's default.
+     Changed by: #2697.2.
 
 249. **15 November 2026**, #303. A rule joins the core only where an agent can carry it out and it makes the product
      better or sturdier, and only from a standing word; each names the number it should lower and the outcome it
      stands for, proof is sized to what a thing costs others, and the rules are pruned by those numbers every two
      months and at each new generation of model, the owner deciding which go: the owner chose to start wide and cut
      back by what makes a difference, and an unneeded rule costs every session that reads it.
+     Changed by: #2407.
 
 250. **16 November 2026**, #412, a case of #481. A posted security review counts from each person the host lets write
      to the repository, read from its rights each run, rather than from a list of a team's owners kept beside them,
@@ -108,7 +110,7 @@ The index, and how an item is written: `archive/instructions.md`.
      sorting was done at once: the owner, asking how far the core's rules are enforced, learned that 189 of its 310
      rules were held by being read alone, the kind a study found followed at more cost with no gain. It stands behind
      the order of the pruning's list and `reports/unheld.json`.
-     Changed by: #887.
+     Changed by: #887, #2407.
 
 255. **16 November 2026**, #486, points 6 to 8 and 11. A job a maintained package does is done by it, in all code, a job
      on a format or language someone else defines first; a session searches before it writes more than about 50 lines
@@ -118,6 +120,7 @@ The index, and how an item is written: `archive/instructions.md`.
      package, and the cost comes later as upkeep and as bugs in readers written by hand; point 6 gained its search on 17
      November. It stands behind "A job a maintained package does is done by it" in `tasks/code-shape.md` and its
      pointers in `roles/shared/how-to-work.md` and the review guidelines.
+     Changed by: #534.14.
 
 256. **17 November 2026**, #593, point 7. A trial of a maintained tool in the place of a part of the project's own runs
      the tool on the case of each bug filed against that part, taken from the test cases its merged fix added or
@@ -138,6 +141,7 @@ The index, and how an item is written: `archive/instructions.md`.
      the core's own job of tests and listed for projects as a step with its cost, the starter kit holding none. It stands
      behind "A test asserts no time measured on a real clock" and "A tree that passed is not run again" in
      `tasks/tests.md`, and the seventh question in `tasks/cleaning.md`.
+     Changed by: #2697.12.
 258. **18 November 2026**, #654, the owner's decision. Other publishers' code is registered, never carried: each package
      the core's scripts run is named in a lock file in its registry's own form, at one exact version, and installed
      from it by the sync, at a session's start and in each job before a check, into a folder git does not track; the

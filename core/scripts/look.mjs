@@ -16,7 +16,7 @@
 //     a line whose pull request is still open, the two changing a file in common; and, in the same issue, a pull request off
 //     the default branch, one that merges into a branch other than the default one (#1118).
 //   - Checks failed on the default branch's newest commit, as GitHub lists that commit's latest check runs, so that
-//     a failure no session saw is still shown (#542; tasks/tests.md, "A check that fails on the default branch has an
+//     a failure no session saw is still shown (#542; tasks/test-runs.md, "A check that fails on the default branch has an
 //     owner").
 //   - Late review findings to answer (review-marks.mjs; tasks/reviews.md, "A late review is still read"): Codex's
 //     findings inline of the last LATE_DAYS days made after their pull request merged, with no reply from an account
@@ -39,15 +39,21 @@
 //     (release-due.mjs; #1413, point 4); and of the
 //     choices that are hard to undo (choices.mjs), the pass over them twice a year, and a sign written in a measure the
 //     shape check keeps, while it holds.
-//   - Ready pull requests that wait past the mark (merge-wait.mjs; #2217): while the median hours from the last merged
-//     pull requests' marking ready to their merge stand past the shape check's mark "merge-wait", in the core and in
-//     every project, with where the hours of those past it went; the orchestrator starts no new lane while it stands.
+//   - Ready pull requests that wait past the mark (merge-wait.mjs; #2217, #2343): while the median adjusted for owner
+//     time exceeds "merge-wait", with the elapsed breakdown described in tasks/test-runs.md ("Ready work has a time mark").
+//     The lane hold and its urgent defect exception are in roles/orchestrator.md ("A new lane only where it merges sooner").
 //   - Bugs left open past the mark (bug-age.mjs; #2222): while an open bug stands past the shape check's mark "bug-age"
 //     in days with no fix in flight, as the open pull requests listed above show, and a state that does not say it
 //     waits, in the core and in every project, oldest first, those that wait apart.
-//   - The orchestrator's lease (lease.mjs; #1106), where one stands: renewed by two sessions, or its holder's wakes more
+//   - Reviews past one session a revision (review-sessions.mjs; #2466): of the pull requests merged over the last day, a
+//     repeated combined or focused reading or excess paired verdicts (tasks/reviews.md, point 1).
+//   - Ideas a call of the stand-in's missed (stand-in-missed.mjs; #2544): an open idea that still lacks a verdict and
+//     had stood a day on the stand-in's list when a verdict of its was posted on another.
+//   - The orchestrator's lease (lease.mjs; #1106), where one stands: an overdue expected wake or named claim,
+//     renewal by two sessions, or its holder's wakes more
 //     than an hour apart while builders ran; and a commit of its holder's session that changes more than the progress
-//     file (built-itself.mjs; #1118).
+//     file (built-itself.mjs; #1118), or several open pull requests of that file alone (queue-only-look.mjs).
+//   - Weekly in the core alone, provider capability changes for review (look-capabilities.mjs; #2649).
 //   - Once a month, the state report (state-report.mjs, beside this file), opened once and not touched again; and, in a
 //     project, the packages it holds that have gone stale (held.mjs, beside this file, run as a process of its own, since
 //     it asks the registries over the network): no release within the year, gone from their registry, or their
@@ -85,13 +91,17 @@ import { ownerOf } from "./releases.mjs";
 import { READ_MOST, ownFiles } from "./own-files.mjs";
 import { started } from "./started.mjs";
 import { due as capPassed } from "./size.mjs";
+import { CORE } from "./core-address.mjs";
 import { splitAsked } from "./look-split.mjs";
 import { dueIssue as trialDue } from "./release-due.mjs";
+import { dueIssue as queueOnly } from "./queue-only-look.mjs";
 import { dueIssue as leaseDue } from "./lease.mjs";
 import { dueIssue as builtItself } from "./built-itself.mjs";
 import { dueIssue as stagedCases } from "./staged.mjs";
 import { dueIssue as mergeWaitDue, reportLine as readyLine } from "./merge-wait.mjs";
 import { dueIssue as bugAgeDue, reportLine as bugsLine } from "./bug-age.mjs";
+import { dueIssue as reviewSessions } from "./review-sessions.mjs";
+import { dueIssue as standInMissed } from "./stand-in-missed.mjs";
 import { line as blindLine, reader as blindSample, shareNow, TITLE as BLIND } from "./blind-sample.mjs";
 import { ownReport } from "./holders.mjs";
 import { before as monthBefore, copies, monthOf, pushWait, readCounts, shape, body as stateReport, TITLE as REPORT } from "./state-report.mjs";
@@ -126,19 +136,19 @@ const ownHeld = scripts => { try { return ownReport(process.cwd(), scripts); } c
 // The readers of what else is due, each (ctx) => { title, body, unread, owner } or null, a body of null closing the
 // issue it keeps and `unread` leaving it as it stands: the staged cases (staged.mjs), a cap passed (size.mjs) and a
 // release's trial due (release-due.mjs), in the core alone; the orchestrator's lease (lease.mjs), where one stands, and a commit of its holder's beyond the progress file
-// (built-itself.mjs); a file past the split mark whose question stands
+// (built-itself.mjs) or several queue-only pull requests (queue-only-look.mjs); a file past the split mark whose question stands
 // (look-split.mjs); the pass over
 // the choices that are hard to undo and a sign of theirs that has tripped (choices.mjs); and the cleaning and the audit
 // the dose makes due (dose.mjs); the blind sample (blind-sample.mjs), whose draw is laid out on the first run of
-// each month; the wait from ready to merge past its mark (merge-wait.mjs; #2217); and the bugs left open past theirs (bug-age.mjs; #2222). One that says `owner`, true or false, has its issue's state label kept to it:
+// each month; the wait from ready to merge past its mark (merge-wait.mjs; #2217); and the bugs left open past theirs (bug-age.mjs; #2222); and the day's reviews past one session a revision (review-sessions.mjs; #2466); and the ideas a call of the stand-in's missed (stand-in-missed.mjs; #2544). One that says `owner`, true or false, has its issue's state label kept to it:
 // needs-owner where true, else queued; one that gives `requeue`, the key of a line of its lists, has it put back to
 // queued where an update brings a key the issue did not hold (`updating`).
-export const DUE = [stagedCases, capPassed, trialDue, leaseDue, builtItself, splitAsked, choicesDue, signs, cleaningDue, auditIsDue, blindSample, mergeWaitDue, bugAgeDue];
+export const DUE = [stagedCases, capPassed, trialDue, leaseDue, builtItself, queueOnly, splitAsked, choicesDue, signs, cleaningDue, auditIsDue, blindSample, mergeWaitDue, bugAgeDue, reviewSessions, standInMissed];
 
 // What the look gives each reader of what is due: its repository, manifest, time, the owner's account, the open pull
 // requests it listed (null where it could not) and whether it reads the issues (`issues`, its reach; else the inbox's
-// files).
-export const dueContext = ({ repo, manifest, at, owner, pulls = null, issues = true }) => ({ repo, manifest, at, owner, pulls, issues });
+// files). A cache for the lease belongs to just this look.
+export const dueContext = ({ repo, manifest, at, owner, pulls = null, issues = true }) => ({ repo, manifest, at, owner, pulls, issues, lease: {} });
 
 export const dueNow = (ctx, readers = DUE) => readers.map(read => read(ctx)).filter(Boolean).map(d => ({ title: d.title, what: d.body, unread: d.unread ?? null, owner: d.owner, ...(typeof d.requeue === "function" ? { requeue: d.requeue } : {}) }));
 
@@ -193,7 +203,7 @@ function reachOf(repo) {
 function findingsOf(ctx, reach, last) {
   const { repo, manifest, owner, at, say } = ctx;
   const findings = [];
-  const add = (title, what, unread = null) => findings.push({ title, what, unread });
+  const add = (title, what, unread = null, requeue = null) => findings.push({ title, what, unread, requeue });
   const { host, refused } = hostOf(ctx, reach);
   // pull requests that stand idle, the work standing still, those that would merge out of order, and late review findings
   ctx.pulls = idleFinding(repo, add, manifest, owner);
@@ -238,9 +248,9 @@ const reopenedSince = (repo, i) => { try { return pagesOf(`repos/${repo}/issues/
 function monthlyOf({ repo, owner, manifest, at, scripts, pulls }, reach, kept, stepsLeft) {
   const month = monthOf(at), reportTitle = `${REPORT}, ${month}`;
   let monthly = null;
-  // (in the inbox, a month's report is written once: while no commit has held its file)
+  // The checked-out history still records a month's inbox report after its file is removed.
   const reportFile = path.join(FOLDER, slug(reportTitle));
-  const written = !reach.yes && gitSync(["log", "--all", "--format=%H", "-1", "--", reportFile], { encoding: "utf8" }).stdout.trim() !== "";
+  const written = !reach.yes && gitSync(["log", "HEAD", "--format=%H", "-1", "--", reportFile], { encoding: "utf8" }).stdout.trim() !== "";
   if (reach.yes ? !kept.has(reportTitle) : !written && !fs.existsSync(reportFile)) {
     const previous = [...kept.entries()].filter(([t]) => t.startsWith(`${REPORT}, `) && t < reportTitle).sort(([a], [b]) => a.localeCompare(b)).at(-1)?.[1] ?? null;
     const overdue = [...kept.entries()].filter(([t, i]) => i.state === "open" && t !== RECORD && !t.startsWith(`${REPORT}, `) && hoursBetween(i.created_at, at) > 7 * 24)
@@ -251,7 +261,15 @@ function monthlyOf({ repo, owner, manifest, at, scripts, pulls }, reach, kept, s
   return { reportTitle, reportFile, monthly };
 }
 
-function main(args) {
+// Neither the provider list nor its weekly comparison travels to a project.
+export async function capabilities(ctx, kept, load = () => import("../core-changes/capability-sources.mjs")) {
+  if (ctx.repo?.toLowerCase() !== CORE.toLowerCase() || ctx.manifest !== null || !coreItself()) return [];
+  if (!ctx.job && !ctx.dry) return [];
+  const { compareWeek } = await import("../core-changes/look-capabilities.mjs");
+  return compareWeek(ctx, kept, await load());
+}
+
+async function main(args) {
   const options = optionsOf(args);
   if (!options) return 1;
   const below = gitSync(["rev-parse", "--show-prefix"], { encoding: "utf8" });
@@ -283,8 +301,9 @@ function main(args) {
 
   // what is done with each
   if (!reach.yes) { toFolder(ctx, reach, findings, report); return 0; }
+  findings.push(...await capabilities(ctx, kept));
   keepIssues(ctx, kept, record, findings, report);
   return 0;
 }
 
-if (started(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (started(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

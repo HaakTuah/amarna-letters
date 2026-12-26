@@ -1,5 +1,5 @@
 // The files and the pointers of what a project holds twice (twice.mjs, beside this file, which reads the rest, gives
-// the project `p` it reads and makes the corrections; tasks/cleaning.md, "The reading asks what a project holds
+// the project `p` it reads and makes the corrections; tasks/core-reading.md, "The reading asks what a project holds
 // twice"; #1087): the files outside the copy equal byte for byte to one of the core's, and which of them may go, and the
 // pointers in the project's own text. It reads and writes nothing itself but what git's object ids ask, and git's hash of
 // each file it compares. Node's own
@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { INPUTS } from "./rule-files.mjs";
 import { whole } from "./core-owned.mjs";
 import { READ_MOST } from "./own-files.mjs";
 import { readOwn } from "./own-read.mjs";
@@ -79,13 +80,13 @@ function equalTo(p, byId, f, id) {
   const hits = size < SMALLEST ? null : byId.get(id);
   if (!hits) return null;
   const found = { file: f, core: hits[0].file, at: hits[0].at, goes: true };
-  if (hits.some(h => FLOOR.test(h.file)) || p.safety.has(f)) Object.assign(found, { goes: false, why: "it is the floor's text or a safety rule, which goes only on its owner's word" });
+  if (f === INPUTS || hits.some(h => h.file === INPUTS || FLOOR.test(h.file)) || p.safety.has(f)) Object.assign(found, { goes: false, why: "it is the floor's text or a safety rule, which goes only on its owner's word" });
   else if (!MARKDOWN.test(f)) Object.assign(found, { goes: false, why: "it is no Markdown, which may be run or found where it stands in ways no file names" });
   else if (BY_PLACE.test(f)) Object.assign(found, { goes: false, why: "a tool may look for it where it stands" });
   return found;
 }
 // The floor's text (security.md, its topics, the threat model) and the files the project's own AGENTS.md calls safety
-// rules, in backticks on a line that says so: never taken out by a script (tasks/cleaning.md).
+// rules, in backticks on a line that says so: never taken out by a script (tasks/core-reading.md).
 const FLOOR = /^(?:floor\/|SECURITY\.md$)/u;
 export const safetyOf = own => new Set((ownText(own, "AGENTS.md") ?? "").split("\n").filter(l => /safety/iu.test(l)).flatMap(l => [...l.matchAll(/`([^`\s]+)`/gu)].map(m => m[1].replace(/^\.\//u, ""))));
 

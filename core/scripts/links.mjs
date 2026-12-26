@@ -11,8 +11,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { RETRIED } from "./removal-retries.mjs";
 import { inProject } from "./guards.mjs";
-import { readAt } from "./rule-files.mjs";
+import { parentFolders, readAt } from "./rule-files.mjs";
 import { ownText, readOwn } from "./own-read.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitSync } from "./git-entry.mjs";
@@ -86,7 +87,7 @@ function heading(e, from, root, text) {
 
 // lychee on the rule files `files` of `root`, as { found, count } or, where it could not run or read them, { unread: why }.
 // Run from an empty folder of its own, so that no lychee.toml or .lycheeignore of the project's is read.
-export function run({ program, root, files, ...at }) {
+export function run({ program, root, files, tracked, folders, text }) {
   const away = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "links-"));
   try {
     const go = args => spawnSync(program, ["--offline", "--no-progress", "--root-dir", root, ...args], { cwd: away, encoding: "utf8", maxBuffer: 1 << 28, timeout: TIMEOUT, windowsHide: true });
@@ -96,15 +97,18 @@ export function run({ program, root, files, ...at }) {
     for (const f of files) {
       const r = go(["--dump", "--", path.join(root, f)]);
       if (r.status !== 0) return { unread: why(r) };
-      const got = listed(f, r.stdout, { root, ...at });
+      const got = listed(f, r.stdout, { root, tracked, folders, text });
       found.push(...got.found); count += got.count;
     }
     const r = go(["--include-fragments", "--format", "json", "--", ...files.map(f => path.join(root, f))]);
     if (r.status !== 0 && r.status !== 2) return { unread: why(r) };
-    const headings = reported(r.stdout, { root, ...at });
+    const headings = reported(r.stdout, { root, text });
     return headings ? { found: [...found, ...headings], count } : { unread: "its report was no JSON it writes" };
-  } finally { fs.rmSync(away, { recursive: true, force: true }); }
+  } finally { fs.rmSync(away, { recursive: true, force: true, ...RETRIED }); }
 }
+
+// Both trees use folders with a trailing slash.
+export const trackedFolders = tracked => parentFolders(tracked, { trailingSlash: true });
 
 // The base's files (`sha`) that run() reads in a folder of this run's own, written from git's own blobs, so that no
 // attribute of the base's (export-ignore, export-subst) changes them: each Markdown or HTML file, in which a link's
@@ -134,18 +138,26 @@ export function baseTree(sha, under, paths) {
     }
     const read = readAt(sha);
     for (const f of [...linked.map(m => m[3]), ...paths.filter(safe)]) { if (fs.existsSync(path.join(dir, f))) continue; const t = read(f); if (t !== null) put(f, t); }
-  } catch { fs.rmSync(dir, { recursive: true, force: true }); return null; }
-  return { dir, tracked, folders: new Set([...tracked].flatMap(f => f.split("/").slice(0, -1).map((_, i, p) => `${p.slice(0, i + 1).join("/")}/`))) };
+  } catch { fs.rmSync(dir, { recursive: true, force: true, ...RETRIED }); return null; }
+  return { dir, tracked, folders: trackedFolders(tracked) };
 }
 
 // lychee on the rule files `rules` of the project in the working folder, as pointers.mjs runs it: { unread } where it
 // could not run, else { read, count, fails, notes }, `read` the files it read (the rest, no Markdown, no UTF-8 or
 // refused by the reader, are left to the core's own reading). In the core's run (`base` ""), each finding fails; in a
 // project's, those the base (a commit's SHA) held are noted, read the same way from its files in a folder of this run's
-// own; with no base (null), or one whose links could not be read, each is noted.
-export function checkRules({ program, rules, tracked, folders, text, base }) {
+// own; with no base (null), or one whose links could not be read, each is noted. In a project's, a link to a path the
+// core's rules left is noted with its new path, whatever the base held (`left`: that path, or null; pointers.mjs, #2472).
+export function checkRules({ program, rules, tracked, folders, text, base, left = /** @type {(to: string) => string | null} */ (() => null) }) {
   const read = rules.filter(f => lycheeReads(f) && readable(ownText(f, { bytes: true })));
   const head = run({ program, root: fs.realpathSync("."), files: read, tracked, folders, text });
+  const gone = base === "" || head.unread ? [] : head.found.filter(f => f.kind === "file" && left(f.to));
+  if (!gone.length) return checked(program, read, head, base);
+  const r = checked(program, read, { ...head, found: head.found.filter(f => !gone.includes(f)) }, base);
+  return { ...r, notes: [...gone.map(f => own`${f.file}:${f.line}: the link to ${f.to} leads to a path the core's rules left, now ${left(f.to)}, so it fails nothing. Mend: point it at the file that holds what the link means`), ...r.notes] };
+}
+// checkRules on lychee's findings `head`, the links of a path the rules left taken out.
+function checked(program, read, head, base) {
   if (head.unread || !head.found.length || !base) return { read, ...head, ...(head.unread ? {} : compared(head.found, base === "" ? [] : null)) };
   let was = null;
   try {
@@ -157,7 +169,7 @@ export function checkRules({ program, rules, tracked, folders, text, base }) {
     // (a base whose links could not be read decides nothing: each finding is noted, so that nothing locks a project)
     const notes = compared(head.found, null).notes.map(n => n.replace("with no base to read against", "the base unread"));
     return { read, count: head.count, fails: [], notes: [own`the rule files' links at the pull request's base could not be read${r?.unread ? ` by lychee (${r.unread})` : ""}, so each broken link below is only noted. Mend: run this job again; if it says so again, file it as a fault`, ...notes] };
-  } finally { if (was) fs.rmSync(was.dir, { recursive: true, force: true }); }
+  } finally { if (was) fs.rmSync(was.dir, { recursive: true, force: true, ...RETRIED }); }
 }
 
 // A finding's words, the file, the line and the link, then the mend.

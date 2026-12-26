@@ -1,24 +1,17 @@
-// What this session has spent so far, as the one line a PR's description ends with ("Work from main" in
-// roles/shared/work-flow.md): the tokens of every answer in Claude Code's own record of the session and of the helpers it
-// started, each answer counted once, and beside it what the pull request took itself (#1051). That record can lose
-// answers while the session goes on, so the script keeps a tally of its own beside it, `session-cost/<the session's
-// id>.json` in Claude Code's folder: every answer it has counted, by its id, with its four counts and its model's
-// family, and which pull request's branch each was given to. Each run adds what the record holds now, and the line is
-// the tally's, so it never drops within a session while the tally stands (a tally lost, or answers that came and went
-// between two runs, and it is a floor again). A pull request's own share: the answers no run had given to one yet go
-// to the branch the record says each was made on where a line was given for it before, else to the branch the script
-// is run on where that is a pull request's (any but the default branch and a detached head), so its first takes what
-// came before it. Where it is run on no such branch, or its tally was begun before it kept the split, the line says it gives the session's whole. Where
-// it cannot tell (another tool, no session id, no record and no tally), it prints nothing and exits 0, so no session
-// works this out by hand: the description says "No cost line: the script printed none." in its place
-// (pr-description.mjs, beside this file; #302). A --condenses it cannot read, one that leaves a mark under MIN_MARK, or
-// one given without --context fails, saying the mend. It reads the record and the branch git has checked out, and
-// writes the tally, nothing else: no prompt, answer or path leaves it, only ids, counts, the models' families and the
-// branches' names; a tally no run has touched for 90 days is removed. Node's own modules and git.
+// A description can carry one launcher observation (#534). No report means no line, exit 0.
+// Reading an arbitrary checkout or subtracting cumulative totals cannot price a pull request.
+// No private tally is read, written or removed. Claude context and marked helper readings remain
+// separate opt-in operations. They have no equivalent in a selected session aggregate.
 //
 //   node core/scripts/session-cost.mjs
+//        current native report from the launcher (current-usage.mjs)
+//   node core/scripts/session-cost.mjs --usage
+//        one launcher report on stdin (usage.mjs)
+//   node core/scripts/session-cost.mjs --helper <mark>
+//        a helper's own line, from the one record whose brief holds the whole mark (a reviewer's: #2463), with
+//        complete and consistent counts; no tally kept
 //   node core/scripts/session-cost.mjs --context [--condenses <tokens>]
-//        the tokens of context the session's newest answer was given: against the point the project sets for Claude
+//        the tokens of context the newest main-thread answer was given: against the point the project sets for Claude
 //        Code to condense at (`setPoint`), where it sets one and --condenses gives no higher one, or the point
 //        --condenses gives where the variable CLAUDE_CODE_AUTO_COMPACT_WINDOW sets the session's, a context past it
 //        asking a hand-over; else against the hand-over mark (`markOf`): given where the session's tool shows it
@@ -27,128 +20,102 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MIB, ownText } from "./own-read.mjs";
+import { MIB, inputText, ownText } from "./own-read.mjs";
+import { duplicateKeys } from "./json-keys.mjs";
+import { currentUsage } from "./current-usage.mjs";
+import { SESSION, observationLine, parseWireCounts, tokenCount, usageLine } from "./usage.mjs";
 import { started } from "./started.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { own as ownMend } from "./own-mend.mjs";
 guardProcess();
 
-const FIELDS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
+export const FIELDS = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
 export const FAMILIES = ["fable", "mythos", "opus", "sonnet", "haiku"];
+const transcriptCounters = new Set(FIELDS);
+export const parseTranscriptRow = row => parseWireCounts(row, transcriptCounters);
 
-const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-const NAMES = FAMILIES.map((name) => name[0].toUpperCase() + name.slice(1));
-const DAYS_KEPT = 90;
+const CLAUDE_MODEL = new RegExp(`^claude-(?:[0-9]+-)*(${FAMILIES.join("|")})(?:-[a-z0-9.]+)*$`, "iu");
+export const claudeFamilyOf = model => CLAUDE_MODEL.exec(model)?.[1].toLowerCase();
+const familyOf = model => {
+  const family = claudeFamilyOf(model);
+  return family ? family[0].toUpperCase() + family.slice(1) : "";
+};
 
-/** Every answer in the records given (each a transcript's text, one JSON object a line), by its id, its last count
- *  kept: its four counts, and its model's family or "". Into `made`, where given, the branch the record says each was
- *  made on. An id that begins with "#" is none: the tally keeps its split under such keys. */
-export function answersIn(records, made = new Map()) {
+// Undefined skips an entry. Null means the counters of a candidate answer cannot be read.
+function answerOf({ value: entry, invalid }, mainOnly, complete) {
+  if (mainOnly && entry?.isSidechain === true) return;
+  const message = entry?.message, usage = message?.usage, id = message?.id;
+  if (complete && entry?.type !== "assistant") return usage === undefined && entry?.usage === undefined ? undefined : null;
+  if (typeof id === "string" && id.startsWith("#")) return;
+  if (typeof id !== "string" || !usage || typeof usage !== "object") return null;
+  const model = typeof message.model === "string" ? message.model : "";
+  const rejected = invalid?.get(usage);
+  return { id, tokens: FIELDS.map(f => rejected?.has(f) ? undefined : usage[f]), model };
+}
+
+function completeSnapshot({ id, tokens, model }, prior) {
+  if (!id || !tokens.every(tokenCount)) return null;
+  const priorModel = prior?.[5];
+  const observed = model || priorModel || "";
+  if (prior && (tokens.slice(0, 3).some((count, i) => count !== prior[i]) || tokens[3] < prior[3] ||
+    priorModel && priorModel !== observed)) return null;
+  // Keep the observed identity for the next snapshot. Only its family appears in the total.
+  return [...tokens, familyOf(observed), observed];
+}
+
+/** The last counts by answer id. Sidechains use separate contexts and reserved ids do not count.
+ *  A helper total requires every answer's counters. An answer's input counts stay fixed across
+ *  repeated snapshots and its cumulative output can grow. */
+export function answersIn(records, { mainOnly = false, complete = false } = {}) {
   const answers = new Map();
   for (const text of records) {
     for (const row of text.split("\n")) {
-      if (!row.includes('"usage"')) continue;
+      if (complete ? !row.trim() : !row.includes('"usage"')) continue;
       let entry;
-      try { entry = JSON.parse(row); } catch { continue; }
-      const message = entry?.message, usage = message?.usage;
-      if (typeof message?.id !== "string" || message.id.startsWith("#") || !usage || typeof usage !== "object") continue;
-      if (typeof entry.gitBranch === "string") made.set(message.id, entry.gitBranch);
-      const model = typeof message.model === "string" ? message.model.toLowerCase() : "";
-      answers.set(message.id, [...FIELDS.map((f) => (Number.isSafeInteger(usage[f]) && usage[f] > 0 ? usage[f] : 0)), NAMES[FAMILIES.findIndex((name) => model.includes(name))] ?? ""]);
+      try {
+        entry = parseTranscriptRow(row);
+        if (complete && duplicateKeys(row).length) return null;
+      } catch {
+        if (complete) return null;
+        continue;
+      }
+      const answer = answerOf(entry, mainOnly, complete);
+      if (!answer) {
+        if (complete && answer === null) return null;
+        continue;
+      }
+      const { id, tokens, model } = answer;
+      const snapshot = complete ? completeSnapshot(answer, answers.get(id)) :
+        [...tokens.map(count => tokenCount(count) && count > 0 ? count : 0), familyOf(model)];
+      if (!snapshot) return null;
+      answers.set(id, snapshot);
     }
   }
   return answers;
 }
 
-/** A tally's answers, read back from its text: only what has the shape this script writes; anything else is left out. */
-export function keptIn(text) {
-  const kept = new Map();
-  let all;
-  try { all = JSON.parse(text); } catch { return kept; }
-  if (!all || typeof all !== "object" || Array.isArray(all)) return kept;
-  for (const [id, v] of Object.entries(all)) {
-    if (!id.startsWith("#") && Array.isArray(v) && v.length === 5 && v.slice(0, 4).every((n) => Number.isSafeInteger(n) && n >= 0) && (v[4] === "" || NAMES.includes(v[4]))) kept.set(id, v);
-  }
-  return kept;
-}
-
-/** The counts of the records given and of what a tally kept (`kept`): every answer once, the record's count where it
- *  still holds the answer, the tally's where it has lost it. `all` is the tally to keep. */
-export function cost(records, kept = new Map(), made = new Map()) {
-  const all = new Map([...kept, ...answersIn(records, made)]);
-  return { ...summed(all.values()), all };
-}
-
-/** The answers, the four counts summed and the families of the counts given. */
-function summed(counts) {
+/** A marked helper's own counts. */
+export function cost(records) {
+  const counts = answersIn(records, { complete: true });
+  if (!counts) return null;
   const sum = Object.fromEntries(FIELDS.map((f) => [f, 0]));
   const families = new Set();
-  let answers = 0;
-  for (const c of counts) {
-    answers++;
+  let allUsageAttributed = true;
+  for (const c of counts.values()) {
     FIELDS.forEach((f, i) => { sum[f] += c[i]; });
     if (c[4]) families.add(c[4]);
+    else if (c.slice(0, FIELDS.length).some(Boolean)) allUsageAttributed = false;
   }
-  return { answers, sum, families: [...families].sort() };
+  return Object.values(sum).every(tokenCount) ? { answers: counts.size, sum, families: allUsageAttributed ? [...families].sort() : [] } : null;
 }
 
 const n = (value) => value.toLocaleString("en-US");
 const counts = ({ answers, sum, families }) => `${n(answers)} answers${families.length ? ` (${families.join(", ")})` : ""}; tokens in ${n(sum.input_tokens)}, ` +
   `cache written ${n(sum.cache_creation_input_tokens)}, cache read ${n(sum.cache_read_input_tokens)}, out ${n(sum.output_tokens)}.`;
 
-/** The line for a PR's description, or "" where there is nothing to say: the session's whole, then, where `own`
- *  (split()) is given, the pull request's own share, or why the line gives the session's whole. */
-export function line(whole, own) {
-  if (!whole.answers) return "";
-  const session = `Session so far: ${counts(whole)}`;
-  if (!own) return session;
-  return own.why ? `${session} This pull request: not told apart, so the line gives the session's whole (${own.why}).` : `${session} This pull request: ${counts(own)}`;
-}
-
-/** Why a line gives the session's whole (#1051): run on no pull request's branch, or a tally begun before the split. */
-export const NO_BRANCH = "run on no branch of a pull request's", BEGUN = "its tally was begun before it kept each pull request's share";
-
-/** The branch a pull request is built on, or "": the default branch (`base`), a detached head and no name are none. */
-export const pullBranch = (name, base = "main") => (typeof name === "string" && name && name !== "HEAD" && name !== base ? name : "");
-
-/** What a tally kept of its split, read back from its text: `pulls`, each branch with the ids given to it, and `whole`
- *  where the split cannot be told (a tally that holds answers and no split was begun before the script kept one). */
-export function splitIn(text) {
-  let all;
-  try { all = JSON.parse(text); } catch { return { pulls: new Map(), whole: false }; }
-  if (!all || typeof all !== "object" || Array.isArray(all)) return { pulls: new Map(), whole: false };
-  const list = all["#pulls"];
-  const pulls = new Map(Array.isArray(list) ? list.filter((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "string" && p[0] && Array.isArray(p[1]))
-    .map(([branch, ids]) => [branch, ids.filter((id) => typeof id === "string")]) : []);
-  return { pulls, whole: all["#whole"] === true || (!Array.isArray(list) && keptIn(text).size > 0) };
-}
-
-/** Gives each answer of `all` (cost()) no run has given to a pull request yet to one: the branch the record says it was
- *  made on (`made`) where a line was given for that branch before, else `branch`, the one the line is for, where that
- *  is a pull request's, so a branch that never prints a line keeps nothing from the pull request that follows. Returns
- *  the split to keep and this pull request's share (summed), or, with `why`, the reason the line gives the whole. */
-export function split(all, kept, made, branch, base = "main") {
-  const pulls = new Map([...kept.pulls].map(([b, ids]) => [b, [...ids]]));
-  const given = new Set([...pulls.values()].flat());
-  for (const id of all.keys()) {
-    if (given.has(id)) continue;
-    const on = made.get(id), to = pulls.has(on) && pullBranch(on, base) ? on : pullBranch(branch, base);
-    if (!to) continue;
-    if (!pulls.has(to)) pulls.set(to, []);
-    pulls.get(to).push(id);
-  }
-  const why = kept.whole ? BEGUN : !pullBranch(branch, base) ? NO_BRANCH : "";
-  const own = why ? { why } : summed((pulls.get(branch) ?? []).filter((id) => all.has(id)).map((id) => all.get(id)));
-  return { pulls, whole: kept.whole, own };
-}
-
-/** The branch git has checked out where the script runs and the default branch as origin names it (else "main"), each
- *  "" where git cannot say. */
-export function branches(cwd = process.cwd()) {
-  const git = (...args) => { try { return gitExec(args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
-  return { branch: git("symbolic-ref", "--quiet", "--short", "HEAD"), base: git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").replace(/^origin\//u, "") || "main" };
-}
+/** The existing helper line. Old descriptions with a branch share are still read by core-cost. */
+export const line = whole => whole?.answers ? `Session so far: ${counts(whole)}` : "";
 
 // (the most bytes of a session's record read, each kept under Claude Code's folder: a long session's runs to tens of
 // megabytes)
@@ -178,12 +145,12 @@ export function records(home, session) {
   return found;
 }
 
-/** The tokens of context the newest answer in a session's own record was given (its input, cache written and cache
+/** The tokens of context the newest main-thread answer was given (its input, cache written and cache
  *  read), which "A session condenses and goes on" reads (roles/shared/work-flow.md, "Sessions"); 0 where it holds
  *  none. */
 export function context(text) {
   let last = 0;
-  for (const [, counts] of answersIn([text])) last = counts[0] + counts[1] + counts[2];
+  for (const [, counts] of answersIn([text], { mainOnly: true })) last = counts[0] + counts[1] + counts[2];
   return last;
 }
 
@@ -255,38 +222,63 @@ export function ownRecord(home, session) {
   return "";
 }
 
-/** A session's tally under Claude Code's folder, or null for a session id of another shape. */
-export const tallyOf = (home, session) => (SESSION.test(session ?? "") ? path.join(home, "session-cost", `${session}.json`) : null);
-
-/** A tally's text, or "" where there is none that can be read (or one too large to be this script's). */
-export function tallyText(file) {
-  return (typeof file === "string" && ownText(file, { root: path.dirname(file), bound: 64 * MIB })) || "";
+/** A helper's brief from its opening message, or "" for other openings. Duplicate keys leave the opening ambiguous. */
+export function briefOf(text) {
+  const opening = String(text).split("\n", 1)[0];
+  let first;
+  try { first = JSON.parse(opening); } catch { return ""; }
+  if (duplicateKeys(opening).length) return null;
+  if (first?.isSidechain !== true || first.type !== "user") return "";
+  const said = first.message?.content;
+  return typeof said === "string" ? said : Array.isArray(said) ? said.map((part) => (typeof part?.text === "string" ? part.text : "")).join("\n") : "";
 }
 
-/** Writes the tally whole and in one step (a file beside it, then renamed): the answers, and, where given, the split
- *  (split()); and removes what no run has touched for 90 days. What it cannot write, it leaves: the line was printed
- *  already. */
-export function keep(file, all, now = Date.now(), parts = null) {
-  try {
-    const dir = path.dirname(file), part = `${file}.${process.pid}.part`;
-    const tally = Object.fromEntries(all);
-    if (parts) { tally["#pulls"] = [...parts.pulls]; if (parts.whole) tally["#whole"] = true; }
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(part, JSON.stringify(tally), { mode: 0o600 });
-    fs.renameSync(part, file);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const at = path.join(dir, entry.name);
-      if (entry.isFile() && now - fs.statSync(at).mtimeMs > DAYS_KEPT * 86400000) fs.rmSync(at, { force: true });
-    }
-  } catch { /* (a line without a tally is the line as it was before this script kept one) */ }
+export const MARK_SHAPE = /^[A-Za-z0-9][\w.-]{5,79}$/u;
+// A bare token may end a sentence. Quote a mark ending in a literal period to keep it.
+const BRIEF_TOKENS = /(["'`])([\w.-]+)\1|[\w.-]+/gu;
+function holdsMark(brief, mark) {
+  for (const [token, , quoted] of brief.matchAll(BRIEF_TOKENS)) {
+    if ((quoted ?? token.replace(/\.$/u, "")) === mark) return true;
+  }
+  return false;
+}
+
+/** Select one helper by the whole mark in its opening brief (#2463). An ambiguous opening cannot establish uniqueness. */
+export function helperRecord(home, session, mark) {
+  if (!MARK_SHAPE.test(mark ?? "")) return "";
+  let found = "";
+  for (const text of records(home, session)) {
+    const brief = briefOf(text);
+    if (brief === null) return "";
+    if (!holdsMark(brief, mark)) continue;
+    if (found) return "";
+    found = text;
+  }
+  return found;
 }
 
 if (started(import.meta.url)) {
   try {
-    const home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-    const file = tallyOf(home, process.env.CLAUDE_CODE_SESSION_ID);
-    const at = process.argv.indexOf("--condenses"), given = process.argv[at + 1] ?? "";
-    if (at >= 0 && !process.argv.includes("--context")) {
+    // The explicit context reader can start git. It never needs a launcher snapshot.
+    if (process.argv.length !== 2) delete process.env.AGENT_CORE_USAGE;
+    const home = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+    const at = process.argv.indexOf("--condenses"), given = process.argv[at + 1] ?? "", helper = process.argv.indexOf("--helper");
+    if (process.argv.length === 2) {
+      const out = observationLine(currentUsage());
+      if (out) console.log(out);
+    } else if (process.argv.includes("--usage")) {
+      const out = process.argv.length === 3 && usageLine(inputText({ bound: MIB }));
+      if (out) console.log(out);
+    } else if (helper >= 0) {
+      const mark = process.argv[helper + 1] ?? "";
+      if (!MARK_SHAPE.test(mark)) {
+        console.error(ownMend`FAIL: --helper needs the mark its brief gave it after it, 6 to 80 letters, digits, dots, dashes or underscores. Mend: give that mark, as review-2481-c4ddc68`);
+        process.exitCode = 2;
+      } else {
+        const out = line(cost([helperRecord(home(), process.env.CLAUDE_CODE_SESSION_ID, mark)]));
+        if (out) console.log(out);
+      }
+    } else if (at >= 0 && !process.argv.includes("--context")) {
       console.error(ownMend`FAIL: --condenses is read only with --context. Mend: add --context, or leave --condenses out`);
       process.exitCode = 2;
     } else if (process.argv.includes("--context")) {
@@ -297,18 +289,11 @@ if (started(import.meta.url)) {
         console.error(ownMend`FAIL: --condenses ${given} leaves too little room for the hand-over mark, which sits ${n(MARGIN)} below it and may not fall under ${n(MIN_MARK)}. Mend: give where the session's tool shows it condenses, at ${n(MIN_MARK + MARGIN)} or more, or leave --condenses out for the mark of ${n(MARK)}`);
         process.exitCode = 2;
       } else {
-        const now = context(ownRecord(home, process.env.CLAUDE_CODE_SESSION_ID));
+        const now = context(ownRecord(home(), process.env.CLAUDE_CODE_SESSION_ID));
         const shown = at >= 0 ? Number(given) : 0, viaVariable = variablePoint(process.env, shown), point = setPoint() || viaVariable;
         // (the settings' point is set aside where the session's tool shows it condenses past it: it does not condense there)
         if (now) console.log(contextLine(now, markOf(at >= 0 ? shown : undefined), shown > point && !viaVariable ? 0 : point));
       }
-    } else if (file) {
-      const text = tallyText(file), made = new Map();
-      const counted = cost(records(home, process.env.CLAUDE_CODE_SESSION_ID), keptIn(text), made);
-      const { branch, base } = branches();
-      const parts = split(counted.all, splitIn(text), made, branch, base);
-      const out = line(counted, parts.own);
-      if (out) { console.log(out); keep(file, counted.all, Date.now(), parts); }
     }
   } catch { /* (nothing to say) */ }
 }

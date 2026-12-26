@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { RETRIED } from "./removal-retries.mjs";
 import { scratchDir } from "./scratch-core.mjs";
+import { foregroundMaintenance } from "./scratch-git.mjs";
 import { printed } from "./agent-tools.mjs";
 import { mended } from "./mend.mjs";
 import { parseBounded } from "./guards.mjs";
@@ -23,7 +25,7 @@ if (!LINKS) console.log("note the cases with links are run on Linux and macOS al
 const none = scratchDir("agent-tools-");
 export const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid", GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: path.join(none, "none"), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false" };
-export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
+export const git = (dir, ...args) => execFileSync("git", [...foregroundMaintenance, ...args], { cwd: dir, env, encoding: "utf8" }).trim();
 export const write = (dir, file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };
 export const withPlugins = plugins => JSON.stringify({ ...parseBounded(KIT), enabledPlugins: plugins }, null, 2);
 export const PLUGIN = { kind: "plugin", name: "helper@example-market", publisher: "Example Tools", version: "1.4.0" };
@@ -43,8 +45,8 @@ export function project(files = {}) {
 }
 export function change(dir, files) {
   for (const [file, text] of Object.entries(files)) {
-    if (text === null) fs.rmSync(path.join(dir, file), { force: true, recursive: true });
-    else if (text?.[LINK] !== undefined) { fs.rmSync(path.join(dir, file), { force: true, recursive: true }); fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.symlinkSync(text[LINK], path.join(dir, file)); }
+    if (text === null) fs.rmSync(path.join(dir, file), { force: true, recursive: true, ...RETRIED });
+    else if (text?.[LINK] !== undefined) { fs.rmSync(path.join(dir, file), { force: true, recursive: true, ...RETRIED }); fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.symlinkSync(text[LINK], path.join(dir, file)); }
     else { try { if (fs.lstatSync(path.join(dir, file)).isSymbolicLink()) fs.rmSync(path.join(dir, file)); } catch { /* (nothing there) */ } write(dir, file, typeof text === "string" ? text : JSON.stringify(text, null, 2)); }
   }
 }
