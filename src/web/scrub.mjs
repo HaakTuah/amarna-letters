@@ -14,7 +14,7 @@
 // rest, after the drags and at the end.
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { scrubSeason, pauseForScrub } from "./scrub-season.ts";
+import { scrubSeason, pauseForScrub, scrubPaused } from "./scrub-season.ts";
 import { serveDist } from "./serve-dist.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -43,7 +43,12 @@ await p.selectOption("select:has(option[value='50'])", "50");
 await p.click('summary[aria-label="More"]');
 await p.click('button[aria-label="Auto-play"]');
 try {
-  await p.waitForFunction(pauseForScrub, target, { polling: 300, timeout: 600000 });
+  const wait = { polling: 300, timeout: 600000 };
+  const deadline = performance.now() + wait.timeout;
+  await p.waitForFunction(pauseForScrub, target, wait);
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining <= 0) throw new Error(`could not pause at season ${target} in ten minutes`);
+  await p.waitForFunction(scrubPaused, null, { ...wait, timeout: remaining });
   // Auto-play can pass the requested season between polls. Count only the requested window in the trace.
   const slider = p.locator(".slider");
   for (let shown = Number(await slider.inputValue()); shown > target; shown--) await p.click('button[aria-label="One season back"]');

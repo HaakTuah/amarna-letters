@@ -20,3 +20,10 @@ export function pauseForScrub(target: number): boolean {
   if (last < target) throw new Error(`cannot scrub to season ${target}, seed 1 ended at season ${last}`);
   return true;
 }
+
+/** Between seasons Pause lets the worker finish its step. Auto-play is enabled only when the page
+ * holds the season still or the worker is idle (Session.canPlay). Either way the slider can now be read. */
+export function scrubPaused(): boolean {
+  const play = document.querySelector<HTMLButtonElement>('button[aria-label="Auto-play"]');
+  return play?.disabled === false || document.querySelector('button[aria-label="Replay the seasons"]') !== null;
+}

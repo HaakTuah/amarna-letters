@@ -1,12 +1,12 @@
 // #1082: the benchmark must hold the requested season or report the end of the game.
 import { afterEach, expect, test, vi } from "vitest";
-import { pauseForScrub, scrubSeason } from "../scrub-season.ts";
+import { pauseForScrub, scrubPaused, scrubSeason } from "../scrub-season.ts";
 
-function timebar(last: number, control: string) {
+function timebar(last: number, control: string, disabled = false) {
   const click = vi.fn();
   const elements = new Map<string, object>([
     [".slider", { max: String(last) }],
-    [`button[aria-label="${control}"]`, { click }],
+    [`button[aria-label="${control}"]`, { click, disabled }],
   ]);
   vi.stubGlobal("document", { querySelector: (selector: string) => elements.get(selector) ?? null });
   return click;
@@ -31,6 +31,24 @@ test("waits until the target is recorded and pauses in the same page update", ()
   const pause = timebar(28, "Pause");
   expect(pauseForScrub(28)).toBe(true);
   expect(pause).toHaveBeenCalledOnce();
+});
+
+test("a pause between seasons waits for the worker's last step before reading the slider", () => {
+  const pause = timebar(28, "Pause");
+  expect(pauseForScrub(28)).toBe(true);
+  expect(scrubPaused()).toBe(false);
+  expect(pause).toHaveBeenCalledOnce();
+  timebar(28, "Auto-play", true);
+  expect(scrubPaused()).toBe(false);
+  const replay = timebar(29, "Replay the seasons");
+  expect(scrubPaused()).toBe(true);
+  expect(replay).not.toHaveBeenCalled();
+});
+
+test("a season held still can be scrubbed as soon as Auto-play is enabled", () => {
+  const play = timebar(28, "Auto-play");
+  expect(scrubPaused()).toBe(true);
+  expect(play).not.toHaveBeenCalled();
 });
 
 test("the last and earlier seasons are available without starting a replay", () => {
