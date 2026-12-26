@@ -33,6 +33,10 @@ kings, envoys or narrator, bring your own Anthropic API key, a dedicated one wit
 what each preset roughly costs, and the game pauses at a spending cap you set. The presets, the costs and a first
 cheap game are in [Playing with Claude](docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md).
 
+Your browser keeps your saves and preferences. If you choose a model, its provider receives the requests
+for that role and any key you supply for it. The game holds keys in memory only. Enter them again after a reload.
+[What the game keeps and sends](docs/users-data.md) lists what stays on your device and how to remove it.
+
 ## How a season goes
 
 Three seasons make a year. You see only what your kingdom can see; the rest you know from letters, reports and

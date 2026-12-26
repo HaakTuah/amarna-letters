@@ -126,20 +126,11 @@ export function download(filename: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// The API key: held in memory by the app, optionally in this tab's session storage. Never localStorage or cookies.
-export function getSessionKey(): string | null {
+/** Discard the old opt-in entry without reading it. Current keys stay in page memory. */
+export function discardStoredApiKey(): void {
   try {
-    return sessionStorage.getItem("amarna-api-key");
+    sessionStorage.removeItem("amarna-api-key");
   } catch {
-    return null;
-  }
-}
-
-export function setSessionKey(value: string | null): void {
-  try {
-    if (value) sessionStorage.setItem("amarna-api-key", value);
-    else sessionStorage.removeItem("amarna-api-key");
-  } catch {
-    /* storage refused */
+    // The game works even when the browser denies access to storage.
   }
 }

@@ -23,8 +23,8 @@ Envoys stay on Haiku even in Showcase: they make the most calls, and the game wa
 **Customize the table** sets each king separately (script, human, Haiku, Sonnet or Opus, or a local agent when the app
 runs on your computer), Sonnet envoys, the narrator, thinking effort and the house rules.
 
-Model seats use your own Anthropic API key: calls go straight from the page to the Anthropic
-API, and the key is never stored outside this tab. Use a dedicated key with a spend limit set in
+Claude seats use your own key to call Anthropic directly. The game holds the key only in memory.
+Enter it again if you reload or reopen the page. Use a dedicated key with a spend limit set in
 the Anthropic Console. **Simulate the API** (under Customize) tries model seats with canned
 replies; nothing leaves the browser. Calls are kept under your account's limit on calls in flight, and one refused
 or overloaded is sent again after a wait before a script stands in. **Play in the background** (under the estimate)

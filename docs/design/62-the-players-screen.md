@@ -3,6 +3,19 @@
 Build order item 18b, "The player's screen" under Interface (copy: `docs/intent/interface-and-the-council/the-players-screen.md`),
 built in the parts that section gives, each merged playable. This note says what is built, part by part.
 
+## Screen direction
+
+A player or spectator starts on a phone (390 × 844) or desktop (1280 × 800), phone first.
+On the start page, set up or continue a game. Under **Play & watch**, give orders or watch the map. **How it works**
+explains the rules, **Keys** sets shortcuts and **Music** plays the score and sounds.
+
+Quiet, warm, legible. Follow the [museum map](../intent/interface-and-the-council/spectator-mode-and-analysis.md)
+and the [start page in light and dark](../rounds/2026-11-19-players-screen-1.md#pictures).
+Use [the page styles](../../src/web/src/styles/app.css) for serif headings, plain sans-serif controls,
+ink on paper, softly rounded fields and the accent on the primary action. Keep the background clear
+behind text. Avoid decorative lettering, ornamental frames, colour-only cues and motion that tells
+the player nothing. Respect reduced motion.
+
 ## Part 1: the first game and the season brief
 
 ### The first game

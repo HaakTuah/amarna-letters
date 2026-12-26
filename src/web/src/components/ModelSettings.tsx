@@ -16,7 +16,8 @@ import {
   type SeatChoices,
   type SpendMode,
 } from "@amarna/llm";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { MissingKey, uniqueProviderId } from "../session/setup-keys.ts";
 
 const Other = "__other__";
 const Local = "__local__";
@@ -60,6 +61,106 @@ export function ModelPicker(props: { value: string; options: [string, string][];
   );
 }
 
+/** The required key and its guidance stay together, including after an unsuccessful start. */
+export function AnthropicKeyField(props: {
+  inputRef: Ref<HTMLInputElement>;
+  value: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="setup-key">
+      <h3 id="anthropic-key-title">Your Anthropic API key</h3>
+      <p id="anthropic-key-help" className="muted">
+        Your browser sends this key directly to Anthropic for Claude requests, live or in batches. The game keeps your key only in memory.
+        Enter it again if you reload or reopen the page. Use a dedicated key with a spend limit set in the Anthropic Console.
+      </p>
+      <input
+        ref={props.inputRef}
+        type="password"
+        aria-required="true"
+        aria-invalid={props.invalid}
+        aria-labelledby="anthropic-key-title"
+        aria-describedby={props.invalid ? "anthropic-key-error anthropic-key-help" : "anthropic-key-help"}
+        style={{ width: "28rem" }}
+        placeholder="sk-ant-..."
+        autoComplete="off"
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+      {props.invalid && <div className="notice error" id="anthropic-key-error" role="alert">{MissingKey}</div>}
+    </div>
+  );
+}
+
+// Two rows may have the same ID. Reveal only the new hint in the row being edited.
+function revealIdHint(hint: HTMLSpanElement | null): void {
+  if (hint?.parentElement?.contains(document.activeElement)) hint.scrollIntoView({ block: "nearest", behavior: "instant" });
+}
+
+function ProviderFields(props: {
+  provider: ProviderSetting;
+  unique: boolean;
+  hintId: string;
+  idRef: Ref<HTMLInputElement>;
+  keys: Record<string, string>;
+  onKey: (id: string, key: string) => void;
+  onChange: (p: ProviderSetting) => void;
+}) {
+  const { provider: p, unique, hintId, onChange } = props;
+  const current = knownProviderAt(p.baseUrl);
+  return (
+    <>
+      <label>
+        ID{" "}
+        <input
+          ref={props.idRef}
+          style={{ width: "7rem" }}
+          value={p.id}
+          aria-invalid={!unique}
+          aria-describedby={unique ? undefined : hintId}
+          onChange={(e) => onChange({ ...p, id: e.target.value.trim() })}
+        />
+      </label>
+      {!unique && <span className="notice error" role="status" id={hintId} ref={revealIdHint}>Give each provider a unique ID other than “anthropic”.</span>}
+      <label>
+        Endpoint{" "}
+        <select
+          value={current?.baseUrl ?? Local}
+          onChange={(e) => {
+            const known = Listed.find((k) => k.baseUrl === e.target.value);
+            onChange(known !== undefined ? { id: known.id, baseUrl: known.baseUrl } : { ...p, baseUrl: LocalDefault });
+          }}
+        >
+          {Listed.map((k) => (
+            <option key={k.id} value={k.baseUrl}>
+              {k.name}
+            </option>
+          ))}
+          <option value={Local}>Local model</option>
+        </select>
+      </label>
+      {current === undefined && (
+        <label>
+          Address{" "}
+          <input style={{ width: "14rem" }} value={p.baseUrl} onChange={(e) => onChange({ ...p, baseUrl: e.target.value.trim() })} />
+        </label>
+      )}
+      <label>
+        Key{" "}
+        <input
+          type="password"
+          autoComplete="off"
+          style={{ width: "12rem" }}
+          disabled={!unique}
+          value={unique && Object.hasOwn(props.keys, p.id) ? props.keys[p.id] : ""}
+          onChange={(e) => props.onKey(p.id, e.target.value)}
+        />
+      </label>
+    </>
+  );
+}
+
 /** Providers other than Anthropic, each with its key (memory only), and prices for the models in use that have none. */
 export function ProvidersPanel(props: {
   choices: SeatChoices;
@@ -69,10 +170,28 @@ export function ProvidersPanel(props: {
 }) {
   const { choices, change } = props;
   const unpriced = CostEstimate.unpriced(choices);
+  const ids = useRef<(HTMLInputElement | null)[]>([]);
+  const add = useRef<HTMLButtonElement>(null);
+  const focusRow = useRef<number | null>(null);
+  // After an add or removal, continue at the new or next ID, or Add if the last row went.
+  useLayoutEffect(() => {
+    const row = focusRow.current;
+    if (row === null) return;
+    focusRow.current = null;
+    (ids.current[row] ?? add.current)?.focus();
+  }, [choices.providers.length]);
+  const addProvider = (c: SeatChoices): void => {
+    focusRow.current = c.providers.length;
+    let n = c.providers.length + 1;
+    while (c.providers.some((p) => p.id === `p${n}`)) n++;
+    c.providers.push({ id: `p${n}`, baseUrl: LocalDefault });
+  };
   const setProvider = (i: number, p: ProviderSetting | null): void =>
     change((c) => {
-      if (p === null) c.providers.splice(i, 1);
-      else c.providers[i] = p;
+      if (p === null) {
+        focusRow.current = i;
+        c.providers.splice(i, 1);
+      } else c.providers[i] = p;
     });
   const setPrice = (model: string, k: number, v: number): void =>
     change((c) => {
@@ -84,51 +203,25 @@ export function ProvidersPanel(props: {
   return (
     <div className="section">
       <h3>Other providers and prices</h3>
-      <p className="muted" style={{ maxWidth: "46rem" }}>
+      <p className="muted provider-help">
         A seat may name any model: an Anthropic model by its id, or <code>provider:model</code> for a provider set up here: one of the providers listed, or
         a local model on this machine, through its OpenAI-compatible endpoint (such as <code>{LocalDefault}</code>). The page calls no other address, so
-        nothing in it can send a key anywhere else. Each provider's key stays in this tab's memory only; a local endpoint needs none. A provider that
-        refuses calls from a browser can still serve the batch runner.
+        nothing in it can send a key anywhere else. Keys stay in memory for this page only. Removing a provider or changing its ID or address clears
+        its key. A local endpoint needs no key.
+        A provider that refuses calls from a browser can still serve the batch runner.
       </p>
       {choices.providers.map((p, i) => (
-        <div className="row" key={i}>
-          <label>
-            Id <input style={{ width: "7rem" }} value={p.id} onChange={(e) => setProvider(i, { ...p, id: e.target.value.trim() })} />
-          </label>
-          <label>
-            Endpoint{" "}
-            <select
-              value={knownProviderAt(p.baseUrl)?.baseUrl ?? Local}
-              onChange={(e) => {
-                const known = Listed.find((k) => k.baseUrl === e.target.value);
-                setProvider(i, known !== undefined ? { id: known.id, baseUrl: known.baseUrl } : { ...p, baseUrl: LocalDefault });
-              }}
-            >
-              {Listed.map((k) => (
-                <option key={k.id} value={k.baseUrl}>
-                  {k.name}
-                </option>
-              ))}
-              <option value={Local}>A local model on this machine</option>
-            </select>
-          </label>
-          {knownProviderAt(p.baseUrl) === undefined && (
-            <label>
-              Address{" "}
-              <input style={{ width: "14rem" }} value={p.baseUrl} onChange={(e) => setProvider(i, { ...p, baseUrl: e.target.value.trim() })} />
-            </label>
-          )}
-          <label>
-            Key{" "}
-            <input
-              type="password"
-              autoComplete="off"
-              style={{ width: "12rem" }}
-              value={props.keys[p.id] ?? ""}
-              onChange={(e) => props.onKey(p.id, e.target.value)}
-            />
-          </label>
-          <button className="small" onClick={() => setProvider(i, null)}>
+        <div className="row provider-row" key={i}>
+          <ProviderFields
+            provider={p}
+            unique={uniqueProviderId(choices.providers, p.id)}
+            hintId={`provider-id-${i}`}
+            idRef={(input) => { ids.current[i] = input; }}
+            keys={props.keys}
+            onKey={props.onKey}
+            onChange={(next) => setProvider(i, next)}
+          />
+          <button className="small setup-action" onClick={() => setProvider(i, null)}>
             Remove
           </button>
           {!endpointAllowed(p.baseUrl) && (
@@ -136,7 +229,7 @@ export function ProvidersPanel(props: {
           )}
         </div>
       ))}
-      <button className="small" onClick={() => change((c) => c.providers.push({ id: `p${c.providers.length + 1}`, baseUrl: LocalDefault }))}>
+      <button className="small setup-action" ref={add} onClick={() => change(addProvider)}>
         Add a provider
       </button>
       {unpriced.length > 0 && (
