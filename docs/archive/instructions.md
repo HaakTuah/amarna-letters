@@ -1,10 +1,12 @@
 # The owner's instructions, by day
 
-The owner's instructions about this project, each with the date and time (UTC) it was given and numbered in order,
-one file per day. Of each, only the decision and the owner's words that carry its reason are kept, spelling and grammar
-corrected and the meaning unchanged: no bare agreement, praise, chatter, frustration, jokes or words addressed to a
-session, and nothing personal (floor rule 11). This replaced quoting them word for word on 19 November 2026, by the
-owner's word (#1029). "Archive item N" anywhere in the repository is item N here, and the table says
+Each numbered entry records the owner's decision about the project, its scope, the reason given and the date and
+time (UTC). On 19 November 2026 the owner limited quotations to what explained a decision (#1029). On 8 December
+the owner chose to keep decisions and reasons in the writer's own words throughout, to save tokens on every read
+(#1058). Older entries still being revised may contain quotations. Omit conversation and bare agreement. Mark
+personal details removed with […] (floor rule 11).
+
+"Archive item N" anywhere in the repository is item N here, and the table says
 which file holds it. A new item goes at the end of the newest file, numbered after its last; the first item given on a
 new day (UTC) starts that day's file, `instructions/<yyyy-mm-dd>.md`, and its row here, closing the row before it.
 
