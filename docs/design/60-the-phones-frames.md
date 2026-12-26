@@ -59,6 +59,11 @@ the phone profile was made of, and what changed:
   first (`open`), before it drops the steps. On the phone profile at Fast the frames over 50 ms fell by about a seventh and
   the browser's long tasks by a third.
 
+- **Fewer boxes to measure when placing names** (`map/names.ts`, `docs/rounds/2026-12-12-phone-frames-6.md`).
+  A mark outside the drawing has no boxes. The renderer checks each mark separately because a counter may still
+  reach the view when its city is outside it. For a full badge the first circle drawn encloses the others, rims
+  included. A besieged city still needs the whole badge measured because its tents stand beyond the walls.
+
 What is left is the browser's own layerization, paint and style (each about a fifth of a long frame, with the script that
 writes the map) and the steps that still take 10 to 30 ms on the phone (the names above all, then the units). One
 transform a symbol was tried and did not pay: the browser's work seems to follow how much is drawn together (or how many drawings; the bench does not
