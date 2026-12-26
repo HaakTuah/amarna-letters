@@ -59,7 +59,7 @@ Facts: ${joinS(
     const user = `The court of ${land(ctx.court)} paid for inquiries into ${nameFrom(ctx.subject)}. Phrase the result as a short report from the court's inquirers, two to five plain sentences, as a court's record would set it down. Use only these findings, and do not hint at anything more: ${ctx.facts.length === 0 ? "(nothing of note was found)" : joinS(" ", ctx.facts)}`;
     const json = await this.client.askJson(
       {
-        key: `t${ctx.turn}/check/${ctx.subject.id}/${ctx.court}`,
+        key: `t${ctx.turn}/check/${ctx.subject.id}/${ctx.court}/${ctx.requestId}`,
         turn: ctx.turn,
         role: "narrator:check",
         model: this.model,

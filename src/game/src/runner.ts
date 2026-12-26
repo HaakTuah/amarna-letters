@@ -470,16 +470,15 @@ export class GameRunner {
         k.report = `t${turn}/mind/${req.id}`;
         this.trailKeys.set(req.trailId, k);
       }
+    const checkContext = (req: MindRequest) => ({
+      requestId: req.id, subject: char(this.state, req.characterId), court: requestFor(req), facts: req.facts, turn,
+    });
     const produce = async (req: MindRequest): Promise<MindReply> => {
-      if (req.task === "CheckReport") {
-        const subject = char(this.state, req.characterId);
-        return newMindReply({ text: await this.narrator.checkReport({ subject, court: requestFor(req), facts: req.facts, turn }, signal) });
-      }
+      if (req.task === "CheckReport") return newMindReply({ text: await this.narrator.checkReport(checkContext(req), signal) });
       return await this.minds.write(this.context(req, engine, turn), signal);
     };
     const fallback = async (req: MindRequest): Promise<MindReply> => {
-      if (req.task === "CheckReport")
-        return newMindReply({ text: await new TemplateNarrator().checkReport({ subject: char(this.state, req.characterId), court: requestFor(req), facts: req.facts, turn }, signal) });
+      if (req.task === "CheckReport") return newMindReply({ text: await new TemplateNarrator().checkReport(checkContext(req), signal) });
       return await this.fallbackMind.write(this.context(req, engine, turn), signal);
     };
     for (const req of requests) if (req.task !== "CheckReport") this.asked(req.characterId, turn);
