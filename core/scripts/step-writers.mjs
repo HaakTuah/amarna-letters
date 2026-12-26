@@ -5,18 +5,20 @@
 // check that did not run to its end), it throws `Unwritten` before it writes anything. It never writes a word of a
 // project's rule text but a pointer's path and the manifest's module lines, nor a file with changes not yet committed
 // (`held`), nor through a link. The writers that run a check's own writer run the project's copy of it, as the steps
-// read them. Git and Node's own modules only.
+// read them. Git, Node and the installed Markdown reader for headings and code blocks.
 import fs from "node:fs";
 import path from "node:path";
 import { leadsOut } from "./guards.mjs";
-import { leadsAlone } from "./leads-alone.mjs";
+import { leadsAlone, splitReferences } from "./leads-alone.mjs";
 import { OWN as OWN_HOLDERS } from "./holders-own.mjs";
 import { READ_MOST } from "./own-files.mjs";
 import { parseConfig, where as shapeAt } from "./shape.mjs";
 import { copiesConfig, marksConfig } from "./check-configs.mjs";
+import { NOTED } from "./copies-kit.mjs";
 import { atCopy } from "./core-path.mjs";
 import { runCopy } from "./copy-runs.mjs";
-import { MOVED_GLOB, MOVED_GLOBS, moved, namers, partCut, readsOldAlone, sure } from "./step-checks-moved.mjs";
+import { MOVED_GLOB, MOVED_GLOBS, namers, partCut, readsOldAlone, sure } from "./step-checks-moved.mjs";
+import { movedMap, movedFiles, splitMove } from "./moved.mjs";
 import { rewritten } from "./step-checks-modules.mjs";
 import { MANIFEST, pinsOnly } from "./sync-pins.mjs";
 import { plain, shown } from "./step-checks.mjs";
@@ -171,20 +173,24 @@ export function writeShape(p, busy) {
 }
 
 // 16 November 2026: each copy an agent tool's files held before the copies check read them, listed in its baseline by
-// the check's own --tools, where the check notes one; the broken pointers there are the step's to name.
-export function writeToolCopies(p, busy) {
+// the check's own --tools, where the check notes one; the broken pointers there are the step's to name. 10 December
+// 2026 (#2370): each window that went with an entry file of the kit's for one tool alone, dropped from the baseline by
+// the check's own --write, where the check notes one (copies-kit.mjs).
+const copiesWriter = (noted, flag, wrote) => (p, busy) => {
   const config = copiesConfig(p);
   if (!p.safe(config)) throw new Unwritten(`the copies check's config \`${shown(config)}\` is no regular file of the project's own of at most ${READ_MOST} bytes`);
   let baseline;
   try { baseline = JSON.parse(p.read(config))?.baseline; } catch { /* (said below) */ }
   if (typeof baseline !== "string") throw new Unwritten(`the copies check's config \`${shown(config)}\` names no baseline`);
   const seen = run(p, "copies.mjs", [config], { COPIES_BASE: "" });
-  if (!/^note an old copy in an agent tool's file, not yet in the baseline: /mu.test(seen.out)) return [];
+  if (!noted.test(seen.out)) return [];
   writable(p, baseline, busy);
-  const r = run(p, "copies.mjs", [config, "--tools"], { COPIES_BASE: "" });
-  if (r.status !== 0) throw new Unwritten(`the copies check listed nothing: ${refusal(r)}`);
+  const r = run(p, "copies.mjs", [config, flag], { COPIES_BASE: "" });
+  if (r.status !== 0) throw new Unwritten(`the copies check ${wrote}: ${refusal(r)}`);
   return [baseline];
-}
+};
+export const writeToolCopies = copiesWriter(/^note an old copy in an agent tool's file, not yet in the baseline: /mu, "--tools", "listed nothing");
+export const writePartsWindows = copiesWriter(NOTED, "--write", "lowered nothing");
 
 // 19 November 2026: the list of what holds the project's own rules, by holders.mjs's own --own --write.
 export function writeHolders(p, busy) {
@@ -217,7 +223,7 @@ export function writeBreaks(p, busy) {
 // config that reads the old folder alone given the new folders' patterns beside it; the size marks' "read"
 // (marksMoved); and the manifest's "Paths:" line, where it is word for word the one the starter kit of releases 1 to 5
 // wrote, written as the kit writes it now. Each path is written on its own (#1248, point 5): one whose move is no exact
-// one (a rule of its file stands elsewhere since and the line does not name that rule by its lead) is left as it stands
+// one (a split without a definite title or whole-file import, see leads-alone.mjs) is left as it stands
 // for the step's mend, and so is a "Paths:" line of the project's own words. Never written: the core's part, the one
 // process's, or a file whose part cannot be told apart; nor a file the writer cannot tell is the project's own (sure).
 export const OLD_PATHS = "Paths: in the core's files, one into floor/, modules/, scripts/, setup/ or archive/ is under core/; any other is ours.";
@@ -225,14 +231,20 @@ const quoted = f => f.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 // The old paths of `map` as a pattern: `core/<old>` alone, never inside a longer name (`hardcore/`, `<old>.bak`).
 export const oldPathsIn = (map, sep = "/") => Object.keys(map).length ? new RegExp(`(?<![\\w-])core${quoted(sep)}(${Object.keys(map).map(k => quoted(k).replaceAll("/", quoted(sep))).join("|")})(?![\\w${quoted(sep)}-]|\\.\\w)`, "gu") : null;
 export function writeMoved(p, busy) {
-  const map = moved(), copy = copyAt(p), writes = [];
+  const moves = movedMap(), copy = copyAt(p), writes = [], cache = new Map();
+  const map = Object.fromEntries(Object.entries(moves).filter(([, e]) => !splitMove(e)).map(([k, e]) => [k, e.to]));
   const oldPath = oldPathsIn(map);
   let marks = null;
   try { marks = marksConfig(p); } catch { /* (marks whose path cannot be read are read as any other file) */ }
   for (const f of sure(p, namers(p))) {
-    const text = p.read(f) ?? "", c = partCut(f, text), own = t => movedIn(f === marks ? marksMoved(t, map) : t, map, oldPath, c?.[1]?.split("\n").map(l => l.replace(/\r$/u, "")), f);
+    const source = p.read(f, true) ?? "", text = source.replaceAll("\r\n", "\n"), c = partCut(f, text);
     if (!c) continue;
-    let next = c.length === 3 ? `${own(c[0])}${c[1]}${own(c[2])}` : own(text);
+    const split = splitReferences(f, text, copy, moves, cache);
+    // A fence can span the core's part. Read the file whole after imports expand, but write only the project's parts.
+    const parts = c.map((t, i) => i === 1 ? t : f === marks ? marksMoved(t) : split(t, i === 2));
+    const alone = leadsAlone(f, parts.join(""), source), core = c[1]?.split("\n").map(l => l.replace(/\r$/u, ""));
+    let next = movedIn(parts[0], map, oldPath, core, alone);
+    if (parts.length === 3) next += parts[1] + movedIn(parts[2], map, oldPath, core, alone, parts[0].length + parts[1].length);
     if (oldPath && readsOldAlone(p, f, copy)) next = next.split(atCopy(MOVED_GLOB, copy)).join(atCopy(`${MOVED_GLOB}, ${MOVED_GLOBS}`, copy));
     if (next !== text) writes.push([f, next]);
   }
@@ -243,20 +255,17 @@ export function writeMoved(p, busy) {
 }
 
 // A file's text with each old path it names written as the file it now is (or its folder), where its move is an exact
-// one; a rule that left its file named with its lead, `core/<old>`, "<lead>", as the step words it, named where it
-// stands now; and a pull-in (an import, Kiro's `#[[file:`) this writes into one that a line above, or the core's part
+// one, and a pull-in (an import, Kiro's `#[[file:`) this writes into one that a line above, or the core's part
 // (`part`, its lines), already makes left out.
-function movedIn(text, map, oldPath, part = [], f = "") {
+function movedIn(text, map, oldPath, part = [], alone, offset = 0) {
   if (!oldPath) return text;
-  const apart = moved.apart(), exact = old => !(apart[old]?.length);
-  const led = Object.entries(apart).reduce((t, [old, parts]) => parts.reduce((u, a) => u.split(`\`core/${old}\`, "${a.lead}"`).join(`\`core/${a.to}\`, "${a.lead}"`), t), text);
-  const write = sep => (all, old, at, whole) => {
+  const write = sep => (all, old, at) => {
     const key = old.split(sep).join("/");
-    return exact(key) && (sep === "/" ? !map[key].endsWith("/") || leadsAlone(f, whole, at, all.length) : !map[key].endsWith("/")) ? `core${sep}${map[key].replaceAll("/", sep)}` : all;
+    return !map[key].endsWith("/") || (sep === "/" && alone(offset + at, all.length)) ? `core${sep}${map[key].replaceAll("/", sep)}` : all;
   };
   // (a path spelled with "\\", as a Windows project writes one, is written with "\\", and one inside a string with each
   // backslash doubled, as C#, JSON or Python write it, with each doubled; #2265, point 4)
-  const next = led.replace(oldPath, write("/")).replace(oldPathsIn(map, "\\\\"), write("\\\\")).replace(oldPathsIn(map, "\\"), write("\\"));
+  const next = text.replace(oldPath, write("/")).replace(oldPathsIn(map, "\\\\"), write("\\\\")).replace(oldPathsIn(map, "\\"), write("\\"));
   if (next === text) return text;
   const was = text.split("\n"), now = next.split("\n").map((l, i) => (was[i] === l ? l : onceInLine(l)));
   const twice = (l, i) => (now.indexOf(l) < i && !(was[i] === l && was.indexOf(l) < i)) || (was[i] !== l && part.includes(l.replace(/\r$/u, "")));
@@ -320,13 +329,13 @@ function leadStart(line, at) {
 // now lead to one merged at the larger mark, since a key named twice is no JSON a reader reads one way (#1247, point
 // 4); its own line ends kept, the rest laid out as `marksWritten` lays it out, two spaces deep, so a file kept in another
 // layout is written whole where a key moves. Marks that are no JSON object with "read" stand as they are.
-function marksMoved(text, map) {
+function marksMoved(text) {
   let json;
   try { json = JSON.parse(text); } catch { return text; }
   if (!json?.read || typeof json.read !== "object" || Array.isArray(json.read)) return text;
-  const apart = moved.apart(), read = {};
+  const files = movedFiles(), read = {};
   for (const [f, mark] of Object.entries(json.read)) {
-    const old = /^core\/(.+)$/u.exec(f)?.[1], to = old && map[old] && !map[old].endsWith("/") && !(apart[old]?.length) ? `core/${map[old]}` : f;
+    const file = files.get(/^core\/(.+)$/u.exec(f)?.[1]), to = file ? `core/${file}` : f;
     read[to] = Object.hasOwn(read, to) && Number.isInteger(read[to]) && Number.isInteger(mark) ? Math.max(read[to], mark) : mark;
   }
   if (JSON.stringify(read) === JSON.stringify(json.read)) return text;

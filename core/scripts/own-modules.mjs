@@ -1,5 +1,5 @@
 // The core takes its own modules (AGENTS.md, "The core abides by its own rules"; core archive 213; #255): each file of
-// roles/shared/, tasks/ and tools/ is named in the section of the core's AGENTS.md that says what this repository takes, read there at the
+// roles/shared/, tasks/, tools/, kinds/ and kinds/game/ is named in the section of the core's AGENTS.md that says what this repository takes, read there at the
 // start of every task or when needed, or is listed under that section's "Not taken" with the reason it cannot apply to
 // a repository of rules and scripts. It fails a module the section names nowhere, a name there that is no module, a
 // module listed as not taken with no reason or in no form it can read, and one both listed so and named elsewhere in
@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HIDDEN, namesWithHidden, withHidden } from "./hidden.mjs";
-import { MODULES } from "./reading.mjs";
+import { MODULES, moduleOf } from "./reading.mjs";
 import { asText } from "./guards.mjs";
 import { guard } from "./mend.mjs";
 import { readOwn } from "./own-read.mjs";
@@ -32,12 +32,12 @@ const BULLET = new RegExp(`^- \`((?:${AT})\\/[^\`\\s/]+\\.md)\`:(.*)$`, "u");
 export function readSection(agents) {
   const lines = String(agents).split(/\r?\n/u);
   const start = lines.indexOf(SECTION);
-  if (start < 0) return { error: own`AGENTS.md has no section "${SECTION.slice(3)}", which names the modules this repository takes. Mend: put the section back, naming each module of modules/ or listing it under "Not taken" with its reason` };
+  if (start < 0) return { error: own`AGENTS.md has no section "${SECTION.slice(3)}", which names the modules this repository takes. Mend: put the section back, naming each module of roles/shared/, tasks/, tools/, kinds/ or kinds/game/ or listing it under "Not taken" with its reason` };
   let end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
   if (end < 0) end = lines.length;
   const section = lines.slice(start + 1, end);
   const found = [];
-  // the "Not taken" list: the bullets right after its line, each `modules/<name>`: its reason, a reason going on in
+  // the "Not taken" list: the bullets right after its line, each `<folder>/<name>`: its reason, a reason going on in
   // lines indented by two spaces
   const notTaken = new Map(), inList = new Set();
   const head = section.findIndex(l => NOT_TAKEN.test(l));
@@ -73,7 +73,10 @@ export function faults(agents, modules) {
   for (const name of [...taken, ...notTaken.keys()].filter(n => !all.has(n)).sort()) {
     found.push(own`AGENTS.md, "${SECTION.slice(3)}", names ${name}, which is no module of the core. Mend: correct the name, or take it out where the module is gone`);
   }
+  // (a module's part, named nowhere, goes with its module: reading.mjs, moduleOf)
+  const partOf = name => `${path.posix.dirname(name)}/${moduleOf(path.posix.basename(name))}`;
   for (const name of [...all].sort()) {
+    if (partOf(name) !== name && all.has(partOf(name)) && !notTaken.has(name) && !taken.has(name)) continue;
     if (notTaken.has(name)) {
       if (notTaken.get(name) === "") found.push(own`AGENTS.md, "Not taken": ${name} has no reason. Mend: give why it cannot apply to a repository of rules and scripts, or take it`);
       if (taken.has(name)) found.push(own`AGENTS.md, "${SECTION.slice(3)}": ${name} is both taken and listed as not taken. Mend: keep one`);

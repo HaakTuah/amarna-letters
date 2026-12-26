@@ -1,3 +1,6 @@
+// Last line: yes
+// Done: Reject unlisted agent tools, inconsistent inventory entries, invalid settings, unsafe paths
+// and violations of pin and hook source requirements, subject to the baselines and exceptions below.
 // The agent-tools check (floor topic 15, "An agent's own tools are code with its sign-ins"; core archive 225): every
 // plug-in, tool server, skill and hook a project configures for its agents is listed under "agentTools" in its licence
 // check's config, each entry { "kind", "name", "publisher", "version" }: kind one of plugin, server, skill, hook; a
@@ -23,7 +26,7 @@
 // agent-tools-library.mjs, what a tool may read that a commit's files do not show in agent-tools-unseen.mjs, what a
 // pull request changes against its base in agent-tools-base.mjs, and the list's own entries in agent-tools-entries.mjs.
 //
-// Nothing locks a project (AGENTS.md): until the config holds "agentTools", a pull request's base counts as the list,
+// Nothing locks a project (core-changes/projects.md of the core): until the config holds "agentTools", a pull request's base counts as the list,
 // read against the first parent of GitHub's merge (licences.mjs's baseOf), so only what the pull request itself adds
 // fails; with no base, as on a push, what is unlisted is noted and nothing fails. So too a pin that differs from its
 // entry, or a tool fetched at no fixed version: it fails only where the pull request changed that tool's configuration
@@ -45,9 +48,10 @@ import { baseOf } from "./licences.mjs";
 import { forget, textAt } from "./git-objects.mjs";
 import { logged, loggedCause, opener, parseBounded } from "./guards.mjs";
 import { notInstalled, unreached } from "./packages.mjs";
+import { retainAntigravity } from "./agent-tools-antigravity.mjs";
 import { configured } from "./agent-tools-configured.mjs";
 import { describe, show, MAIN, listed, SKILL_FOLDERS, skillKey } from "./agent-tools-entries.mjs";
-import { listings, shown, modules, notFile, listing, shownNotBlob } from "./agent-tools-listing.mjs";
+import { listings, shown, modules, forgetTexts, notFile, listing, shownNotBlob } from "./agent-tools-listing.mjs";
 import { readProject } from "./agent-tools-project.mjs";
 import { configAtBase, mendedBase, heldBy, heldBefore, sortPins, sortSources, sortBehind, sortUnlisted } from "./agent-tools-base.mjs";
 import { asNote, guard } from "./mend.mjs";
@@ -126,7 +130,7 @@ export function check(head, list, kit, file, installs = new Map()) {
   }
   return { problems, unlisted: list ? [] : unlisted, missing, unconfigured, pins, installed, ...sourcesOf(head, list, file, problems) };
 }
-// What the ways of running sessions install (tasks/ways.md, "What a way installs is listed"; #397), as `ways`
+// What the ways of running sessions install (core-changes/ways.md, "What a way installs is listed"; #397), as `ways`
 // (ways.mjs's answer) names it: { installs, fail, notes }, `installs` each key to its way's name, `fail` each line
 // "*Installs:*" in no form read, and `notes` that the module could not be read, which fails nothing.
 export function installedBy(ways = waysOf()) {
@@ -160,6 +164,7 @@ export function afresh() {
   listings.clear();
   shown.clear();
   modules.clear();
+  forgetTexts();
   forget();
 }
 // The whole check, from the project's root: { fail, notes }.
@@ -184,6 +189,7 @@ function run(root, file, { core = false, base = baseOf(root), ways = installedBy
   const checked = check(head, list, kit, file, ways.installs), { problems, unlisted, pins } = checked;
   const baseProject = base ? readProject(root, base) : null, baseList = base ? listed(baseConfig, file) : null;
   const mended = mendedBase(root, base), held = heldBy(head, baseProject, mended);
+  retainAntigravity(head, baseProject, baseList, list);
   const stood = heldBefore(checked, { head, baseProject, baseList, held, core, mended });
   const unread = unreadOf(head, baseProject, core);
   const fail = [...head.problems, ...problems].filter(p => !stood.has(p) && !unread.has(p)).concat(ways.fail);

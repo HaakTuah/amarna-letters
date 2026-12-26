@@ -6,18 +6,23 @@
 // core-moved.mjs) ask here what a project follows, which release is the newest, and whether it asks a sync of the
 // project at all (staysAt). Every function reads; none writes but fetchCore, into the empty folder it is given. Git,
 // Node's own modules, and gh where no workflow's event says whose account holds the repository (hostAccount).
+// Last line: yes
+// Done: greenMain must hold commits without a passing push or with a scheduled or Windows check still held on them.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CORE, OWNER } from "./core-address.mjs";
 import { readCore } from "./core-path.mjs";
-import { aRepository, logged } from "./guards.mjs";
+import { aCommit, aRepository, logged } from "./guards.mjs";
+import { slotRows } from "./manifest-rows.mjs";
 import { repoOf } from "./inbox.mjs";
-import { ownText } from "./own-read.mjs";
-import { MODULES, leftOut } from "./reading.mjs";
+import { MIB, ownText } from "./own-read.mjs";
+import { MODULES, THERE, leftOut } from "./reading.mjs";
 import { elsewhere, guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { entries, notesAt, quietAt } from "./sync-notes.mjs";
+import { LOOK, OWN, passed, checksAt } from "./main-checks.mjs";
+export { OWN, CUT_JOB } from "./main-checks.mjs";
 guardProcess();
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -55,7 +60,7 @@ const LOGIN = /^[A-Za-z0-9-]+$/;
 // The repository's own account as the host gives it, { login, type } (type "User" where a person holds it, as GitHub
 // says), or null where it cannot be read: from the event GitHub's runner hands a workflow (GITHUB_EVENT_PATH), else
 // asked of gh for `repo` (owner/name: GITHUB_REPOSITORY, else origin's address on github.com). It reads, and never
-// guesses (core-changes/rules.md, "What can be read is never asked or declared"; #481).
+// guesses (tasks/rules.md, "What can be read is never asked or declared"; #481).
 export function hostAccount(env = process.env, ask = args => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30000 })) {
   const said = o => (typeof o?.login === "string" && LOGIN.test(o.login) && typeof o?.type === "string" ? { login: o.login, type: o.type } : null);
   // (the event's own account, where the event is of the repository asked about: GITHUB_REPOSITORY, where it is set; the
@@ -102,9 +107,9 @@ export function hostSaid(say = console.log, read = hostAccount) {
 // is there twice or says anything else, or where there is no row and no one owner's account to go by: a script that
 // gets null stops, and never guesses.
 export function followsOf(manifest, host = null) {
-  const rows = [...manifest.matchAll(/^\|[ \t]*\*follows\*[ \t]*\|(.*)\|[ \t]*$/gm)];
+  const rows = slotRows(manifest, "follows", { rejectLoose: true });
   if (rows.length > 1) return null;
-  if (rows.length === 1) return /^`(main|releases)`$/.exec(rows[0][1].trim())?.[1] ?? null;
+  if (rows.length === 1) return /^`(main|releases)`$/.exec(rows[0].trim())?.[1] ?? null;
   const owner = ownerOf(manifest, host);
   if (owner === null) return null;
   return owner.toLowerCase() === OWNER.toLowerCase() ? "main" : "releases";
@@ -167,7 +172,7 @@ export function newestRelease(pin, dir) {
 }
 
 // Whether a copy at `old` is older than the core's last two releases: a commit of main from before the second newest
-// release, so that a sync from it jumps past two at least (tasks/cleaning.md, "A project is read against the core
+// release, so that a sync from it jumps past two at least (tasks/core-reading.md, "A project is read against the core
 // once, then for what each release changes"; #464). False where the core has cut fewer than two, or `old` is no
 // commit of main there.
 export function jumped(old, dir) {
@@ -175,31 +180,39 @@ export function jumped(old, dir) {
   return !!second && past(old, "refs/heads/main", dir) && !past(second.sha, old, dir);
 }
 
-// The newest commit of the core's main whose checks all passed, which a project that follows main takes (floor rule
-// 12: the core's users get a release, and main may be red until its fix merges; #733): of the last `depth` commits of
-// main's first line, newest first, the first that `held` lets stand, as the host lists the runs its push to main
-// started (`ask`, the route's answer as text). { sha, said }, `sha` null where none of them passed, or where the host
-// cannot be asked: nothing is taken that was not read to pass, and a full SHA still takes any commit (sync.mjs).
-// `dir` holds main as refs/heads/main, a bare repository (fetchCore's) or a work tree (the daily try's checkout); where
-// it cannot be read, it throws.
-export function greenMain(dir, ask = route => execFileSync("gh", ["api", route], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30000 }), depth = 30) {
-  const shas = git(["rev-list", "--first-parent", "-n", String(depth), "refs/heads/main"], gitDirOf(dir)).split("\n").filter(x => SHA.test(x));
-  for (const [i, sha] of shas.entries()) {
-    let list;
-    try { list = JSON.parse(ask(`repos/${CORE}/actions/runs?head_sha=${sha}&branch=main&event=push&per_page=100`)); }
-    catch { return { sha: null, said: `the host could not be asked for the checks of the core's main (gh signed in answers it), so no commit of it is taken` }; }
-    if (!held(list).length) return { sha, said: i === 0 ? `the core's main is at ${sha.slice(0, 7)}, its checks all passed` : `the core's main is at ${shas[0].slice(0, 7)}, whose checks have not all passed; the newest whose have is ${sha.slice(0, 7)}, ${i} commits back` };
-  }
-  return { sha: null, said: `none of the last ${shas.length} commits of the core's main has passed all its checks yet` };
+// A trial may reach further back than the usual search. Keep every newer first parent: a release job
+// there may have tested the requested commit on Windows (#2613). One MiB of history, 40 digits and LF per SHA.
+function mainCommits(repo, depth, trial) {
+  if (trial !== "" && !aCommit(trial)) return [];
+  const count = trial ? Math.floor(MIB / 41) : depth;
+  const history = inBare(repo, ["rev-list", "--first-parent", "-n", String(count), "refs/heads/main"],
+    trial ? { timeout: 30000, killSignal: "SIGKILL" } : {});
+  const shas = history.trim().split("\n").filter(x => SHA.test(x));
+  return trial ? shas.slice(0, shas.indexOf(trial) + 1) : shas;
 }
 
-// This repository's own release workflow: its runs on a commit are no check of that commit.
-export const OWN = ".github/workflows/release.yml";
-
-// The job of the release workflow that cuts: in the core, where `main`'s checks are read, a run of it whose failed
-// jobs are this one alone is set aside, a cut refused, its other jobs, the Windows test among them, counted as any
-// check is (#2355).
-export const CUT_JOB = "release";
+// Following main (#733): newest of its last `depth` first parents whose push passed and whose scheduled and Windows checks
+// passed where they ran (#2613). For a trial (#2023) only the requested SHA may stand. Allow five minutes for that
+// reading. No such commit or no answer: null SHA.
+// `dir` holds refs/heads/main in a bare repository or a work tree. Unreadable history throws.
+export function greenMain(dir, ask = undefined, depth = 30, now = () => performance.now(), trial = "") {
+  const until = trial ? now() + 300000 : Infinity;
+  const repo = gitDirOf(dir), blocked = new Set();
+  const shas = mainCommits(repo, depth, trial);
+  const readGit = (args, timeout) => inBare(repo, args, { timeout, killSignal: "SIGKILL" });
+  for (const [i, sha] of shas.entries()) {
+    try {
+      if (!checksAt(sha, { ask, now, readGit, held, blocked, until })) continue;
+    } catch { return { sha: null, said: `the host could not be asked (gh signed in answers it) or the checks and their targets could not be read in time, so no commit is taken` }; }
+    if (trial) {
+      if (sha === trial) return { sha, said: `the requested commit of main at ${sha.slice(0, 7)} passed its checks` };
+      continue;
+    }
+    return { sha, said: i === 0 ? `the core's main is at ${sha.slice(0, 7)}, its checks all passed` : `the core's main is at ${shas[0].slice(0, 7)}, whose checks have not all passed; the newest whose have is ${sha.slice(0, 7)}, ${i} commits back` };
+  }
+  if (trial) return { sha: null, said: "the requested commit could not be confirmed green on main" };
+  return { sha: null, said: `none of the last ${shas.length} commits of the core's main has passed all its checks yet` };
+}
 
 // Why a release may not stand on a commit yet, each reason a line, from GitHub's list of the workflow runs that the
 // push of that commit to main started (repos/<core>/actions/runs?head_sha=<sha>&branch=main&event=push); none where
@@ -212,11 +225,13 @@ export function held(list, own = OWN) {
   if (!Array.isArray(runs) || !Number.isSafeInteger(list.total_count)) return ["the list of the checks on it could not be read"];
   if (list.total_count !== runs.length) return [`${list.total_count} runs stand on it and ${runs.length} were read`];
   const checks = runs.filter(r => r?.path !== own);
-  const passed = r => r?.status === "completed" && ["success", "skipped", "neutral"].includes(r.conclusion);
   const reasons = checks.filter(r => !passed(r)).map(r => `${r?.name ?? "a check"}: ${r?.status === "completed" ? r.conclusion : r?.status ?? "unreadable"}`);
   if (!reasons.length && !checks.some(r => r.conclusion === "success")) reasons.push("no check has passed on it yet");
   return reasons;
 }
+
+// A reason of held's for a run still going, not one that failed (merge-line.mjs, release-due.mjs).
+export const going = r => /: (?:queued|in_progress|waiting|pending|requested)$/u.test(r);
 
 
 // What taking the core from `old` to `pin` asks of a project beyond the copy: the entries the sync notes hold at `pin`
@@ -242,19 +257,19 @@ export function asksLeft(old, pin, dir) {
 // The core's own files that no project reads (#342): its queue, and each of its workflows that no project can call,
 // named one by one, never by a pattern (each has no workflow_call trigger and no starter-kit file names it:
 // releases-test.mjs).
-export const OWN_FILES = ["QUEUE.md", ".github/workflows/own-description.yml", ".github/workflows/own-look.yml", ".github/workflows/own-model-checks.yml",
+export const OWN_FILES = ["QUEUE.md", ".github/workflows/own-description.yml", LOOK, ".github/workflows/own-model-checks.yml",
   ".github/workflows/own-security-review.yml", ".github/workflows/own-security-review-start.yml", ".github/workflows/release.yml", ".github/workflows/size.yml",
   ".github/workflows/tests.yml"];
 
 // What never matters to a project (#242; README.md, point 1): a list exact and short, never a guess. A module its
-// manifest's "Modules:" line does not name and its "Not taken:" line does (any other module matters: one the list
-// forgot, or every one where the line says "all" or cannot be read), a test of the core's own scripts (which nothing a
+// manifest leaves out by kind or, in the old form, its "Modules:" line does not name and "Not taken:" does (one the list
+// forgot matters, as does every one where the line says "all" or cannot be read), a test of the core's own scripts (which nothing a
 // project runs names: releases-test.mjs), under tests/, which the copy leaves out, or under scripts/, where releases
 // before #527 held them, the core's own issue forms, and OWN_FILES. Every other file of the core is something the
 // project takes.
 export function matters(file, manifest) {
   if (/^scripts\/[^/]+-test\.mjs$/.test(file) || file.startsWith("tests/") || file.startsWith(".github/ISSUE_TEMPLATE/") || OWN_FILES.includes(file)) return false;
-  const module = MODULES.includes(file.slice(0, Math.max(0, file.lastIndexOf("/")))) && file.endsWith(".md") ? file.slice(file.lastIndexOf("/") + 1) : undefined;
+  const module = [...MODULES, THERE].includes(file.slice(0, Math.max(0, file.lastIndexOf("/")))) && file.endsWith(".md") ? file.slice(file.lastIndexOf("/") + 1) : undefined;
   return !(module && leftOut(manifest).has(module));
 }
 

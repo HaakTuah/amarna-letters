@@ -19,7 +19,10 @@ import { gitExec } from "./git-entry.mjs";
 guardProcess();
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const FOLDERS = ["floor", "floor/topics", "roles", "roles/shared", "tasks", "tools", "setup/rules"];
+export const FOLDERS = ["floor", "floor/topics", "roles", "roles/shared", "tasks", "tools", "kinds", "kinds/game", "setup/rules"];
+
+// The holder mark shared by the pattern and the comparison with the entry.
+export const HELD_BY = /\bHeld(?: here| in part|, in part,|, (?:for|in) [^,.]+,)? by\b/u;
 
 // A line that opens a rule: its depth (the spaces before its marker, or -1 for a paragraph) and its lead.
 const OPENS = /^( *)(?:(?:[-*]|\d+\.) +)?\*\*(.+?)\*\*/u;
@@ -109,11 +112,17 @@ export function rulesWithHidden(file, own, hidden) {
 
 // Every rule of the floor and the modules under `root` (the core's own, by default); with `agents`, the core's own
 // rules as well, those of its AGENTS.md and of HERE, which a staged case may hold. Each file's rules are read from its
-// own text, then from the hidden place's part of it (rulesWithHidden).
-export function rules(root = ROOT, { agents = false } = {}) {
+// own text, then from the hidden place's part of it (rulesWithHidden). With documents, give the complete source
+// for move comparisons only where no part of the file is hidden.
+export function rules(root = ROOT, { agents = false, documents = false } = {}) {
   const out = [];
   // (only real folders and files are read, a link at any depth read as nothing, as reading.mjs reads them; #848)
-  const read = file => out.push(...rulesWithHidden(file, regular(root, file), regular(root, `${HIDDEN}/${file}`)));
+  const read = file => {
+    const own = regular(root, file), hidden = regular(root, `${HIDDEN}/${file}`);
+    const found = rulesWithHidden(file, own, hidden);
+    if (documents && hidden === null) for (const r of found) r.document = own;
+    out.push(...found);
+  };
   if (agents) read("AGENTS.md");
   for (const folder of agents ? [HERE, ...FOLDERS] : FOLDERS) for (const f of filesWithHidden(root, folder)) read(`${folder}/${f}`);
   return out;
@@ -154,3 +163,28 @@ function rulesAtRead(git, commit, agents) {
 // A short fingerprint of a rule's text, which changes when any word of it does: what a staged case's run records, so
 // that a change to a rule it holds makes the case due again.
 export const fingerprint = text => crypto.createHash("sha256").update(String(text).replace(/\s+/gu, " ").trim()).digest("hex").slice(0, 12);
+
+// In file order a rule's nested items follow it. Stop at the first unrelated rule
+// rather than scanning a project's entire list for each entry.
+export function ownTextAt(all, i) {
+  const r = all[i];
+  let text = r.text;
+  for (let j = i + 1; j < all.length && all[j].file === r.file && r.text.includes(all[j].text); j++) text = text.replace(all[j].text, "");
+  return text;
+}
+
+// The rule's own text, without its items that are rules in their own right.
+export function ownRuleText(r, all) {
+  let text = r.text;
+  for (const o of all) if (o !== r && o.file === r.file && o.text.length < r.text.length && text.includes(o.text)) text = text.replace(o.text, "");
+  return text;
+}
+
+// Of `head` (rules as rules() gives them), those a change adds or whose own text it changes against `base`: those whose
+// own text, their text less the rules of their own items (so that a change to an item's rule is that rule's change
+// alone, never its parent's), stands nowhere in `base`, in any file, so that a rule moved unchanged is not one changed.
+export function changedRules(head, base) {
+  const own = all => all.map(r => ({ ...r, own: fingerprint(ownRuleText(r, all)) }));
+  const before = new Set(own(base).map(r => r.own));
+  return own(head).filter(r => !before.has(r.own));
+}

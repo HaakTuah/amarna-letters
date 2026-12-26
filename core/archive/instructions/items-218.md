@@ -40,6 +40,7 @@ The index, and how an item is written: `archive/instructions.md`.
      core's state report reads the projects that take it" in `AGENTS.md`, the line `scripts/pr-description.mjs` asks,
      `scripts/look.mjs`, `scripts/state-report.mjs`, the core's `look.yml` and `own-look.yml` and the starter kit's
      `look.yml`.
+     Changed by: #534.17.
 
 219. **14 November 2026** (the core; in a chat with a session the owner had asked to look through the core, issue #254).
      Asked: shown what a search of how others build with agents had found, as evidence and not instruction, among it
@@ -53,7 +54,7 @@ The index, and how an item is written: `archive/instructions.md`.
      rule: the owner's yes is given for every queued change, the floor and the review guidelines included, as its issue
      describes it, and those pull requests quote this. Behind: "A check that fails says the mend" in `AGENTS.md`,
      `scripts/mend.mjs` and `scripts/mend-test.mjs`, and the failures of every check of the core.
-     Changed by: #1825.
+     Changed by: #1825, #2596.
 
 220. **14 November 2026** (the core; in a chat with a session the owner had asked to look through the core, issue #99,
      two notes gathered in a third, "What is left of this issue to build, in one place"). Asked: told that every pull

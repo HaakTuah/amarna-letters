@@ -1,6 +1,6 @@
 # Security
 
-This game takes the floor whole, `core/floor/security.md` and `core/floor/topics.md`, with its threat model,
+This game takes the floor whole, `core/floor/security.md` and `core/floor/topics/`, with its threat model,
 `core/floor/threat-model.md`, to which `docs/threat-model.md` adds this game's own. What this game adds under the
 floor's numbers:
 
@@ -39,4 +39,4 @@ floor's numbers:
 
 ## Reporting a weakness
 
-"Reporting a weakness" in `core/floor/topics.md`: privately, through the Security tab's "Report a vulnerability".
+"Reporting a weakness" in `core/floor/topics/weaknesses.md`: privately, through the Security tab's "Report a vulnerability".
