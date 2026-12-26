@@ -31,7 +31,7 @@ pip install numpy==2.5.4 scipy==1.18.1 soundfile==0.14.0 matplotlib==3.11.2   # 
 Each tool at one exact version (floor rule 7), the versions the licence audit's entries name (`scripts/licences-audit.json`):
 a new one is audited there before it is written here. The monthly versions check watches them (`scripts/versions.json`),
 and a new release is taken as floor rule 7 says, PyPI's attestations, where the pinned release had them, standing for
-npm's provenance and signature; one held back says why (`core/modules/updates.md`).
+npm's provenance and signature; one held back says why (`core/tasks/updates.md`).
 
 (In a cloud session, github.com's pages and API are blocked by the network policy but git over the proxy works, which
 is how these were fetched on 31 October 2026.)

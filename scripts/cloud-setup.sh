@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepare a cloud machine (Ubuntu 24.04, run as root): the core's one exact Node, the one CI runs ("Node" in
-# core/modules/updates.md), the npm packages, and Playwright's Chromium for the smoke test and the phone measurements.
+# core/tasks/updates.md), the npm packages, and Playwright's Chromium for the smoke test and the phone measurements.
 # Safe to run twice; always exits 0 and says what it could not install. The same script can be pasted into a cloud
 # environment's "Setup script" field, so that new sessions start with it done.
 have() { command -v "$1" >/dev/null 2>&1; }
