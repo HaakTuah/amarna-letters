@@ -1,5 +1,5 @@
 import { describe, test } from "vitest";
-import { AllPowers, Dict, GameStateSchema, GreatKings, TurnEngine, Views, hash, newGame, newGameConfig, type Power } from "@amarna/engine";
+import { AllPowers, Dict, GameStateSchema, GreatKings, TurnEngine, Views, cmpStr, hash, newGame, newGameConfig, type Power } from "@amarna/engine";
 import { GameLog, GameRunner, newLogHeader, type ISeat } from "@amarna/game";
 import {
   CostEstimate,
@@ -395,9 +395,9 @@ describe("Who decides (item 6c)", () => {
     const text = runner.log.toJsonl();
     const log = GameLog.fromJsonl(text);
     Assert.equal(runner.log.audits.length, log.audits.length);
-    // The log writes audits in key order within each turn, regardless of which call finished first.
-    const audits = new Map(log.audits.map((a) => [a.key, a]));
-    Assert.all(runner.log.audits, (a) => Assert.equal(a, audits.get(a.key)));
+    // Two reports from one spy can share a key. Compare every audit in the log's stable turn and key order.
+    const audits = [...runner.log.audits].sort((a, b) => a.turn - b.turn || cmpStr(a.key, b.key));
+    Assert.equal(audits, log.audits);
     Assert.contains(log.audits, (a) => a.kind === "life");
     Assert.all(log.audits, (a) => {
       Assert.equal("small", a.rung);
@@ -412,8 +412,9 @@ describe("Who decides (item 6c)", () => {
     Assert.contains(log.decisions, ({ key, by }) => key.includes("/orders/") && by?.kind === "model" && by.rung === "large" && by.model === ModelIds.Sonnet);
     // Audits name the envoy, decisions the audience. The trail ties the audited presentation to its speaker and host.
     Assert.contains(replay.state.trails, (trail) => {
-      const audit = audits.get(`t${trail.audienceTurn}/aud/present/${trail.envoyId}`);
-      if (audit?.kind !== "present" || audit.turn !== trail.audienceTurn) return false;
+      const key = `t${trail.audienceTurn}/aud/present/${trail.envoyId}`;
+      const audit = log.audits.find((a) => a.key === key && a.kind === "present" && a.turn === trail.audienceTurn);
+      if (audit === undefined) return false;
       const { said, answered } = replay.trailAuthors(trail);
       return said?.kind === "model" && said.rung === audit.rung && said.model === audit.model &&
         answered.some((by) => by?.kind === "model" && by.rung === "large" && by.model === audit.above);
