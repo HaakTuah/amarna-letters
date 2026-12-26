@@ -31,14 +31,14 @@ export class ReplyError extends Error {
   readonly failure = "did not fit";
 }
 
-/** One decision as an exchange of files: the request under the key's safe name, and on an unreadable reply one retry. */
+/** One decision as an exchange of files, with one retry under the same agent-visible name. */
 export async function converse(
   spec: CallSpec,
   model: string,
   askOnce: (stem: string, error: string) => Promise<[string, number]>,
   record: ((call: ModelCall) => void) | null,
 ): Promise<JsonObject> {
-  const name = safeName(spec.key);
+  const name = safeName(spec.exchangeName ?? spec.key);
   const call = newModelCall({ key: spec.key, turn: spec.turn, role: spec.role, model, system: spec.seatSystem ?? "", prompt: spec.user });
   try {
     let error = "";

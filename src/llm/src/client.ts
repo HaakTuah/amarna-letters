@@ -28,6 +28,8 @@ export class ModelOutputError extends Error {
 /** One structured call. */
 export interface CallSpec {
   key: string;
+  /** A separate agent-visible basename when the log key contains information the agent cannot know. */
+  exchangeName?: string;
   turn: number;
   role: string;
   /** The model, as a setting names it: "claude-sonnet-5-5", or "<provider>:<model>" for another provider. */
@@ -66,6 +68,8 @@ export interface ApiResult {
 
 /** Whoever answers a structured request: a provider, a file exchange, or a local bridge. */
 export interface JsonAsker {
+  /** The agent reads the request and reply filenames. */
+  readonly fileExchange?: true;
   askJson(spec: CallSpec, signal?: AbortSignal): Promise<JsonObject>;
 }
 

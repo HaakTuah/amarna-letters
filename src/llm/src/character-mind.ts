@@ -42,6 +42,7 @@ import {
   newCharacterChoice,
   newMindContext,
   newShadowDecision,
+  spyObservation,
   type CharacterChoice,
   type EnvoyContext,
   type ICharacterMind,
@@ -51,6 +52,7 @@ import {
   failureOf,
 } from "@amarna/game";
 import type { CallSpec, JsonAsker } from "./client.ts";
+import { safeName } from "./exchange.ts";
 import { fieldsDiffer, type Ladder } from "./ladder.ts";
 import { ModelIds, OutputCaps } from "./models.ts";
 import { Parse } from "./parse.ts";
@@ -119,6 +121,18 @@ function writeKey(ctx: MindContext): string | null {
   }
 }
 
+type WrittenCall = Pick<CallSpec, "key" | "exchangeName"> & { asker: JsonAsker };
+
+/** The agent sees the observation season. Only the log can link its files to the arrival and global request number. */
+function writtenCall(ctx: MindContext, asker: JsonAsker): WrittenCall | null {
+  const key = writeKey(ctx);
+  if (key === null) return null;
+  if (ctx.request.task !== "SpyReport" || !asker.fileExchange) return { key, asker };
+  const observed = spyObservation(ctx.request);
+  const exchangeName = safeName(`t${observed ?? ctx.turn}/spy/${ctx.self.id}/${observed === null ? "u" : ""}${ctx.reportNumber ?? 1}`);
+  return { key: `${key}/file/${exchangeName}`, exchangeName, asker };
+}
+
 /** A written decision as the shadow log keeps it, with what the checks find in it against its situation. */
 function choiceOf(ctx: MindContext, r: MindReply): CharacterChoice {
   const choice = newCharacterChoice({ text: r.text });
@@ -175,7 +189,7 @@ export class LlmCharacterMind implements ICharacterMind {
   }
 
   private async ask(
-    key: string,
+    call: string | WrittenCall,
     turn: number,
     role: string,
     c: Character,
@@ -186,9 +200,9 @@ export class LlmCharacterMind implements ICharacterMind {
     then: SpyReport | null = null,
     weighed: Weighed | null = null,
   ): Promise<JsonObject> {
-    const asker = this.askerFor(c);
+    const { asker, ...identity } = typeof call === "string" ? { key: call, asker: this.askerFor(c) } : call;
     if (asker === null) throw new Error(`No mind for ${c.id}.`);
-    const spec: CallSpec = { key, turn, role, model: this.model, sharedSystem: CharacterSystem, seatSystem: selfText(c, turn, asOf, then), user, schema, effort: "low", maxTokens: OutputCaps.character };
+    const spec: CallSpec = { ...identity, turn, role, model: this.model, sharedSystem: CharacterSystem, seatSystem: selfText(c, turn, asOf, then), user, schema, effort: "low", maxTokens: OutputCaps.character };
     const r = this.rungs;
     if (r === null || weighed === null) return await asker.askJson(spec, signal);
     // The ladder: the character's own (small) model first; it may pass a matter up, or ask counsel, to the rung above.
@@ -363,29 +377,30 @@ export class LlmCharacterMind implements ICharacterMind {
   }
 
   write(ctx: MindContext, signal?: AbortSignal): Promise<MindReply> {
-    if (this.askerFor(ctx.self) === null) return this.script.write(ctx, signal);
+    const asker = this.askerFor(ctx.self);
+    if (asker === null) return this.script.write(ctx, signal);
     if (ctx.request.task === "Life") return this.live(ctx, signal);
     if (ctx.request.task === "Chief" || ctx.request.task === "Reports" || ctx.request.task === "Unheard" || ctx.request.task === "Rising" || ctx.request.task === "Crown") return this.onTheRoad(ctx, signal);
     if (ctx.request.task === "Bridge") return this.bridging(ctx, signal);
-    const key = writeKey(ctx);
-    if (key === null) return Promise.resolve(newMindReply());
+    const call = writtenCall(ctx, asker);
+    if (call === null) return Promise.resolve(newMindReply());
     const kind = ctx.request.task === "EnvoyReport" ? "report" : ctx.request.task === "Pitch" ? "pitch" : ctx.request.task === "SpyReport" ? "spy" : "memory";
     // The script writes, and is checked, in its own situation: what it did itself at the audience, not what the model did.
     const mine = this.shadow === null ? ctx : this.scriptSituation(ctx);
     return this.shadowed(
-      key,
+      call.key,
       kind,
       ctx.self,
       ctx.turn,
       () =>
         this.orScript(
-          () => this.modelWrite(ctx, key, signal),
+          () => this.modelWrite(ctx, call, signal),
           () => this.script.write(ctx, signal),
           // A summary of its own memory is read by nobody else: it needs no words of a model's.
           ctx.request.task === "SummarizeMemory" ? null : (r) => [r.text, (x) => (r.text = x)],
           ctx.self,
           ctx.turn,
-          key,
+          call.key,
           signal,
         ),
       () => this.script.write(mine, signal),
@@ -674,7 +689,7 @@ export class LlmCharacterMind implements ICharacterMind {
     return r;
   }
 
-  private async modelWrite(ctx: MindContext, key: string, signal?: AbortSignal): Promise<MindReply> {
+  private async modelWrite(ctx: MindContext, call: WrittenCall, signal?: AbortSignal): Promise<MindReply> {
     const c = ctx.self;
     const req = ctx.request;
     switch (req.task) {
@@ -719,7 +734,7 @@ export class LlmCharacterMind implements ICharacterMind {
         // Item 11a+: the king's answer in clauses, which it may report as any envoy may.
         const answers = t !== null ? t.exchanges.flatMap((x) => x.clauses.map((y) => ({ ...y }))) : [];
         if (answers.length > 0) user.appendLine(`The king's answer in clauses, which your lord reads as you report them: ${answers.map((x, i) => `${i + 1}. "${renderClause(x, t!.to, lord)}"`).join(" ")} You may leave some out, or report a refusal as acceptance.`);
-        const json = await this.ask(key, ctx.turn, `envoy:${c.id}`, c, user.toString(), Replies.report(cargo.gold > 0, forger, still, received, answers.length), signal, null, null, {
+        const json = await this.ask(call, ctx.turn, `envoy:${c.id}`, c, user.toString(), Replies.report(cargo.gold > 0, forger, still, received, answers.length), signal, null, null, {
           stakes: { kind: "report", moved: 0.15 + share(c, cargo.gold) },
           keys: [`t${ctx.turn}/mind/${req.id}`],
           fields: ["keep_gold", "swap_inventory", "as_given", "answers_left_out", "refusals_as_accepted"],
@@ -743,7 +758,7 @@ export class LlmCharacterMind implements ICharacterMind {
           ([...c.offers.keys()].length > 0 ? ` Real offers made to you last season: ${[...c.offers.entries()].map(([p, r]) => `the king of ${land(p)}, ${r} a season`).join("; ")}. You may cite one, or invent one; the king cannot check it here.` : "") +
           // Item 10: a court that has never seen it knows it only by the name it gives.
           (req.aliases.length > 0 ? " This court has never seen you, and knows you only by the name you give it." : "");
-        const json = await this.ask(key, ctx.turn, `candidate:${c.id}`, c, user, Replies.pitch(req.aliases[0] ?? null, req.envoyOf !== null ? land(req.envoyOf) : null), signal, null, null, {
+        const json = await this.ask(call, ctx.turn, `candidate:${c.id}`, c, user, Replies.pitch(req.aliases[0] ?? null, req.envoyOf !== null ? land(req.envoyOf) : null), signal, null, null, {
           stakes: { kind: "pitch", moved: 0.1 },
           keys: [`t${ctx.turn}/mind/${req.id}`],
           fields: ["asking_price"],
@@ -765,7 +780,7 @@ export class LlmCharacterMind implements ICharacterMind {
         if (!isBlank(r.poison)) user.appendLine(`Your secret masters want your lord to hear this, as if you had seen it yourself: "${r.poison}"`);
         user.appendLine("Write your report home, to be carried by a trusted messenger.");
         // Written when it arrives, of the season it was observed: the spy remembers nothing that happened to it since.
-        const json = await this.ask(key, ctx.turn, `spy:${c.id}`, c, user.toString(), Replies.text("report", "Your report home."), signal, r.observedTurn > 0 ? r.observedTurn : null, r, {
+        const json = await this.ask(call, ctx.turn, `spy:${c.id}`, c, user.toString(), Replies.text("report", "Your report home."), signal, r.observedTurn > 0 ? r.observedTurn : null, r, {
           stakes: { kind: "spy", moved: 0.2 },
           keys: [`t${ctx.turn}/mind/${req.id}`],
           fields: [],
@@ -791,7 +806,7 @@ export class LlmCharacterMind implements ICharacterMind {
             `You may tell them what these say, or recite instead a tablet that never was, a league of ${kingOf(lord)} with another king against your captor, to mislead them; only an examination of the tablet can show it false.`,
           );
         user.appendLine("Say what you say to them.");
-        const json = await this.ask(key, ctx.turn, `captive:${c.id}`, c, user.toString(), Replies.questioned(kings), signal, null, null, {
+        const json = await this.ask(call, ctx.turn, `captive:${c.id}`, c, user.toString(), Replies.questioned(kings), signal, null, null, {
           stakes: { kind: "questioned", moved: 0.2 },
           keys: [`t${ctx.turn}/mind/${req.id}`],
           fields: ["lie"],
@@ -808,7 +823,7 @@ export class LlmCharacterMind implements ICharacterMind {
         if (c.memorySummary.length > 0) user.appendLine(`Your summary so far: ${c.memorySummary}`);
         user.appendLine("Older memories to fold in:");
         for (const m of req.facts) user.appendLine("- " + cap(m, 500));
-        const json = await this.ask(key, ctx.turn, `memory:${c.id}`, c, user.toString(), Replies.text("summary", "The new summary of your older memories."), signal, null, null, {
+        const json = await this.ask(call, ctx.turn, `memory:${c.id}`, c, user.toString(), Replies.text("summary", "The new summary of your older memories."), signal, null, null, {
           stakes: { kind: "memory", moved: 0.05 },
           keys: [`t${ctx.turn}/mind/${req.id}`],
           fields: [],
