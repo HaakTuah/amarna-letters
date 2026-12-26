@@ -39,7 +39,7 @@ import {
 import { Board } from "./board.ts";
 import { archetype, personalityOf, type Personality } from "./personality.ts";
 import type { Landing } from "./seas.ts";
-import { againstIn, readReport, type SupportPromise } from "./statecraft-clauses.ts";
+import { againstIn, readReport, type SupportPromise } from "./statecraft-reading.ts";
 
 /** What a king thinks of another king, learned only from what reached its court. */
 export class Relation {
