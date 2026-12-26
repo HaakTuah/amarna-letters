@@ -1,5 +1,26 @@
 import { describe, test } from "vitest";
-import { AllPowers, Dict, GameStateSchema, GreatKings, TurnEngine, Views, cmpStr, hash, newGame, newGameConfig, type Power } from "@amarna/engine";
+import {
+  AllPowers,
+  Dict,
+  GameStateSchema,
+  GreatKings,
+  MindReplySchema,
+  TurnEngine,
+  Views,
+  cmpStr,
+  hash,
+  newExchange,
+  newGame,
+  newGameConfig,
+  newHomeCargo,
+  newId,
+  newJourney,
+  newMessageTrail,
+  newSpyReport,
+  type GameState,
+  type MindReply,
+  type Power,
+} from "@amarna/engine";
 import { GameLog, GameRunner, newLogHeader, type ISeat } from "@amarna/game";
 import {
   CostEstimate,
@@ -25,7 +46,7 @@ import {
   type Rung,
 } from "@amarna/llm";
 import { z } from "zod";
-import { Assert, at, str } from "../../engine/test/support.ts";
+import { Assert, at, smallWorld, str } from "../../engine/test/support.ts";
 import { IdleSeat, Near } from "./small-world.ts";
 
 const has = (o: unknown, k: string): boolean => typeof o === "object" && o !== null && k in o;
@@ -424,6 +445,66 @@ describe("Who decides (item 6c)", () => {
       Assert.equal(by, log.authorOf(key));
       Assert.equal(by, replay.log.authorOf(key));
     }
+  });
+
+  test("The envoy's and the spy's audited reports reach their king on strict replay", async () => {
+    // Both reports are due when play starts. A save records the seed, so put the same arrivals on the road again for replay.
+    const home = "Babylonia";
+    const host = "Assyria";
+    function arriving(s: GameState) {
+      smallWorld(s, home, host);
+      const [envoy, spy] = s.characters.filter((c) => c.status === "Employed" && c.employer === home && c.at === home && c.duty === "None");
+      const trail = newMessageTrail({
+        id: newId(s, "m"), from: home, to: host, envoyId: envoy.id, envoyName: envoy.name, audienceTurn: 0,
+        exchanges: [newExchange({ host: "Go in peace." })],
+      });
+      s.trails.push(trail);
+      envoy.currentTrail = trail.id;
+      envoy.duty = "EnvoyHomebound";
+      envoy.at = null;
+      const road = { from: host, to: home, departTurn: 0, arriveTurn: 1 } as const;
+      const report = newSpyReport({ spyId: spy.id, lord: home, court: host, observations: ["The city walls stand."] });
+      s.journeys.push(
+        newJourney({ ...road, id: newId(s, "j"), kind: "EnvoyHomebound", characterId: envoy.id, cargo: newHomeCargo({ trailId: trail.id }) }),
+        newJourney({ ...road, id: newId(s, "j"), kind: "SpyReport", characterId: spy.id, report }),
+      );
+      return { trail, spy };
+    }
+
+    const [runner] = build((c) => {
+      c.characters = "Haiku";
+      c.spending = newSpendingSettings({ auditShare: 1 });
+    }, 3, new SimulatedApi(), false, []);
+    arriving(runner.state);
+    await play(runner, 1);
+    const log = GameLog.fromJsonl(runner.log.toJsonl());
+    Assert.doesNotContain(runner.log.decisions, (d) => d.by?.kind === "fallback");
+    Assert.equal([...runner.log.audits].sort((a, b) => a.turn - b.turn || cmpStr(a.key, b.key)), log.audits);
+    const replay = GameRunner.forReplay(log);
+    const { trail, spy } = arriving(replay.state);
+    Assert.true(replay.isReplay);
+    await play(replay, 1);
+    Assert.equal(hash(GameStateSchema, runner.state), hash(GameStateSchema, replay.state));
+
+    // The shadow names the writer and call. The two different answers identify the decisions that put their words in play.
+    function written(kind: string, who: string, text: string) {
+      Assert.notEmpty(text);
+      const shadow = Assert.single(log.shadows, (s) => s.turn === 1 && s.kind === kind && s.character === who);
+      Assert.equal(shadow.model?.text, text);
+      const audit = Assert.single(log.audits, (a) => a.turn === 1 && a.kind === kind && a.key === shadow.key);
+      Assert.equal(["small", ModelIds.Haiku, ModelIds.Sonnet], [audit.rung, audit.model, audit.above]);
+      const d = Assert.single(log.decisions, ({ key }) => key.startsWith("t1/mind/") && log.tryGet<MindReply>(key, MindReplySchema)?.text === text);
+      Assert.equal(["model", audit.rung, audit.model], [d.by?.kind, d.by?.rung, d.by?.model]);
+      Assert.equal(runner.log.authorOf(d.key), d.by);
+      Assert.equal(d.by, replay.log.authorOf(d.key));
+      return d;
+    }
+    const letter = Assert.single(replay.state.inbox.get(home), (i) => i.kind === "SpyReport" && i.subject === spy.id);
+    Assert.equal(1, trail.reportTurn);
+    Assert.notEqual(trail.report, letter.body);
+    const envoyReport = written("report", trail.envoyId, trail.report);
+    Assert.equal(envoyReport.by, replay.trailAuthors(trail).report);
+    written("spy", spy.id, letter.body);
   });
 
   test("The table's choices go into the log header and come back with a continued game", () => {
