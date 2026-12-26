@@ -16,6 +16,9 @@ Then open <http://localhost:5183>, pick a preset, choose whether to watch or tak
 
 ## Tests and the batch runner
 
+The workflow tests need Git and Bash on your path. To run Vitest directly with `npm test`, run `npm ci` and
+`node core/scripts/install.mjs` first. The second command installs the core's locked YAML reader.
+
 ```bash
 scripts/cloud-setup.sh   # on a fresh cloud machine: the core's Node, the npm packages and Playwright's Chromium, if missing
 scripts/test.sh          # type-check (a local, import or parameter nothing reads fails it), lint (the engine's determinism,
@@ -52,11 +55,15 @@ how `sim/` plays a game with Claude Code agents as the kings (see `sim/README.md
 
 ## Publishing and CI
 
-Changes go in through pull requests: every pull request builds and runs the tests
-(`.github/workflows/pages.yml`) and gets a playable preview at its own address,
-`https://haaktuah.github.io/amarna-letters/pr-<number>/`, linked in a comment on the pull request and removed when it
-closes (`.github/workflows/preview.yml`, which calls the core's). Merging into `main` publishes the browser game at
-the site's root. Both are written to the `gh-pages` branch, which Pages serves: `main` to its root, each pull request
+Changes go in through pull requests. `.github/workflows/pages.yml` builds a preview even for drafts. It runs the
+tests a change needs when a pull request opens or reopens ready for review, when a draft becomes ready and on
+each push while ready.
+
+After a successful run, `.github/workflows/preview.yml` calls the core's publisher. It publishes previews only for
+branches in this repository, after checking that the commit still matches the pull request. It links the preview at
+`https://haaktuah.github.io/amarna-letters/pr-<number>/` in a comment and removes it when the pull request closes.
+Merging into `main` publishes the browser game at the site's root. Pages serves the `gh-pages` branch.
+The publishing scripts write `main` to the root of that branch and each preview
 to its own `pr-<number>/` folder (`scripts/site-prepare.sh`, `core/scripts/site-publish.sh`). No pull request's own
 code can write to that branch, so none can replace the root. To publish the static files somewhere else, such as S3:
 

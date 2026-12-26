@@ -1,4 +1,6 @@
-# Builds and tests the game on every pull request and every push to main.
+# Test ready pull requests and main. Keep draft previews useful without reporting required checks.
+# Last line: yes. GitHub requires check names but does not schedule or validate the selected project tests.
+# Done: withhold checks, smoke and build on drafts and closes. Refuse a pass without all applicable work.
 # A push to main publishes the game to the root of the gh-pages branch, which GitHub Pages serves.
 # A pull request only builds its preview and uploads it, with a read-only token; "Publish preview"
 # (preview.yml), which always runs main's own copy, puts it at /pr-<number>/ and removes it when the PR closes.
@@ -8,7 +10,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
   workflow_dispatch:
 
 # A newer push to the same pull request replaces the older run; runs of main always finish. A PR's group is named by its
@@ -22,11 +24,15 @@ jobs:
   # Tests run only where a change can affect them ("The smallest setup that tests the rule" in
   # core/roles/shared/how-to-work.md): notes alone (docs/, .claude/, any .md, but docs/history/, which a test reads) skip them;
   # the build still runs for the preview. The core's copy, which the core tested before a sync brings it, counts only
-  # for what the suites take from it: its Node version runs them all, and its scripts run the type check and the tests
-  # that read them ("copy" below). The rest of the copy does not count (core.yml checks it against the core), nor does
+  # for what the suites take from it. A Node version change selects them all. The scripts and their runtime lock
+  # select the copy job below. The rest of the copy does not count (core.yml checks it against the core), nor does
   # a workflow in which only the pin of a call to a core workflow moved.
+  # With no selection, lint, test, copy and browser stay skipped. Only the preview needs a build on drafts.
   changes:
-    if: github.event.action != 'closed'
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action != 'closed' && github.event.action != 'converted_to_draft' &&
+       toJSON(github.event.pull_request.draft) == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -54,7 +60,7 @@ jobs:
           norm='s#(haaktuah/agent-core/\.github/workflows/[a-z0-9._-]+\.ya?ml@)[0-9a-f]{40}#\1<pin>#Ig'
           own=$(echo "$files" | while IFS= read -r f; do
             case $f in
-              core/.node-version|core/scripts/*) ;;
+              core/.node-version) ;;
               core/*) continue ;;
               .github/workflows/*)
                 # (a file missing on either side, or sed failing, leaves it counted)
@@ -63,8 +69,8 @@ jobs:
             esac
             printf '%s\n' "$f"
           done)
-          code=$(echo "$own" | { grep -v '^core/scripts/' || true; } | awk '/^docs\/history\// || !/^(docs\/|\.claude\/)|\.md$/' | { grep -c . || true; })
-          copy=$(echo "$own" | { grep -c '^core/scripts/' || true; })
+          code=$(echo "$own" | awk '/^docs\/history\// || !/^(docs\/|\.claude\/)|\.md$/' | { grep -c . || true; })
+          copy=$(echo "$files" | grep -c -e '^core/scripts/' -e '^core/\.packages/package-lock\.json$' || true)
           echo "code=$([ "$code" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "copy=$([ "$code" -eq 0 ] && [ "$copy" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           # What the app bundles and draws: the app, the packages it bundles (the map and its names live in the engine),
@@ -109,11 +115,11 @@ jobs:
           node-version-file: core/.node-version # the core's one exact Node ("Node" in core/tasks/updates.md)
           cache: npm
       - run: npm ci
+      # Any shard can receive the workflow test. The core's YAML reader cannot install its runtime in a worker.
+      - run: node core/scripts/install.mjs
       - run: npx --no-install vitest run --shard=${{ matrix.shard }}/4
 
-  # A change to the core's scripts alone, as a sync brings: only what reads them, the type check (a test's import of
-  # one takes its types from the copy) and the tests that name core/scripts/, where the whole suite would test again
-  # what no line of the game changed.
+  # For changes confined to the core's scripts or their runtime lock, check types and the tests that use the copy.
   copy:
     needs: changes
     if: needs.changes.outputs.copy == 'true'
@@ -128,6 +134,7 @@ jobs:
           node-version-file: core/.node-version # the core's one exact Node ("Node" in core/tasks/updates.md)
           cache: npm
       - run: npm ci
+      - run: node core/scripts/install.mjs
       - run: npm run typecheck
       - name: The tests that read the core's scripts
         run: |
@@ -136,52 +143,89 @@ jobs:
           { git grep -l -z -F 'core/scripts/' -- ':(glob)src/*/test/**/*.test.ts' ':(glob)src/*/test/**/*.test.tsx' || [ $? -eq 1 ]; } \
             | xargs -0 -r npx --no-install vitest run
 
-  # The check main's ruleset requires for the code: lint, types and every test shard passed, or were all skipped for
-  # notes alone, and so for the tests that read the core's copy. A job skipped by its own `if` counts as passed, and so
-  # would a required job whose needs failed, so this one always runs and reads their results.
-  checks:
-    needs: [changes, lint, test, copy]
-    if: always()
+  # A skipped job can satisfy a required check. Withhold those names even from job IDs. On the same head
+  # an earlier pass can remain visible, so verify the run after the last readiness before merging.
+  gate:
+    name: >-
+      ${{ (github.event_name != 'pull_request' ||
+           github.event.action != 'closed' && github.event.action != 'converted_to_draft' &&
+           toJSON(github.event.pull_request.draft) == 'false') && 'checks' || 'checks withheld' }}
+    needs: [changes, lint, test, copy, browser, site]
+    if: >-
+      always() && (github.event_name != 'pull_request' ||
+        github.event.action != 'closed' && github.event.action != 'converted_to_draft' &&
+        toJSON(github.event.pull_request.draft) == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Lint, types and every test shard passed, or were skipped
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+      - name: Require a build and every selected job
+        id: passed
+        if: >-
+          !cancelled() &&
+          needs.changes.result == 'success' && needs.site.result == 'success' && needs.browser.result == 'success' &&
+          (needs.changes.outputs.code == 'true' && needs.lint.result == 'success' && needs.test.result == 'success' ||
+           needs.changes.outputs.code == 'false' && needs.lint.result == 'skipped' && needs.test.result == 'skipped') &&
+          (needs.changes.outputs.copy == 'true' && needs.changes.outputs.code == 'false' && needs.copy.result == 'success' ||
+           needs.changes.outputs.copy == 'false' && needs.copy.result == 'skipped') &&
+          (needs.changes.outputs.web == 'true' && needs.changes.outputs.code == 'true' && needs.browser.outputs.proof == 'tested' ||
+           needs.changes.outputs.web == 'false' && needs.browser.outputs.proof == 'unaffected')
+        run: echo "The build and all selected jobs passed."
+      - name: Reject incomplete verification
+        if: always() && (cancelled() || steps.passed.outcome != 'success')
         run: |
-          set -- $RESULTS
-          [ $# -eq 4 ] || { echo "expected the results of changes, lint, test and copy, got: $RESULTS"; exit 1; }
-          for r in "$@"; do
-            case $r in success|skipped) ;; *) echo "a job before this one ended $r"; exit 1 ;; esac
-          done
+          echo "::error::The job results do not confirm a build and all selected checks. Mend: inspect the changes job and the failed, cancelled or missing work, fix the cause and verify the latest revision."
+          exit 1
 
   # The Playwright smoke test of the built app (src/web/smoke.mjs), beside the tests, only when the app can be affected:
   # the map's overlapping names of item 11f+ (fixed in #196) went unseen while it ran only by hand.
-  smoke:
+  # A skipped dynamic job name can be left unevaluated. Report smoke even when the browser is not needed.
+  browser:
+    name: >-
+      ${{ (github.event_name != 'pull_request' ||
+           github.event.action != 'closed' && github.event.action != 'converted_to_draft' &&
+           toJSON(github.event.pull_request.draft) == 'false') && 'smoke' || 'smoke withheld' }}
     needs: changes
-    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      proof: ${{ steps.smoke.outcome == 'success' && 'tested' || steps.unaffected.outcome == 'success' && 'unaffected' || 'missing' }}
     steps:
+      - id: unaffected
+        if: needs.changes.outputs.web == 'false'
+        run: echo "The change does not affect the app."
       - uses: actions/checkout@v7
+        if: &web needs.changes.outputs.web == 'true'
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
+        if: *web
         with:
           node-version-file: core/.node-version # the core's one exact Node ("Node" in core/tasks/updates.md)
           cache: npm
       - run: npm ci
+        if: *web
       # Playwright is a devDependency (package.json, where Dependabot updates it); its browser is cached by its version.
       - run: echo "PLAYWRIGHT=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_ENV"
+        if: *web
       - uses: actions/cache@v6
+        if: *web
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT }}
       - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run build --workspace src/web && node src/web/smoke.mjs
+        if: *web
+      - id: smoke
+        if: *web
+        run: npm run build --workspace src/web && node src/web/smoke.mjs
 
-  build:
+  site:
+    name: >-
+      ${{ (github.event_name != 'pull_request' ||
+           github.event.action != 'closed' && github.event.action != 'converted_to_draft' &&
+           toJSON(github.event.pull_request.draft) == 'false') && 'build' || 'preview package' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -244,13 +288,13 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: [build, checks, smoke]
+    needs: [site, gate, browser]
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.build.result == 'success' &&
-      needs.checks.result == 'success' &&
-      contains(fromJSON('["success", "skipped"]'), needs.smoke.result)
+      needs.site.result == 'success' &&
+      needs.gate.result == 'success' &&
+      needs.browser.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
