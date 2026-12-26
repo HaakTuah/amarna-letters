@@ -75,6 +75,7 @@ import {
   newEnvoyContext,
   newMindContext,
   plainWords,
+  spyObservation,
   type ChronicleContext,
   type EnvoyContext,
   type ICharacterMind,
@@ -538,6 +539,10 @@ export class GameRunner {
       // Only a pitch names a price, to the court it is made to (a memory summary may be for no court at all).
       basePrice: req.task === "Pitch" ? basePrice(c, requestFor(req)) : 0,
       demand: S_.tasks.filter((t) => t.kind === "Candidates").length + engine.mindRequests.filter((r) => r.task === "Pitch" && r.characterId === c.id).length,
+      // Count the entire batch, including any earlier answers already in a continued game's log.
+      ...(req.task === "SpyReport"
+        ? { reportNumber: engine.mindRequests.filter((r) => r.task === "SpyReport" && r.characterId === c.id && spyObservation(r) === spyObservation(req)).indexOf(req) + 1 }
+        : {}),
       forgeMinCompetence: S_.config.forgeMinCompetence,
       structured: S_.config.pressMode === "structured",
       tablets: new Map(req.task === "Questioned" ? S_.tablets.filter((t) => req.copyIds.includes(t.id)).map((t) => [t.id, t.text] as const) : []),

@@ -190,6 +190,8 @@ export interface MindContext {
   basePrice: number;
   /** For pitches: how many courts are looking for people right now. */
   demand: number;
+  /** Position among this spy's reports for the same observation season arriving together. */
+  reportNumber?: number;
   /** For an envoy's report with gold: the skill it takes to fake a seal (see EnvoyContext.forgeMinCompetence). */
   forgeMinCompetence: number;
   /** The game is in structured press (item 8): the report is set out in clauses, and its words are theirs. */
@@ -202,6 +204,13 @@ export interface MindContext {
 
 export function newMindContext(init: Pick<MindContext, "request" | "self" | "turn" | "seed"> & Partial<MindContext>): MindContext {
   return { trail: null, basePrice: 0, demand: 0, forgeMinCompetence: newGameConfig().forgeMinCompetence, structured: false, tablets: new Map(), alive: [], ...init };
+}
+
+/** An undated report uses the writer's present season. Keep malformed positive dates apart without exposing delivery time. */
+export function spyObservation(request: MindRequest): number | null {
+  const when = request.report?.observedTurn ?? 0;
+  if (!(when > 0)) return null;
+  return Number.isSafeInteger(when) ? when : 0;
 }
 
 export interface CheckContext {

@@ -159,6 +159,7 @@ export class LocalBridge {
  * exchange is logged as a call with no tokens, so a game replays exactly.
  */
 export class BridgeExchange implements JsonAsker {
+  readonly fileExchange = true;
   static readonly Model = "local agent";
   private readonly bridge: LocalBridge;
   /** A king's name, or a character's id (item 8: characters played by local agents). */
