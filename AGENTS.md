@@ -20,7 +20,7 @@ these whole at the start of every task (Claude Code imports them; any other buil
 <!-- The core's part ends. -->
 
 A builder of another provider: read `core/tools/other-builders.md` at the start of every task. The other files of the
-core, `core/floor/topics/` (when: the floor's opening says) and `core/tasks/game-design.md` among them, are read
+core, `core/floor/topics/` (when: the floor's opening says) and `core/kinds/game/game-design.md` among them, are read
 when a task needs them; each module says when. A safety rule of this game's own, which "Principles over rules"
 (`core/roles/shared/how-to-work.md`) never reaches: "No model games with paid models" in the builder rules.
 

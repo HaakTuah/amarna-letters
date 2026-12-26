@@ -136,7 +136,7 @@ and ask (on a kit made before 20 October 2026 it fails and says why: the kit mus
   choices, so the answers are design data). Start each listed agent with the prompt "Your request file is
   debrief.request.md in your folder. Read it, and write your reply where it says."
 - In the report, count the agents' mistakes of each kind that the core's "No rule untaught"
-  (`core/tasks/game-design.md`) sorts (archive item 205).
+  (`core/kinds/game/game-design.md`) sorts (archive item 205).
 - Move every file in the kings' folders into `sim/runs/seed-7/kings/<power>/`. You do this; the kings never touch it.
   The characters of seed 7 keep their folders: game 2 is played by the other 18 character agents.
 
