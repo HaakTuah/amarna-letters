@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { serveDist } from "./serve-dist.mjs";
+import { beginScriptGame } from "./script-game.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const out = process.argv[2] ?? "shots";
@@ -34,7 +35,8 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
     if (name === "phone") await (await ctx.newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
     await p.goto(root);
     if (style !== null) await p.addStyleTag({ content: style });
-    await p.getByRole("button", { name: "Begin the age" }).click();
+    // --play can ask for more seasons than the first game's cap allows.
+    await beginScriptGame(p, { openAge: play > 0 });
     await p.waitForSelector(".game .timebar", { timeout: 120000 });
     for (let k = 0; k < play; k++) {
       const before = await p.$eval(".slider", (s) => Number(s.max));
