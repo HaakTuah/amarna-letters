@@ -6,7 +6,8 @@
 // (*merge queue*, *billed minutes*) only overrides what was read, and it prints what it read. It reads too whether the
 // project's users get each merge or a release (*users get*; floor rule 12; tasks/hosts.md, "What users get is published
 // only from a green default branch"; #733), which cannot be read from the host: each merge where no row
-// says, the core's own from its AGENTS.md. With --measure it counts
+// says, the core's own from its AGENTS.md. In the core alone it reads too whether a release's trial runs, while a pull
+// request that changes a workflow waits (release-due.mjs, trialRuns; #2445), from the clone it runs in. With --measure it counts
 // the line's measure, which the monthly state report gives (state-report.mjs, beside this file), from
 // merge-line-measure.mjs, beside this file too, where it is read (#1345). With --cancel, where the front's run stands queued behind the host's
 // cap on jobs at once, it cancels the queued runs of the pull requests that are not the front or next in line, never
@@ -22,16 +23,21 @@ import { Refused, json, line, measure, refuse } from "./merge-line-measure.mjs";
 import { ownText } from "./own-read.mjs";
 import { andHidden } from "./hidden.mjs";
 import { MANIFEST, rulesFile } from "./core-path.mjs";
+import { declaredChoice } from "./manifest-reads.mjs";
+import { slotRows } from "./manifest-rows.mjs";
 import { CORE } from "./core-address.mjs";
-import { OWN, held, CUT_JOB } from "./releases.mjs";
+import { OWN, held, CUT_JOB, going } from "./releases.mjs";
+import { trialRuns } from "./release-due.mjs";
 import { started } from "./started.mjs";
 import { COUNT } from "./wait.mjs";
 import { own as ownMend } from "./own-mend.mjs";
 
+const QUEUES = ["on", "offered", "none"];
+
 // A row of the manifest that overrides a reading, `| *<slot>* | `<value>` |`: the value, or undefined where none.
 export function override(manifest, slot, values) {
-  const m = new RegExp(`^\\|[ \\t]*\\*${slot}\\*[ \\t]*\\|[ \\t]*\`([a-z]+)\``, "mu").exec(String(manifest ?? ""));
-  return m && values.includes(m[1]) ? m[1] : undefined;
+  const value = declaredChoice(manifest, slot);
+  return values.includes(value) ? value : undefined;
 }
 
 // Whether a branch must be up to date with `branch` before it merges, read from its rules and its classic protection:
@@ -43,8 +49,8 @@ function upToDateOf(repo, branch, gh) {
   // (only the host's own "Branch not protected" is read as no protection: a 404 may also be a sign-in short of the right)
   catch (e) { classic = /Branch not protected/u.test(e.message) ? false : null; }
   const listed = Array.isArray(rules) ? rules : [];
-  const strict = listed.some(x => x.type === "required_status_checks" && x.parameters?.strict_required_status_checks_policy === true);
-  const queued = listed.some(x => x.type === "merge_queue");
+  const strict = listed.some(x => x?.type === "required_status_checks" && x.parameters?.strict_required_status_checks_policy === true);
+  const queued = listed.some(x => x?.type === "merge_queue");
   const byRules = strict || queued;
   const upToDate = byRules || classic === true ? true : Array.isArray(rules) && classic === false ? false : null;
   const said = upToDate === null ? "whether a branch must be up to date before it merges: not read (its rules or its protection did not answer), so the line is kept"
@@ -56,7 +62,7 @@ function upToDateOf(repo, branch, gh) {
 // "offered", or null where the plan did not answer or is one whose name it does not know (never guessed); and the plan.
 function planQueue(r, gh) {
   let plan;
-  try { plan = json(gh(`orgs/${encodeURIComponent(String(r.owner.login))}`))?.plan?.name; } catch { plan = undefined; }
+  try { plan = json(gh(`orgs/${encodeURIComponent(String(r.owner.login))}`))?.plan?.name; if (typeof plan !== "string") plan = undefined; } catch { plan = undefined; }
   return { queue: { free: "none", team: "none", enterprise: "offered" }[String(plan).toLowerCase()] ?? null, plan };
 }
 
@@ -74,46 +80,64 @@ function queueOf(r, queued, gh) {
 // Whether the checks of the default branch's newest commit all passed (floor rule 12: a red one is fixed first, in every
 // project), as the host lists
 // the runs its push started (held, in releases.mjs, as a release reads them): { sha, state ("passed", "running",
-// "failed" or null where it could not be read), said }. A run still going is "running"; any other reason "failed".
+// "failed" or null where it could not be read), aside, said }. A run still going is "running"; any other reason "failed".
+// A suite run on a schedule alone is no run of the push, so it is not read: a failure only on a platform the pull
+// requests do not test on holds no merge, only the releases (tasks/hosts.md, "A failure only on a platform the pull
+// requests do not test on holds no merge"; #2600); `aside` names the core's such failures this read sets aside.
 function newestOf(repo, branch, gh) {
   let sha = null, list = null;
   try { sha = json(gh(`repos/${repo}/commits/${encodeURIComponent(branch)}`))?.sha ?? null; } catch { /* (not read) */ }
-  if (!/^[0-9a-f]{40}$/u.test(String(sha))) return { sha: null, state: null, said: `the default branch's newest commit: not read, so whether its checks passed is not known` };
+  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/u.test(sha)) return { sha: null, state: null, aside: [], said: `the default branch's newest commit: not read, so whether its checks passed is not known` };
   try { list = json(gh(`repos/${repo}/actions/runs?head_sha=${sha}&branch=${encodeURIComponent(branch)}&event=push&per_page=100`)); } catch { /* (held says so) */ }
   // (no workflow is set aside in a project: its own release workflow, run on a push, is one of its checks; in the core
-  // a run of its release workflow that failed in its cut alone is no check of the commit, so a cut refused never reads
-  // as a red main, its Windows test counted as any check: #2355)
-  if (String(repo).toLowerCase() === CORE.toLowerCase()) list = withoutCuts(repo, list, gh);
-  const reasons = held(list, null), going = r => /: (?:queued|in_progress|waiting|pending|requested)$/u.test(r);
+  // a run of its release workflow that failed in its cut or its jobs on Windows alone holds no merge, so a cut refused
+  // never reads as a red main (#2355), nor its upgrade test on Windows, a platform its pull requests do not test on
+  // (#2600))
+  let aside = [];
+  if (String(repo).toLowerCase() === CORE.toLowerCase()) ({ list, aside } = withoutAside(repo, list, gh));
+  const reasons = held(list, null);
   const state = !reasons.length ? "passed" : list?.workflow_runs && reasons.every(r => going(r) || r === "no check has passed on it yet") ? "running" : reasons.some(r => /could not be read|were read/u.test(r)) ? null : "failed";
   const what = { passed: "its checks all passed", running: "its checks are still running", failed: `a check failed (${reasons.filter(r => !going(r)).map(r => oneLine(r).slice(0, 80)).join("; ")})` }[state] ?? "its checks could not be read";
-  return { sha, state, said: `the default branch's newest commit, ${sha.slice(0, 7)}: ${what}` };
+  const off = aside.length ? `; set aside, holding no merge but every release, a check failed only on Windows, a platform its pull requests do not test on (${aside.map(n => oneLine(n).slice(0, 80)).join("; ")})` : "";
+  return { sha, state, aside, said: `the default branch's newest commit, ${sha.slice(0, 7)}: ${what}${off}` };
 }
 
-// `list` without the runs of the core's release workflow whose failed jobs are its cut alone (releases.mjs, CUT_JOB),
-// each run's jobs read through `gh`; a run whose jobs cannot be read is kept, counted as any check is.
-function withoutCuts(repo, list, gh) {
-  if (!Array.isArray(list?.workflow_runs)) return list;
-  const done = ["success", "skipped", "neutral"];
+// Whether a job ran on Windows, by the runner labels the host lists for it: the core's other platform, which its pull
+// requests do not test on (choice 090; .github/workflows/tests.yml). It sets a job aside by platform alone, which holds
+// while the release workflow's only job on Windows is its upgrade test, no check that guards against harm (floor rule
+// 14): one added there on Windows would be set aside too, so that addition reads this again.
+const onWindows = j => Array.isArray(j?.labels) && j.labels.some(l => /^windows/iu.test(String(l)));
+
+// { list, aside }: `list` without the runs of the core's release workflow whose failed jobs are its cut (releases.mjs,
+// CUT_JOB) or ran on Windows, alone, each run's jobs read through `gh`, and `aside` the name and conclusion of each such
+// job on Windows; a run whose jobs cannot be read is kept, counted as any check is.
+function withoutAside(repo, list, gh) {
+  if (!Array.isArray(list?.workflow_runs)) return { list, aside: [] };
+  const done = ["success", "skipped", "neutral"], aside = [];
   const refused = r => {
     if (r?.path !== OWN || r.status !== "completed" || done.includes(r.conclusion) || !Number.isSafeInteger(r.id)) return false;
     try {
       const jobs = json(gh(`repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`))?.jobs;
       const failed = Array.isArray(jobs) ? jobs.filter(j => !(j?.status === "completed" && done.includes(j.conclusion))) : [];
-      return failed.length > 0 && failed.every(j => j?.name === CUT_JOB);
+      if (!(failed.length > 0 && failed.every(j => j?.name === CUT_JOB || onWindows(j)))) return false;
+      aside.push(...failed.filter(onWindows).map(j => `${j.name}: ${j.conclusion ?? j.status}`));
+      return true;
     } catch { return false; }
   };
   const kept = list.workflow_runs.filter(r => !refused(r));
-  return { ...list, workflow_runs: kept, total_count: list.total_count - (list.workflow_runs.length - kept.length) };
+  return { list: { ...list, workflow_runs: kept, total_count: list.total_count - (list.workflow_runs.length - kept.length) }, aside };
 }
 
 // The three facts of `repo`, read through `gh`, and overridden by `manifest`'s rows: { upToDate (true, false or null
 // where it could not be read), queue ("on", "offered", "none" or null), billed (true or false), users ("merges" or
 // "releases", the row *users get*), branch, said }, `said` how each was read.
-export function facts({ repo, manifest = null, gh = ghApi }) {
-  const r = json(gh(`repos/${repo}`)), branch = r.default_branch;
+// In the core alone, `trial` is whether a release's trial runs, read at main's newest commit (release-due.mjs,
+// trialRuns; #2445), null elsewhere: { runs, said }.
+export function facts({ repo, manifest = null, gh = ghApi, trial = head => head ? trialRuns({ head }) : { runs: null, said: "main's newest commit was not read" } }) {
+  const r = json(gh(`repos/${repo}`)), branch = r?.default_branch;
+  if (typeof branch !== "string" || branch.length < 1 || branch.length > 255 || oneLine(branch) !== branch) refuse(`the default branch of ${repo} was not read as a name`, "run it where gh answers for the repository, or say in the report that it was not read");
   const up = upToDateOf(repo, branch, gh), q = queueOf(r, up.queued, gh);
-  const queueOver = override(manifest, "merge queue", ["on", "offered", "none"]);
+  const queueOver = override(manifest, "merge queue", QUEUES);
   const billedOver = override(manifest, "billed minutes", ["yes", "no"]);
   const billedRead = r.private === true ? "yes, the repository being private" : "no, the repository being public";
   const users = override(manifest, "users get", ["merges", "releases"]);
@@ -123,12 +147,17 @@ export function facts({ repo, manifest = null, gh = ghApi }) {
     billedOver ? `its runner minutes billed: ${billedOver}, as the manifest's row *billed minutes* says (read: ${billedRead})` : `its runner minutes billed: ${billedRead}`,
     users ? `its users get: ${users === "releases" ? "a release" : "each merge"}, as the manifest's row *users get* says` : "its users get: each merge, as no row *users get* says otherwise (it cannot be read from the host)",
     ...newest ? [newest.said] : []];
-  return { upToDate: up.upToDate, queue: queueOver ?? q.queue, queueRead: q.queue, billed: billedOver ? billedOver === "yes" : r.private === true, users: users ?? "merges", newest, branch, said };
+  const held = String(repo).toLowerCase() === CORE.toLowerCase() ? trial(newest.sha) : null;
+  return { upToDate: up.upToDate, queue: queueOver ?? q.queue, queueRead: q.queue, billed: billedOver ? billedOver === "yes" : r.private === true, users: users ?? "merges", newest, branch, said, trial: held };
 }
+
+// In the core, while a release's trial runs or that cannot be read, the pull requests that wait (core-changes/releases.md,
+// "Workflows hold still while a release's trial runs"; #2445); "" where none does, or in a project.
+const stillWorkflows = trial => !trial || trial.runs === false ? "" : ` ${trial.runs ? `A release's trial runs, its release not cut yet (${oneLine(trial.said).slice(0, 300)})` : `Whether a release's trial runs could not be read (${oneLine(trial.said).slice(0, 300)}), so it is taken as running`}: until its release is cut, no pull request that changes a file of .github/workflows merges, save a fix of a workflow the trial itself needs, its description naming the trial's find it fixes, and a weakness's fix (labelled hardening), which is never held. Turn auto-merge off on every other such open pull request (the core's tasks/github-calls.md); each waits in the line, saying so in its line "Waits on:" (core-changes/releases.md, "Workflows hold still while a release's trial runs").`;
 
 // What follows from the facts, as tasks/hosts.md says: who keeps the line, and the one line of advice to the owner.
 export function follows(f) {
-  const red = f.newest?.state === "failed" ? " The default branch's newest commit has a failed check: no pull request but its fix merges. Turn auto-merge off on every other open pull request (the core's tasks/github-calls.md), and give the fix the first lane, or take it as a bug where no open pull request says it fixes it." : f.newest?.state === null ? " Whether the default branch's newest commit's checks passed could not be read: read them before a merge." : "";
+  const red = (f.newest?.state === "failed" ? " The default branch's newest commit has a failed check: no pull request but its fix merges. Turn auto-merge off on every other open pull request (the core's tasks/github-calls.md), and give the fix the first lane, or take it as a bug where no open pull request says it fixes it." : f.newest?.state === null ? " Whether the default branch's newest commit's checks passed could not be read: read them before a merge." : "") + (f.newest?.aside?.length ? " A check failed on it only on a platform the pull requests do not test on: it holds no merge, but no release is cut until it passes; file it as a bug at once, or add to the one that stands, and fix it in a lane of its own ahead of the other bugs (the core's tasks/hosts.md)." : "") + stillWorkflows(f.trial);
   if (f.users === "releases") {
     const own = "Its users get a release: a pull request merges on its own green checks, up to date or not, while no check on the default branch's newest commit failed (floor rule 12; the core's tasks/hosts.md)." + red;
     if (f.upToDate === false) return `${own} No up-to-date branch is asked: the line has nothing to act on.`;
@@ -146,19 +175,20 @@ export function follows(f) {
 
 // Whether a queued run is of the pull requests in `keep`: by the pull requests GitHub names on it, so that a run of
 // theirs started after their heads (`heads`) were read is still theirs, or by those heads.
-const theirs = (run, keep, heads) => (run.pull_requests ?? []).some(p => keep.includes(p?.number)) || heads.some(h => h.head?.sha === run.head_sha);
+const pullsOf = run => Array.isArray(run?.pull_requests) ? run.pull_requests : [];
+const theirs = (run, keep, heads) => pullsOf(run).some(p => keep.includes(p?.number)) || heads.some(h => h?.head?.sha === run.head_sha);
 
 // Whether a queued run may be cancelled: a run of a pull request into `branch`, the default branch, and none of the
 // front's or the next's, nor of the default branch itself. (A fork's run names no pull request, so none is cancelled.)
 const farFromTurn = (run, branch, keep, heads) => ["pull_request", "pull_request_target"].includes(run.event) && run.head_branch !== branch
-  && Number.isSafeInteger(run.id) && (run.pull_requests ?? []).some(p => p?.base?.ref === branch) && !theirs(run, keep, heads);
+  && Number.isSafeInteger(run.id) && pullsOf(run).some(p => p?.base?.ref === branch) && !theirs(run, keep, heads);
 
 // The runs queued now, page by page.
 function queuedRuns(repo, gh) {
   const queued = [];
   for (let page = 1; page <= 10; page++) {
-    const got = json(gh(`repos/${repo}/actions/runs?status=queued&per_page=100&page=${page}`))?.workflow_runs ?? [];
-    queued.push(...got);
+    const answered = json(gh(`repos/${repo}/actions/runs?status=queued&per_page=100&page=${page}`))?.workflow_runs, got = Array.isArray(answered) ? answered : [];
+    queued.push(...got.filter(run => run && typeof run === "object"));
     if (got.length < 100) break;
   }
   return queued;
@@ -170,7 +200,10 @@ function queuedRuns(repo, gh) {
 // host's merge queue keeps the line, it refuses: no turn would run those checks again.
 export function cancel({ repo, keep, manifest = null, gh = ghApi }) {
   // (a queue on, as read or as the manifest's row says, stops it either way: a row cannot let it cancel more)
-  const f = facts({ repo, manifest, gh });
+  const f = facts({ repo, manifest, gh, trial: () => null });
+  if (slotRows(manifest, "merge queue", { closingPipe: false, rejectLoose: true }).length && !override(manifest, "merge queue", QUEUES)) {
+    refuse("the manifest gives no single merge queue choice", "cancel nothing and give one merge queue row naming on, offered or none in backticks");
+  }
   if (f.upToDate === false || f.queue === "on" || f.queueRead === "on") refuse(`the line of ${repo} is not kept by hand (${f.upToDate === false ? f.said[0] : "the host's merge queue keeps it"}), so a run cancelled would not run again in a turn`, "cancel nothing: tasks/hosts.md's point 5 has nothing to act on here");
   const branch = f.branch, heads = keep.map(n => json(gh(`repos/${repo}/pulls/${n}`)));
   if (heads[0]?.state !== "open") refuse(`#${keep[0]}, named as the front, is no open pull request`, "name the open pull request at the front of the line first");

@@ -1,9 +1,9 @@
 // The sessions past their marks (tasks/ways.md, "A session the core starts runs under the project's settings"; #2322):
 // run by the orchestrator and the adviser at each wake, in a project's clone, on the records the session tool gives of
 // the running sessions the core started that they can read, it names each that has no repository attached, condenses
-// above the point the project sets, is past that point, past $40, or waiting on a person (blocked: a permission prompt
-// or a question) for over 30 minutes, with its link, so whoever runs it acts on it: the adviser brings one waiting to
-// the owner. The records are a JSON array in a file, each a session as the cloud's tool gives it (`get_session`), bare
+// above the point the project sets, is past that point, past $40, or blocked for over 30 minutes. Check each reported
+// wait under "Owner decisions" in tasks/tools.md before escalating. The records are a JSON array in a file,
+// each a session as the cloud's tool gives it (`get_session`), bare
 // or under `ccr`, or only the fields read, at the same paths: `id`, `session_status`, `status_bucket`, `updated_at`,
 // `session_context.sources`, `external_metadata.context_usage.used_tokens`, `external_metadata.autocompact_state.threshold`
 // and `external_metadata.usage.cost_usd`. It reads no title and no message and prints only ids, links, sizes, costs and
@@ -13,7 +13,9 @@
 // could read: what to do with a session named stays its starter's. Node's own modules only.
 //
 //   node core/scripts/session-watch.mjs --sessions <file>
+//   node core/scripts/session-watch.mjs --recovery <file>  (session-recovery.mjs, #3063)
 import path from "node:path";
+import { recovery } from "./session-recovery.mjs";
 import { jsonWithin } from "./guards.mjs";
 import { named, readOwn } from "./own-read.mjs";
 import { markOf, setPoint } from "./session-cost.mjs";
@@ -79,12 +81,12 @@ export function sessionsIn(file) {
 
 // What each running session of `sessions` is past, at `now` (milliseconds) against `point`, the tokens the project sets
 // it to condense at (0 where it sets none: each session's hand-over mark): { named: [{ id, past: [...] }], unread: the
-// running sessions whose context, cost or time was not given }.
+// running sessions missing evidence needed to check at least one mark }.
 export function watch(sessions, { now, point = 0 }) {
   const named = [];
   let unread = 0;
   for (const s of sessions.filter(x => x.running)) {
-    if (s.used === null || s.cost === null || (s.blocked && s.at === null)) unread++;
+    if (s.repository === null || s.used === null || s.cost === null || (point && s.threshold === null) || (s.blocked && s.at === null)) unread++;
     const past = [s.repository === false ? "no repository attached" : "", abovePoint(s, point), contextPast(s, point), costPast(s), waitPast(s, now)].filter(Boolean);
     if (past.length) named.push({ id: s.id, past });
   }
@@ -102,20 +104,21 @@ function contextPast(s, point) {
 const costPast = s => (s.cost !== null && s.cost > COST ? `cost $${s.cost.toFixed(2)}, past $${COST}` : "");
 function waitPast(s, now) {
   const waited = s.blocked && s.at !== null ? Math.floor((now - s.at) / 60_000) : 0;
-  return waited > WAITED ? `waiting on a person for ${waited} minutes, past ${WAITED}` : "";
+  return waited > WAITED ? `possibly waiting on a person for ${waited} minutes, past ${WAITED}, verify the prompt before escalation` : "";
 }
 
 // The lines to print for watch()'s answer, out of `total` running sessions.
 export function lines({ named, unread }, total) {
   const out = named.map(s => `${s.id} (https://claude.ai/code/${s.id}): ${s.past.join("; ")}.`);
-  if (!named.length) out.push(`None of the ${total} running sessions given is past its marks.`);
-  if (unread) out.push(`${unread} running session${unread === 1 ? "" : "s"} given without ${unread === 1 ? "its" : "their"} context, cost or time, so not read against every mark.`);
+  if (!named.length) out.push(unread ? "No running session was found past any mark that could be checked." : `None of the ${total} running sessions given is past its marks.`);
+  if (unread) out.push(`Evidence was missing for one or more marks in ${unread} of ${total} running session${total === 1 ? "" : "s"}.`);
   return out;
 }
 
 // What the program prints for `args`, at `now` against the point the project sets (`set`, 0 where none): { lines } or
 // { problem } with its mend.
 export function run(args, { now, set = 0 }) {
+  if (args.length === 2 && args[0] === "--recovery") return recovery(args[1]);
   if (args.length !== 2 || args[0] !== "--sessions") return { problem: ownMend`give the sessions' records, and nothing else: node core/scripts/session-watch.mjs --sessions <file>. Mend: write the records of the running sessions the core started that you can read, as the session tool gives them, to a file and give its path` };
   const sessions = sessionsIn(path.resolve(args[1]));
   if (!Array.isArray(sessions)) return sessions;

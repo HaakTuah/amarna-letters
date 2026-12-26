@@ -1,49 +1,61 @@
-// The reason a pull request gives for a rule only a reading holds (#896, part 1; core-changes/rules.md, "A rule is written
+// Last line: yes. The description driver takes the four findings of ownLines without checking them again.
+// Done: report each failed check asked of ownLines in the core's own repository, including a missing base.
+//
+// The reason a pull request gives for a rule only a reading holds (#896, part 1; tasks/rules.md, "A rule is written
 // in the form a check can hold"; #887): in the core's own repository, each rule of the floor, the modules, its AGENTS.md
 // or core-changes/ that the pull request adds or whose own text it changes, and that no check or staged case holds at
-// its head (scripts/holders/, as holders.mjs reads them), is named on a line "Reading only: <its lead>: <why>" under
+// its head (scripts/holders/, as holders.mjs reads them), gives "noCheck" there or a line "Reading only: <its lead>: <why>" under
 // "What holds it", as pr-number.mjs reads "Number:" there. Whether the reason is true, and whether a checkable form
 // exists, stays with the design check: this reads only that the reason is given. pr-description.mjs, beside this file,
 // says what the check asks as a whole, runs this one and exports what it holds. Here too the line "Reads from:" of a check
-// the pull request writes or widens (readsFromMend, below; #593, point 11), and ownLines: the three lines of the core's
-// own repository read from the base, these two and pr-number.mjs's "Number:" in step with the entries, which fail where
-// the base is not in the checkout (fromBase; #1708, point 2).
+// the pull request writes or widens (readsFromMend, below; #593, point 11), and ownLines: the four checks of the core's
+// own repository read from the base, these two, pr-number.mjs's "Number:" in step with the entries and the byte counts
+// of pr-figures.mjs (#1968), which fail where the base is not in the checkout (fromBase; #1708, point 2).
+//
+// For the core's rule explanations:
+// Last line: yes
+// Done: Refuse a changed or added rule held by reading alone without a reason in its entry or description.
+//
+// For the owner's guide:
+// GitHub cannot require an accompanying edit or an explanation for a change to a rule source (#831).
+// Last line: no, behind it: the independent review of the floor change and its meaning for the owner.
+// Done: catch an omitted page update or explanation. Only the reviewer can judge the wording.
 import { MANIFEST, OWN } from "./core-path.mjs";
 import { holders } from "./holders.mjs";
-import { CHECKS, SETTINGS, hook } from "./holder-form.mjs";
+import { CHECKS, checkHeld, reason } from "./holder-form.mjs";
+import { figures } from "./pr-figures.mjs";
 import { coreAtBase } from "./owner-yes.mjs";
 import { HOLDS, entriesChanged, entriesMend, partOf } from "./pr-number.mjs";
-import { FLOOR } from "./reading.mjs";
-import { fingerprint, rules, rulesAt } from "./rules.mjs";
+import { FLOOR, regular, textOf } from "./reading.mjs";
+import { changedRules, rules, rulesAt } from "./rules.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitSync } from "./git-entry.mjs";
 import { own as ownMend } from "./own-mend.mjs";
 guardProcess();
 
-export const READING = "Reading only:";
-
-// A rule's own text: its text less the rules of its own items, so that a change to an item's rule is that rule's
-// change alone, never its parent's.
-function ownTexts(all) {
-  return all.map(r => {
-    let text = r.text;
-    for (const o of all) if (o !== r && o.file === r.file && o.text.length < r.text.length && text.includes(o.text)) text = text.replace(o.text, "");
-    return { ...r, own: fingerprint(text) };
+// The core's own paths before any exemptions for unchanged meaning, including both names of a move.
+// A topic can change in a paragraph outside a numbered heading, so take its whole file.
+export function guideMend(body, paths, dir = ".") {
+  const page = "floor/owner-guide.md";
+  if (paths.includes(page)) return regular(dir, page)?.trim() ? null :
+    ownMend`the owner's guide is missing or empty. Mend: restore ${page} with a line for each floor rule`;
+  if (!paths.some(p => p === FLOOR || (p.startsWith("floor/topics/") && p.endsWith(".md")))) return null;
+  const label = "Floor guide unchanged: ";
+  const explained = textOf(body).split(/\r\n|\r|\n/u).some(line => {
+    if (!line.startsWith(label)) return false;
+    const reason = line.slice(label.length).trim();
+    return !reason.startsWith("<") && /\p{L}/u.test(reason);
   });
+  return explained ? null : ownMend`a floor rule file changed without its owner's guide (#831). Mend: update the corresponding line in ${page} in this pull request or explain why its wording still applies in the description on a line "${label}<reason>"`;
 }
 
-// Of `head` (rules as rules.mjs gives them), those whose own text stands nowhere in `base`, in any file, so that a rule
-// moved unchanged is not one changed; and of them, those a reading alone holds: none of `heldBy(key)` ([{ kind, by,
-// part }]) is a check (save a hook, which a session of another tool never runs, and one named neither by the path of a
-// script, test, workflow or setup file, holder-form.mjs's CHECKS, nor by a setting of its SETTINGS, which an entry the
-// pull request adds could claim by a text alone: #1708, point 3) or a staged
-// case, and they are not all "describes", which binds no one.
-export function readingOnly({ head, base, heldBy }) {
-  const before = new Set(ownTexts(base).map(r => r.own));
-  return ownTexts(head).filter(r => !before.has(r.own)).filter(r => {
-    const h = heldBy(r.key) ?? [];
-    return !h.some(x => (x.kind === "check" && !hook(x) && (CHECKS.test(x.by) || SETTINGS.has(x.by))) || x.kind === "case") && !(h.length && h.every(x => x.kind === "describes"));
-  }).map(({ key, lead }) => ({ key, lead }));
+export const READING = "Reading only:";
+
+// Of `head` (rules as rules.mjs gives them), those a change adds or whose own text it changes against `base`
+// (rules.mjs's changedRules), and of them, those a reading alone holds: `heldBy(key)` ([{ kind, by, part }]) names no
+// check or staged case (#1708), and its entry has yet to give the reason.
+export function readingOnly({ head, base, heldBy, noChecks = {} }) {
+  return changedRules(head, base).filter(r => !checkHeld(heldBy(r.key) ?? []) && !reason(noChecks[r.key])).map(({ key, lead }) => ({ key, lead }));
 }
 
 // The same, from the checkout at `root`: the merge commit against its first parent, the base; null where the base
@@ -52,7 +64,7 @@ export function readingOnlyAt(root, git) {
   let base;
   try { base = rulesAt(root, "HEAD^1", { agents: true, ...(git ? { git } : {}) }); } catch { return null; }
   const h = holders(root), heldBy = key => h.by.get(key) ?? h.own.by.get(key);
-  return readingOnly({ head: rules(root, { agents: true }), base, heldBy });
+  return readingOnly({ head: rules(root, { agents: true }), base, heldBy, noChecks: h.noChecks });
 }
 
 // (text compared as words: case, marks of code, bold and quotes, and spaces left out)
@@ -64,10 +76,10 @@ const words = s => String(s).toLowerCase().replace(/[`*"“”«»„'‘’]/gu
 export function formMend(body, asked) {
   if (!asked.length) return null;
   const part = partOf(body), lines = (part ?? []).map(l => /(?:^|[\s*-])Reading only:\**(?!\*)\s*(?!\s)([^]*)$/u.exec(l)?.[1]).filter(x => x !== undefined).map(words);
-  const given = r => { const lead = `${words(r.lead)}:`; return lines.some(l => l.startsWith(lead) && (l.slice(lead.length).match(/\p{L}{2,}/gu) ?? []).length >= 2); };
+  const given = r => { const lead = `${words(r.lead)}:`; return lines.some(l => l.startsWith(lead) && reason(l.slice(lead.length))); };
   const lacking = asked.filter(r => !given(r));
   if (!lacking.length) return null;
-  return ownMend`${lacking.length} rule${lacking.length === 1 ? "" : "s"} this pull request adds or changes ${lacking.length === 1 ? "is" : "are"} held by a reading alone, with no line "${READING}" under "${HOLDS}" that opens with ${lacking.length === 1 ? "its" : "each one's"} lead and a colon, then why: ${lacking.map(r => `"${r.key}"`).join("; ")}. Mend: write each in a form whose breach a check reads without guessing and name that check in its entry of scripts/holders/ (by the path of a script, test, workflow or setup file, or by a setting holder-form.mjs's SETTINGS lists); or, where that form would change what the rule asks or protects a great deal, or none exists, add${part === null ? ` the heading "## ${HOLDS}" and,` : ""} under "${HOLDS}", a line "${READING} <the rule's lead>: <why>" for each (core-changes/rules.md, "A rule is written in the form a check can hold")`;
+  return ownMend`${lacking.length} rule${lacking.length === 1 ? "" : "s"} this pull request adds or changes ${lacking.length === 1 ? "is" : "are"} held by a reading alone, with no line "${READING}" under "${HOLDS}" that opens with ${lacking.length === 1 ? "its" : "each one's"} lead and a colon, then why: ${lacking.map(r => `"${r.key}"`).join("; ")}. Mend: write each in a form whose breach a check reads without guessing and name that check in its entry of scripts/holders/ (by the path of a script, test, workflow or setup file, or by a setting holder-form.mjs's SETTINGS lists); or, where that form would change what the rule asks or protects a great deal, or none exists, give the reason as "noCheck" in its entry or add${part === null ? ` the heading "## ${HOLDS}" and,` : ""} under "${HOLDS}", a line "${READING} <the rule's lead>: <why>" for each (tasks/rules.md, "A rule is written in the form a check can hold")`;
 }
 
 export const READS_FROM = "Reads from:";
@@ -116,27 +128,30 @@ export function fromBase(dir, reader, what, git = args => gitSync(args, { cwd: d
   return { read: null, mend: own ? ownMend`${what} cannot be read in the core's own repository: the merge commit's first parent, its base, is not in the checkout. Mend: check out the merge commit with its base (fetch-depth: 2, as own-description.yml does), and run the check again` : null };
 }
 
-// One line of ownLines, through fromBase: { mend } where `what` is read and `mendOf` its answer fails, or cannot be read
+// One line of ownLines, through fromBase: { mend, key } where `what` is read and `mendOf` its answer fails, or cannot be read
 // in the core's own repository; else { said }, `passed` of the answer, or `unread` and why where nothing was read.
-function ownLine(dir, via, { what, reader, mendOf, passed, unread }) {
+function ownLine(dir, via, { key, what, reader, mendOf, passed, unread }) {
   const at = fromBase(dir, reader, what, ...via), read = at.read, mend = at.mend ?? (read && mendOf(read));
-  return mend ? { mend } : { said: `ok   ${read ? passed(read) : `${unread}: this is no core's own repository, or the change could not be read against its base`}` };
+  return mend ? { mend, key: at.mend || read?.unread ? null : key } : { said: `ok   ${read ? passed(read) : `${unread}: this is no core's own repository, or the change could not be read against its base`}` };
 }
 
-// The three lines of the core's own repository, for the description `body` in the checkout at `dir`, each where `asked`
+// The four checks of the core's own repository, for the description `body` in the checkout at `dir`, each where `asked`
 // says (entries: the lines "Number:" in step with the entries of scripts/holders/; form: READING; readsFrom:
-// READS_FROM), read through fromBase: { mends, said }, the failures and the lines that say a line passed or why it is
+// READS_FROM; figures: exact byte counts), read through fromBase: { mends, keys, said }, the failures and the lines that say a line passed or why it is
 // not read. `git`: as fromBase takes it, which a test hands in. (In a project the copy's entries and the core's rules
 // move only at a sync, the core's pull request having held them.)
 export function ownLines(dir, body, asked, git) {
   const via = git ? [git] : [], plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
   const lines = [
-    asked.entries && { what: `the lines "Number:" under "${HOLDS}"`, reader: () => entriesChanged(dir), mendOf: e => entriesMend(body, e.changed, e.standing, e.odd),
+    asked.figures && { key: "roles/shared/how-to-work.md: No description left untrue", what: "the description's byte counts", reader: () => figures(body), mendOf: r => r.mend,
+      passed: r => `the description's byte counts (${r.count} checked)${r.note ? ". " + r.note : ""}`, unread: "the description's byte counts are not checked here" },
+    asked.entries && { key: "core-changes/holders.md: Every rule says what holds it", what: `the lines "Number:" under "${HOLDS}"`, reader: () => entriesChanged(dir), mendOf: e => entriesMend(body, e.changed, e.standing, e.odd),
       passed: e => `the lines "Number:" under "${HOLDS}" are in step with the ${plural(e.changed.length, "entry", "entries")} whose number this pull request adds or changes`, unread: `the lines "Number:" are not held to the entries here` },
-    asked.form && { what: `the line "${READING}"`, reader: () => readingOnlyAt(dir), mendOf: rs => formMend(body, rs),
-      passed: rs => `each of the ${plural(rs.length, "rule", "rules")} this pull request adds or changes that a reading alone holds has its line "${READING}"`, unread: `the line "${READING}" is not asked here` },
-    asked.readsFrom && { what: `the line "${READS_FROM}"`, reader: () => checksChanged(dir, ...via), mendOf: cs => readsFromMend(body, cs),
+    asked.form && { key: "tasks/rules.md: A rule is written in the form a check can hold", what: `the line "${READING}"`, reader: () => readingOnlyAt(dir), mendOf: rs => formMend(body, rs),
+      passed: rs => `each of the ${plural(rs.length, "rule", "rules")} this pull request adds or changes requiring a separate reason has its line "${READING}"`, unread: `the line "${READING}" is not asked here` },
+    asked.readsFrom && { key: "core-changes/holders.md: A new check says where its full set comes from", what: `the line "${READS_FROM}"`, reader: () => checksChanged(dir, ...via), mendOf: cs => readsFromMend(body, cs),
       passed: cs => (cs.length ? `the line "${READS_FROM}" stands in its form where "${HOLDS}" names any of the ${plural(cs.length, "file", "files")} of the core's checks this pull request adds or changes, and is asked nowhere else` : `the line "${READS_FROM}" is not asked: this pull request adds or changes no file of the core's checks`), unread: `the line "${READS_FROM}" is not asked here` },
   ].filter(Boolean).map(l => ownLine(dir, via, l));
-  return { mends: lines.filter(l => l.mend).map(l => l.mend), said: lines.filter(l => l.said).map(l => l.said) };
+  const faults = lines.filter(l => l.mend);
+  return { mends: faults.map(l => l.mend), keys: faults.map(l => l.key), said: lines.filter(l => l.said).map(l => l.said) };
 }

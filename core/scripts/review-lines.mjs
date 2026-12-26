@@ -6,6 +6,8 @@ import { seen } from "./guards.mjs";
 
 // A comment's text as its lines, each carriage return taken out (the web editor ends a line with one before the line feed).
 export const lines = body => String(body ?? "").replaceAll("\r", "").split("\n");
+// (the first line that is not blank: a posted review's, which names its kind and the commit it read)
+export const firstLine = body => lines(body).find(l => l.trim()) ?? "";
 
 // The one count that the lines of a posted review matching `count` (its number) or `none` (zero) declare, or null where
 // none declares it or they disagree.
@@ -26,3 +28,11 @@ export const otherOf = body => declared(body, /^Other findings: (\d{1,6})\.(?:\s
 // The score a posted review declares, on a line "Score: N of 10." of its own, N a whole number from 1 to 10
 // (roles/shared/review-guidelines.md, "Every reviewer"; #710), or null (not read).
 export const scoreOf = body => declared(body, /^Score: (10|[1-9]) of 10\.(?:\s|$)/u, /(?!)/u);
+
+const LINE = "Meaning unchanged:";
+// The paths a comment states keep their meaning, on lines of their own that open LINE: split at commas or blanks, each
+// taken out of backticks, a closing "." dropped.
+export function pathsOf(body) {
+  const marked = String(body ?? "").split(/\r\n|\r|\n/u).filter(l => l.trimStart().startsWith(LINE));
+  return marked.flatMap(l => l.trimStart().slice(LINE.length).split(/[,\s]+/u)).map(p => p.replace(/^`+/u, "").replace(/(?<![`.])[`.]+$/u, "")).filter(Boolean);
+}

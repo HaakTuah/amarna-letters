@@ -9,6 +9,11 @@
 // its own checks' (configLists, configPaths and configScan) where they are not. It checks the project it lies in
 // (core/scripts/ there), whatever the directory it is started from; the config's own path is read from that directory,
 // the paths inside it from the project's root.
+// Last line: yes
+// Done: Reject invalid licence settings and violations of the licence, notice and pin requirements below
+// in the configured npm lockfiles and audit, subject to the recorded exceptions and standing reports.
+// When "scan" is configured, fail on any failure it returns, including a new tracked weight digest fault.
+// The check relies on the project's classifications and the PR checkout. --action only emits review lists.
 //
 //   node core/scripts/licences.mjs <config>            the check
 //   node core/scripts/licences.mjs <config> --action   the dependency review's lists, as lines for $GITHUB_OUTPUT
@@ -44,15 +49,17 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inProject, leadsOut, logged, noSignInWhole, opener, parseBounded, quotedAlone } from "./guards.mjs";
-import { blobAt, scan } from "./licence-scan.mjs";
+import { PROSE_FILE, blobAt, covers, licenceJsonAt, scan } from "./licence-scan.mjs";
 import { stoodAt, trackedIn, unnamedLocks } from "./licence-locks.mjs";
 import { acceptedList, yesFaults } from "./licence-yes.mjs";
 import { modelFaults, runsForUsers } from "./licence-models.mjs";
+import { rawOf } from "./nit-fix.mjs";
 import { shapeFaults } from "./schemas.mjs";
 import { projectAt } from "./core-path.mjs";
 import { CORE_ROOT, ownText as ownFile, readOwn } from "./own-read.mjs";
 import { readWithHidden } from "./hidden.mjs";
 import { guard } from "./mend.mjs";
+import { hasPatches, npmEntries, patchProblem } from "./npm-lock.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { own as ownMend } from "./own-mend.mjs";
@@ -114,7 +121,7 @@ export function textAt(root, rev, file) {
 /** The config at `path` as the commit `rev` held it, parsed, or null where it held none git can give as JSON. */
 export function configAt(root, rev, path) {
   if (!rev) return null;
-  try { const c = JSON.parse(textAt(root, rev, relative(root, resolve(path)).split(sep).join("/"))); return c && typeof c === "object" && !Array.isArray(c) ? c : null; } catch { return null; }
+  try { return licenceJsonAt(root, rev, relative(root, resolve(path)).split(sep).join("/")); } catch { return null; }
 }
 /** The base a pull request's checkout is read against: the first parent of GitHub's merge of it, or null. */
 export function baseOf(root) {
@@ -431,9 +438,8 @@ function configShape(config) {
     if (config.scan !== undefined) configScan(config);
   } else if (faults.length) throw new Error(faults[0]);
   if (nothing(config)) throw new Error(NOTHING);
-  for (const key of ["served", "tools", "skip"]) {
-    if (!(config.scan?.[key] ?? []).every((p) => scanPathOk(key, p))) throw new Error(ownMend`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
-  }
+  const scanFault = faults === null ? null : scanPathsFault(config.scan);
+  if (scanFault) throw new Error(scanFault);
 }
 
 /** The config's keys, each one it knows, its lists each a list of names, and "ships" among them. */
@@ -463,17 +469,24 @@ function configScan(config) {
   if (!s || typeof s !== "object" || Array.isArray(s)) throw new Error(ownMend`the config\'s "scan" is not a JSON object. Mend: write it as one: { "served": [...], "skip": [...] }`);
   const odd = Object.keys(s).filter((k) => !["served", "tools", "skip"].includes(k));
   if (odd.length) throw new Error(ownMend`the config's "scan" holds keys it does not know: ${odd.join(", ")}. Mend: take them out, or correct their spelling`);
-  for (const key of ["served", "tools", "skip"]) {
-    const v = s[key];
-    if (v !== undefined && (!Array.isArray(v) || !v.every((p) => scanPathOk(key, p)))) throw new Error(ownMend`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`);
-  }
+  const fault = scanPathsFault(s);
+  if (fault) throw new Error(fault);
   if (!Array.isArray(s.served)) throw new Error(ownMend`the config\'s "scan" does not say what reaches users. Mend: add "served", the folders whose files reach users, or "served": [] if none does`);
   if (!config.audit) throw new Error(ownMend`the config\'s "scan" needs an "audit" to hold what it finds. Mend: name the audit\'s file in "audit"`);
 }
 
+/** The first malformed scan path list and its mend, shared with the sync's weights step. */
+export function scanPathsFault(scan) {
+  for (const key of ["served", "tools", "skip"]) {
+    const paths = scan?.[key];
+    if (paths !== undefined && (!Array.isArray(paths) || !paths.every((p) => scanPathOk(key, p)))) return ownMend`the config's "scan.${key}" is not a list of paths in the project. Mend: list each as a path from the project's root`;
+  }
+  return null;
+}
+
 // (each written as git lists it: "site/" for a folder, never "./site/" or "site//", which would match nothing)
 function scanPathOk(key, p) {
-  return typeof p === "string" && (p === "" ? key === "served" : posix.normalize(p) === p && p !== "." && !p.startsWith("/") && !p.startsWith("../"));
+  return typeof p === "string" && (p === "" ? key === "served" : posix.normalize(p) === p && p !== "." && p !== "./" && p !== ".." && !p.startsWith("/") && !p.startsWith("../"));
 }
 
 /** The config's paths, each held to the project: one rooted, or with a ".." that leads above the project's root, is
@@ -549,30 +562,32 @@ function lockfilePackages(root, lockPath, ships, text = (f) => ownText(root, f))
   const base = posix.dirname(lockPath) === "." ? "" : posix.dirname(lockPath);
   const read = (p) => {
     const f = posix.join(base, p), t = text(f);
-    try { return parseBounded(t); } catch (e) { throw new Error(ownMend`${f} cannot be read as JSON (${e.message}). Mend: ${posix.basename(p) === "package.json" ? "correct it to JSON, then write" : "write"} the lock file anew with npm, never by hand: its install, given --package-lock-only`); }
+    try { return parseBounded(t); } catch (e) { throw new Error(ownMend`${f} cannot be read as JSON (${e.message}). Mend: correct it to JSON, then write the lock file anew with npm, never by hand: its install, given --package-lock-only`); }
   };
-  const lock = read(posix.basename(lockPath));
-  if (!lock.packages || typeof lock.packages !== "object" || Array.isArray(lock.packages)) throw new Error(ownMend`${lockPath} has no "packages" (npm's lockfile version 2 or 3). Mend: write it anew with npm, version 7 or later: its install, given --package-lock-only`);
-  const odd = Object.entries(lock.packages).find(([path, entry]) => !lockPathOk(path) || !entry || typeof entry !== "object" || Array.isArray(entry));
+  const packages = npmEntries(lockPath, () => text(lockPath));
+  const odd = Object.entries(packages).find(([path, entry]) => !lockPathOk(path) || !entry || typeof entry !== "object" || Array.isArray(entry));
   if (odd) throw new Error(ownMend`${lockPath} holds an entry at ${quotedAlone(odd[0]).slice(0, 200)} that is not written as npm writes one. Mend: write it anew with npm, never by hand: its install, given --package-lock-only`);
-  const workspaces = workspacesIn(read("package.json"), posix.join(base, "package.json"));
-  const shipped = ships ? shippedPaths(lock.packages, workspaces, (dir) => read(posix.join(dir, "package.json"))) : new Set();
-  const own = new Set([...workspaces, ...Object.values(lock.packages).filter((e) => e.link).map((e) => e.resolved)]);
-  return lockRead(lock.packages, workspaces)
+  const manifest = read("package.json");
+  if (hasPatches(manifest)) throw new Error(patchProblem(lockPath));
+  const workspaces = workspacesIn(manifest, posix.join(base, "package.json"));
+  const shipped = ships ? shippedPaths(packages, workspaces, (dir) => read(posix.join(dir, "package.json"))) : new Set();
+  const own = new Set([...workspaces, ...Object.values(packages).filter((e) => e.link).map((e) => e.resolved)]);
+  return lockRead(packages, workspaces)
     .map(({ path, entry: target }) => {
-      const entry = lock.packages[path];
+      const entry = packages[path];
       const name = lockName(path);
-      const known = knownAs(lock.packages, path, own);
+      const known = knownAs(packages, path, own);
       return { name, version: target.version, license: target.license, resolved: entry.resolved, knownName: known?.name, knownVersion: known?.version, shipped: shipped.has(path), lockPath };
     });
 }
 
 /**
  * The check, on the project at `root`, read against `base` (a commit, or null) and the config as the base held it
- * (`baseConfig`; null where the base held none at this config's path, so that nothing counts as shipped there):
+ * (`baseConfig`; null where the base held none at this config's path). Older callers that omit it
+ * use the current audit path for both revisions. Neither case establishes what shipped there:
  * { failures, reports, summary }.
  */
-export function check(config, root, base = null, baseConfig = null) {
+export function check(config, root, base = null, baseConfig = undefined) {
   config = normalised(within(config, root));
   const lists = policy(config);
   const ctx = {
@@ -583,15 +598,16 @@ export function check(config, root, base = null, baseConfig = null) {
     // (the owner's yeses, by what each names; `needed`: those something off its list stood on, `onList`: those nothing did)
     accepted: config.accepted ?? [], needed: new Set(), onList: new Set(),
   };
-  const { failures, reports } = ctx;
+  const { failures } = ctx;
   const packages = (config.lockfiles ?? []).flatMap((f) => lockfilePackages(root, f, config.ships.includes(posix.join(posix.dirname(f), "package.json"))));
   const twins = shrinkwrapFaults(root, config.lockfiles ?? [], base);
   failures.push(...twins.failures);
-  reports.push(...twins.reports);
+  ctx.reports.push(...twins.reports);
   for (const p of packages) checkPackage(ctx, p);
-  const entries = config.audit ? checkAudit(ctx) : [];
+  const baseAudit = baseConfig === undefined ? config.audit : auditOf(ctx.then);
+  const entries = config.audit ? checkAudit(ctx, baseAudit) : [];
   unneededYeses(ctx);
-  const scanned = config.scan ? scan(config.scan, root, entries, config.audit, config.lockfiles ?? [], base, auditOf(ctx.then), lockfilesOf(ctx.then), ctx.then.scan ?? null) : undefined;
+  const scanned = config.scan ? scan(config.scan, root, entries, config.audit, config.lockfiles ?? [], base, baseAudit, lockfilesOf(ctx.then), ctx.then.scan ?? null) : undefined;
   if (scanned) failures.push(...scanned.failures);
   failures.push(...npmrcFailures(root));
   failures.push(...scriptsFaults(root, config.ignoreScriptsIn ?? []));
@@ -599,8 +615,9 @@ export function check(config, root, base = null, baseConfig = null) {
   const unnamed = unnamedLocks(root, trackedIn(root), config, base, stoodAt(root, base, ctx.then));
   failures.push(...wait.failures, ...unnamed.failures);
   const all = [...new Set(failures)]; // (a package a lockfile holds twice fails once)
+  ctx.reports = [...ctx.reports, ...wait.reports, ...unnamed.reports, ...(scanned?.reports ?? [])];
   const summary = summaryOf(ctx, packages, entries, scanned, all.length);
-  return { failures: all, reports: [...reports, ...wait.reports, ...unnamed.reports, ...(scanned?.reports ?? [])], summary };
+  return { failures: all, reports: ctx.reports, summary };
 }
 
 // (the base's config, as it stands where its lists hold text alone: one that does not would have failed loadConfig when it
@@ -682,11 +699,11 @@ function offList(p) {
 }
 
 /** The audit the config names, each entry held to its list and its notice: its entries, for the scan. */
-function checkAudit(ctx) {
+function checkAudit(ctx, baseAudit) {
   const { config, root, base } = ctx;
   const entries = auditEntries(root, config.audit);
   // (read at the audit's path as the base's config named it, so an audit moved keeps what stood in it)
-  const auditHeld = heldInAudit(root, base, auditOf(ctx.then) ?? config.audit);
+  const auditHeld = heldInAudit(root, base, baseAudit, config.audit);
   // (the notices file the config names; null where it names none there, or one not read, which fails once, not for
   // every entry)
   const read = config.notices === undefined ? undefined : ownRead(root, config.notices), notices = read && (read.text ?? null);
@@ -706,29 +723,61 @@ function auditEntries(root, audit) {
   return entries;
 }
 
+// The scanner's prose formats include plain text, which can also hold weights or a vocabulary.
+// For plain text require a README name. Check both sides in case prose replaces binary data.
+function documentationChange(root, { file, before, after, from, to, status }, run) {
+  const markup = PROSE_FILE.test(file) && !/\.txt$/iu.test(file);
+  if (!markup && !/^README(?:\.txt)?$/iu.test(posix.basename(file))) return false;
+  const text = (mode, id) => {
+    if (mode !== "100644") return false;
+    const blob = run(["--no-replace-objects", "cat-file", "blob", id], { cwd: root, maxBuffer: 1 << 20, stdio: ["ignore", "pipe", "ignore"] });
+    const value = new TextDecoder("utf-8", { fatal: true }).decode(blob);
+    return !/(?![\t\n\r])\p{Cc}|^oid sha256:/mu.test(value);
+  };
+  try {
+    return (status === "A" || text(before, from)) && (status === "D" || text(after, to));
+  } catch { return false; }
+}
+
+// Compare literal Git names, never audit text as pathspecs. A rename changes both names.
+export function modelChanges(root, base, run = gitExec) {
+  try {
+    const listing = run(["--no-replace-objects", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--relative", "--ignore-submodules=none", "-z", "--end-of-options", base, "--"],
+      { cwd: root, maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] });
+    const changes = rawOf(new TextDecoder("utf-8", { fatal: true }).decode(listing));
+    if (changes.some(c => c.status === "?" || !c.file)) return () => true;
+    const docs = new Map();
+    return e => changes.some(change => {
+      const { file } = change;
+      if (!covers(e, file)) return false;
+      if (e.name === file || e.files.includes(file)) return true;
+      if (!docs.has(file)) docs.set(file, documentationChange(root, change, run));
+      return !docs.get(file);
+    });
+  } catch { return () => true; }
+}
+
 // (an entry held at the base as it stands: the same name, version and licence; and, as `stood`, one the base held
 // letter for letter, so what a rule newer than it asks of it is reported, never failed: a model's weights, #485)
-function heldInAudit(root, base, audit) {
+function heldInAudit(root, base, baseAudit, audit) {
   let before = [];
-  try { before = base ? JSON.parse(textAt(root, base, audit)).entries ?? [] : []; } catch { /* (none held) */ }
+  try { before = base ? JSON.parse(textAt(root, base, baseAudit ?? audit)).entries ?? [] : []; } catch { /* (none held) */ }
   if (!Array.isArray(before)) before = [];
-  const whole = new Set(before.map((b) => JSON.stringify(b)));
   const held = (e) => !base || before.some((b) => b && b.name === e.name && b.version === e.version && b.licence === e.licence && b.ships === true);
-  // (what it covers: its files, and its name, which covers a file of that path too: `covers` in licence-scan.mjs; read
-  // once an entry, however many of its faults ask)
+  let whole, changed;
   const stood = new Map();
   held.stood = (e) => {
-    if (!stood.has(e)) stood.set(e, Boolean(base) && whole.has(JSON.stringify(e)) && unchangedAt(root, base, [e.name, ...(Array.isArray(e.files) ? e.files : [])].filter((f) => typeof f === "string" && f)));
+    if (stood.has(e)) return stood.get(e);
+    if (!whole) {
+      const entries = licenceJsonAt(root, base, baseAudit)?.entries;
+      whole = new Set(Array.isArray(entries) ? entries.map(b => JSON.stringify(b)) : []);
+    }
+    if (!whole.has(JSON.stringify(e))) return false;
+    changed ??= modelChanges(root, base);
+    stood.set(e, !changed(e));
     return stood.get(e);
   };
   return held;
-}
-
-// (whether the index holds each of `paths`, a file or a folder, as the commit `base` did: weights replaced under an
-// entry that stood are new weights, which what stood does not cover; read literally, so no path is a pattern)
-function unchangedAt(root, base, paths) {
-  if (!paths.length) return true;
-  try { gitExec(["--literal-pathspecs", "diff", "--cached", "--quiet", base, "--", ...paths], { cwd: root, stdio: "ignore" }); return true; } catch { return false; }
 }
 
 /** One entry of the audit, held to its shape, its list or the owner's yes, and, where it ships, its notice. */
@@ -805,7 +854,7 @@ function summaryOf(ctx, packages, entries, scanned, failing) {
   const shippedCount = packages.filter((p) => p.shipped).length;
   return `${packages.length} packages checked (${shippedCount} shipped or may be, ${packages.length - shippedCount} tools that only run)` +
     `${config.audit ? `, ${entries.length} audit entries` : ""}${scanned ? `, ${scanned.scanned} files scanned for what the audit must hold` : ""}; ` +
-    `${needed.size ? `${needed.size} accepted on the owner's yes; ` : ""}${reports.length ? `${reports.length} shipped at the base under a licence moved off the list, reported; ` : ""}${failing} failing (floor rule 10)`;
+    `${needed.size ? `${needed.size} accepted on the owner's yes; ` : ""}${reports.length ? `${reports.length} reported; ` : ""}${failing} failing (floor rule 10)`;
 }
 
 /**
@@ -816,7 +865,7 @@ function summaryOf(ctx, packages, entries, scanned, failing) {
  * of such a one). It lets through, too, those the core's own config (`core`) names so, since the review reads every
  * lock file a pull request changes, the core's copy among them, and the core's own lock files are held under the core's
  * config in the core's own repository, the copy held to it byte for byte (#1310): a sync never fails on what the
- * project did not change ("Nothing locks a project" in the core's AGENTS.md). A package of the project's own of such a
+ * project did not change (core-changes/projects.md of the core, "Nothing locks a project"). A package of the project's own of such a
  * name is still held by this check to the project's config, in each lock file it names; the review matches a name
  * whatever its version, so each one it does not name is said (licence-locks.mjs, beside this file; #1316).
  */
@@ -876,7 +925,7 @@ if (guard(import.meta.url)) {
 // (lookup.mjs: npm's, and PyPI's for a file the config names under "pypi"), run beside the licence check on the config at `configPath`, each printing its lines: whether either
 // failed. The base is the one the job names (LOOKUP_BASE), else the merge's first parent. What stood there before the
 // exact-versions check came is reported, never failed, and a pull request whose checkout holds no base has its lookup
-// said as a warning that it did not run, failing nothing ("Nothing locks a project" in the core's AGENTS.md), save
+// said as a warning that it did not run, failing nothing (core-changes/projects.md of the core, "Nothing locks a project"), save
 // where the job names a base its checkout lacks, as the core's licences.yml does, which fails as lookup.mjs does.
 export async function alongside(configPath, root) {
   const { report } = await import("./exact-versions.mjs");

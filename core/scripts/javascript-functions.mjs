@@ -22,9 +22,9 @@
 // grammar the core installs does not know, or no JavaScript), or cannot read within its time, has no functions told, and
 // the shape check counts it and says so (shape.mjs, "lost").
 import path from "node:path";
-import { inParser } from "./parser.mjs";
+import { inputReads } from "./shape-input.mjs";
+import { inParser, readerFailure } from "./parser.mjs";
 import { LARGEST, budgetOf, parseWithin, walkFunctions } from "./tree-walk.mjs";
-import { own as ownMend } from "./own-mend.mjs";
 
 // The grammar each file is read with, by its extension: TypeScript's own (where <T>x is a cast), TypeScript with JSX,
 // and JavaScript, whose grammar reads JSX wherever it stands.
@@ -33,23 +33,26 @@ export const grammarOf = file => GRAMMAR[path.posix.extname(file)] ?? "javascrip
 
 /** The functions of `src`, the text of `file`: [{ name, line, lines, depth, branches }], in the order their bodies
  *  open; null where they cannot be told. Read in the parser's thread (read, below). */
-export function javascriptFunctions(file, src) {
+export const javascriptFunctions = (file, src) => javascriptTree(file, src)?.functions ?? null;
+
+export function javascriptTree(file, src, inputs = false) {
   if (src.length > LARGEST.javascript) return null;
-  try { return inParser(import.meta.url, "read", grammarOf(file), src); } catch (e) {
+  try { return inParser(import.meta.url, "read", grammarOf(file), src, inputs); } catch (e) {
     if (e?.kind === "read") return null;
-    // (the load's own mend where it gives one, packages.mjs's, which in a job names the install step: #719; tested apart
-    // from the message, since the mutation tool's lexer misreads a regular expression inside a template literal)
-    const mended = / Mend: /u.test(e?.message ?? "");
-    if (e?.kind === "load") throw new Error(`The parser or JavaScript's grammars could not be loaded: ${mended ? e.message : ownMend`${e.message}. Mend: run \`if [ -f core/scripts/install.mjs ]; then node core/scripts/install.mjs parser; fi\` (in PowerShell, \`if (Test-Path core/scripts/install.mjs) { node core/scripts/install.mjs parser }\`; in the core, node scripts/install.mjs parser), which installs the parser's packages from its lock file, then run this again`}`);
-    throw e;
+    throw readerFailure(e, "javascript");
   }
 }
 
 /** The functions of `src`, read with the parser's `parse` and the grammar named (in its thread: javascriptFunctions). */
-export function read(parse, grammar, src) {
+export function read(parse, grammar, src, inputs = false) {
   const tree = parseWithin(parse, grammar, src, budgetOf(src));
   if (!tree) return null;
-  try { return tree.rootNode.hasError && !wordsAlone(tree.rootNode) ? null : walkFunctions(tree.rootNode, { functionBody, nameOf, branches, isControl }); } finally { tree.delete(); }
+  try {
+    const root = tree.rootNode;
+    if (root.hasError && !wordsAlone(root)) return null;
+    return { functions: walkFunctions(root, { functionBody, nameOf, branches, isControl }),
+      inputs: inputs && !root.hasError ? inputReads(root, "javascript") : undefined };
+  } finally { tree.delete(); }
 }
 
 // Whether every error the grammar met under `root` is a word it does not know, nothing else: no sign in it and nothing

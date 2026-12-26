@@ -13,7 +13,7 @@
 //   import { inProject, leadsOut, logged } from "./guards.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { MARK, markOf, own, shownThrough } from "./own-mend.mjs";
+import { MARK, isFile, markOf, own, shownThrough } from "./own-mend.mjs";
 
 /** Whether `p`, a path a project's file names, stays inside the project: a non-empty string with no control character,
  *  not rooted (no leading "/" or "\", no drive), and no ".." part that leads above where it starts. "./x" and "a/../b"
@@ -118,6 +118,17 @@ export { MARK, markOf, withMark } from "./own-mend.mjs";
 export const withoutMark = (env = process.env) => { const { [MARK]: _mark, ...rest } = env; return rest; };
 /** The opener of one of the core's own workflow commands ("::warning::" and its like), behind this process's mark. */
 export const opener = kind => `${markOf()}::${kind}::`;
+
+// The local guard receives the same report directly. Conflicting reports give the full set.
+export let localReport;
+
+/** Once per failed run, give the printer the check's own rule keys. An empty list means no rule fired.
+ *  Where any firing is unknown, leave the report out so the printer gives the check's full set. */
+export function reportRules(keys) {
+  const report = JSON.stringify([...new Set(keys)]);
+  if (!markOf()) localReport = localReport === undefined ? report : null;
+  else if (!isFile(2)) console.error(opener("rules") + report);
+}
 
 /** Text with the user and password of every address in it cut out, up to the last "@" before the address's path
  *  ("git+https://user:pass@host/x" as "git+https://host/x"), so a sign-in a project's file holds in an address is not
@@ -489,26 +500,62 @@ export const aLogin = login => typeof login === "string" && /^[A-Za-z0-9](?:[A-Z
 /** Whether `sha` is a commit's whole name as GitHub gives it: forty hexadecimal digits, in lower case. */
 export const aCommit = sha => typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha);
 
+/** Whether `ref` is a Git branch name, checked without a subprocess. */
+export function aBranch(ref) {
+  if (typeof ref !== "string" || ref === "@" || ref.startsWith("-")) return false;
+  if (/[\u0000-\u0020\u007f~^:?*\[\\]|\.\.|@\{|\.$/u.test(ref)) return false;
+  return ref.split("/").every(part => part && !part.startsWith(".") && !part.endsWith(".lock"));
+}
+
+// The runs of backticks of a line, each { at, n, end }: where a code span it opens ends, after the next run of the same
+// length, or, where none follows, the end of the run itself, which is then only text. Read once, from the line's end.
+export function codeSpans(raw) {
+  const runs = [...raw.matchAll(/`+/gu)].map(m => ({ at: m.index, n: m[0].length, end: 0 })), after = new Map();
+  for (const run of runs.toReversed()) { run.end = (after.get(run.n) ?? run.at) + run.n; after.set(run.n, run.at); }
+  return runs;
+}
+
+// For a possible raw HTML block (comments handled separately), the pattern that ends it, or null
+// if the line starts no such block. Shared by the manifest and entry readers before package installation.
+export function htmlEnd(line) {
+  const block = /^ {0,3}<(pre|script|style|textarea)(?=[ \t/>]|$)/iu.exec(line);
+  if (block) return new RegExp(`</${block[1]}>`, "iu");
+  if (/^ {0,3}<\?/u.test(line)) return /\?>/u;
+  if (/^ {0,3}<!\[CDATA\[/u.test(line)) return /\]\]>/u;
+  if (/^ {0,3}<![A-Z]/iu.test(line)) return />/u;
+  if (/^ {0,3}<\/?[A-Z][\w-]*(?=[ \t/>]|$)/iu.test(line)) return /^[ \t]*$/u;
+  return null;
+}
+
+export function openingFence(line) {
+  const open = /^ {0,3}(`{3,}|~{3,})/u.exec(line);
+  if (open?.[1][0] === "`" && line.slice(open[0].length).includes("`")) return null;
+  return open?.[1] ?? null;
+}
+
 /** The text of a comment or description in Markdown as a reader of it on GitHub sees it: what an HTML comment holds,
  *  and every block of code fenced by ``` or ~~~, left out (each to the end, where it is never closed), and the lines
- *  kept where they stood, so a line hidden from the reader is never read as one said. */
-export function seen(markdown) {
+ *  kept where they stood, so a line hidden from the reader is never read as one said. With `code`, the lines within a
+ *  fenced block are kept as they stand, since the reader sees them as code, its fences still left out, so an empty block
+ *  keeps nothing. With `comments`, the original comment text is kept on its source lines. */
+export function seen(markdown, { code = false, comments = false } = {}) {
   const out = [];
   let fence = null, hidden = false;
   for (const line of String(markdown ?? "").replaceAll("\r\n", "\n").split("\n")) {
     if (fence) {
-      if (new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`, "u").test(line)) fence = null;
-      out.push("");
+      const closes = new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`, "u").test(line);
+      if (closes) fence = null;
+      out.push(code && !closes ? line : "");
       continue;
     }
-    const opens = hidden ? null : /^ {0,3}(`{3,}|~{3,})/u.exec(line);
-    if (opens && !(opens[1][0] === "`" && line.slice(opens[0].length).includes("`"))) { fence = opens[1]; out.push(""); continue; }
+    const opens = hidden ? null : openingFence(line);
+    if (opens) { fence = opens; out.push(""); continue; }
     let rest = line, kept = "";
     while (rest) {
       if (hidden) { const end = rest.indexOf("-->"); if (end < 0) break; rest = rest.slice(end + 3); hidden = false; }
       else { const start = rest.indexOf("<!--"); if (start < 0) { kept += rest; break; } kept += rest.slice(0, start); rest = rest.slice(start + 4); hidden = true; }
     }
-    out.push(kept);
+    out.push(comments ? line : kept);
   }
   return out.join("\n");
 }

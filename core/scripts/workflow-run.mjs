@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { RETRIED } from "./removal-retries.mjs";
 import { UNRUN_WORDS } from "./mend.mjs";
 import { MIB, ownText } from "./own-read.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
@@ -185,14 +186,16 @@ function carryEnv(file, env, id) {
   fs.rmSync(file);
 }
 
-// The inputs the workflow is called with, the declared ones' defaults filled in; a call that gives one the workflow does
-// not take, or leaves out a required input or secret, throws.
+// A call GitHub itself would reject, distinct from a form this runner cannot read (#1282).
+export class CallInputError extends Error {}
+
+// The inputs the workflow is called with, the declared ones' defaults filled in.
 function callInputs(wf, inputs, secrets) {
   const declared = wf.on?.workflow_call?.inputs ?? {};
   const given = Object.fromEntries(Object.entries(declared).map(([name, d]) => [name, name in inputs ? inputs[name] : d?.default ?? (d?.type === "boolean" ? false : "")]));
-  for (const name of Object.keys(inputs)) if (!(name in declared)) throw new Error(`an input the workflow does not take: ${name}`);
-  for (const [name, d] of Object.entries(declared)) if (d?.required && !(name in inputs)) throw new Error(`the call leaves out a required input: ${name}`);
-  for (const [name, d] of Object.entries(wf.on?.workflow_call?.secrets ?? {})) if (d?.required && !(name in secrets)) throw new Error(`the call leaves out a required secret: ${name}`);
+  for (const name of Object.keys(inputs)) if (!(name in declared)) throw new CallInputError(`an input the workflow does not take: ${name}`);
+  for (const [name, d] of Object.entries(declared)) if (d?.required && !(name in inputs)) throw new CallInputError(`the call leaves out a required input: ${name}`);
+  for (const [name, d] of Object.entries(wf.on?.workflow_call?.secrets ?? {})) if (d?.required && !(name in secrets)) throw new CallInputError(`the call leaves out a required secret: ${name}`);
   return given;
 }
 
@@ -274,8 +277,9 @@ function runMatrixJob(rt, job, id, top, matrix, results) {
   } catch (e) {
     // (with sayUnread, a combination this cannot run as GitHub would is unread alone, the others kept)
     if (!rt.sayUnread) throw e;
-    Object.assign(result, { ran: false, passed: false, unread: e.message, declared: {} });
-  } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    // An earlier step's failure stands. Keep unread too so a job that needs this one gets no guessed result.
+    Object.assign(result, { ran: state.failed, passed: false, unread: e.message, declared: {} });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true, ...RETRIED }); }
 }
 
 // The system a job's `runs-on` names where it is not `platform` (process.platform's), or null (#1245, point 8): Windows

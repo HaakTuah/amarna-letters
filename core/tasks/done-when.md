@@ -1,7 +1,7 @@
 # Done when
 
-Read when a task builds or changes something a project's users will notice, and when such a task's issue is filed or
-queued (#305): the kind `feature`. An issue is of that kind where it says so, by a label `feature`
+Read when a task builds or changes something a project's users will notice, and when its issue is filed or
+queued: the kind `feature`. An issue is of that kind where it says so, by a label `feature`
 or under "What to read"; the idea template asks its filer to.
 
 - **An entry says how done will be judged.** By default a feature's issue holds, under the heading "Done when", two to
@@ -16,7 +16,7 @@ or under "What to read"; the idea template asks its filer to.
   after it a pull request. Held by the description check (`scripts/pr-description.mjs`, with `scripts/done-when.mjs`),
   which fails a pull request that adds a feature's issue to the *progress file* without the heading, and lines the
   builder writes that are not in this form, and by the idea template's heading; a proof that is a test written first,
-  read against a run (#1109), by `scripts/bug-fails-first.mjs`, which runs the test files the pull request that closes
+  read against a run, by `scripts/bug-fails-first.mjs`, which runs the test files the pull request that closes
   the issue adds or changes on its base and fails where none fails there, as `tasks/bugs.md` says of a bug's.
 - **Where an entry has none, the builder writes them before any code.** By default the builder of a feature whose issue
   has no "Done when" lines in that form writes them, in that form and with its readings, under "Done when" in its draft
@@ -29,7 +29,7 @@ or under "What to read"; the idea template asks its filer to.
   change as its user would: it starts the program, takes its user's steps, runs the command. Under the heading "Proved
   by use" the description says, for each line but the out of scope, what it ran ("Ran:") and what it saw ("Saw:");
   passing tests alone do not count. The one condition that changes it: where its session cannot run the change as its
-  user would (a platform it lacks), "Saw:" says so and why, and names the issue it files as `tasks/screens.md`, point
+  user would (a platform it lacks), "Saw:" says so and why, and names the issue it files as `kinds/screens.md`, point
   17, says, which is this rule for a screen. Reason: tests have passed while the feature did not work, until the agent
   used it. Held by the description check, where an entry's lines stand with no "Ran:" and "Saw:" for each, and by the
   design check, which reads them (`tasks/reviews.md`, point 4).

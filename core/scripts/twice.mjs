@@ -1,4 +1,4 @@
-// What a project holds twice, or against the core (tasks/cleaning.md, "The reading asks what a project holds twice";
+// What a project holds twice, or against the core (tasks/core-reading.md, "The reading asks what a project holds twice";
 // #1087): the scripts' part of the reading of a project against the core, run at every sync (sync.mjs, beside this
 // file, prints it for the sync's pull request) and by the session that takes the reading's task. It lists what it reads
 // without guessing, and with --fix corrects only what is exact; what reads close it lists for the auditor
@@ -25,16 +25,20 @@
 //   node core/scripts/twice.mjs --all                   every finding for the auditor, past the first MOST too
 //   ... --since <sha> [--fetched <dir>]                 with the copy's pin before the sync, the core fetched (into the
 //                                                       bare repository <dir> where the sync gives it), for the earlier copies
+// Updates also report which provider parts changed, including a retry before the new pin is committed.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { RETRIED } from "./removal-retries.mjs";
 import { CORE } from "./core-address.mjs";
 import { whole } from "./core-owned.mjs";
 import { MANIFEST, readCore } from "./core-path.mjs";
 import { ownFiles } from "./own-files.mjs";
 import { ownText } from "./own-read.mjs";
 import { parseYaml } from "./parse-yaml.mjs";
+import { providerChanges } from "./provider-changes.mjs";
 import { fetchCore, inBare, releasesIn } from "./releases.mjs";
+import { parentFolders } from "./rule-files.mjs";
 import { started } from "./started.mjs";
 import { SKIP, filesFound, linked, listTree, safetyOf, textFiles } from "./twice-files.mjs";
 import { textFound } from "./twice-text.mjs";
@@ -109,14 +113,14 @@ export function projectOf(root, { fetched = null, since = null } = {}) {
   if (!line.path || !fs.existsSync(path.join(root, line.path))) return null;
   const copy = line.path, copyDir = path.join(root, copy);
   const copyFiles = listCopy(copyDir), copySet = new Set(copyFiles);
-  const copyFolders = new Set(copyFiles.flatMap(f => f.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
+  const copyFolders = parentFolders(copyFiles, { parentsFirst: true });
   // (the library that carries the core is another repository's, whose files this never reads as the project's own)
   const library = line.library ? `${line.library.replace(/(?<!\/)\/+$/u, "")}/` : null;
   const outside = own.listed.filter(f => !f.startsWith(copy) && !(library && f.startsWith(library)));
   const markdown = outside.filter(f => /\.md$/iu.test(f) && !whole(f) && !SKIP.test(f) && !linked({ root }, f));
   const coreMarkdown = copyFiles.filter(f => /\.md$/iu.test(f) && !/^(?:setup\/template|archive|reports|words|inventory|choices)\//u.test(f));
   const readCopy = f => ownText(path.join(copyDir, f), { root: copyDir });
-  const p = { root, own, copy, copyDir, copyFiles, copySet, copyFolders, outside, markdown, coreMarkdown, readCopy, bare: fetched, earlier: [], moved: new Map(), safety: safetyOf(own) };
+  const p = { root, own, copy, pin: line.pin, copyDir, copyFiles, copySet, copyFolders, outside, markdown, coreMarkdown, readCopy, bare: fetched, earlier: [], moved: new Map(), safety: safetyOf(own) };
   if (fetched && line.pin) history(p, line.pin, since);
   return p;
 }
@@ -180,7 +184,7 @@ export function fix(p, found) {
 // What the command prints; past MOST lines for the auditor, the count of the rest, unless `all`.
 export const MOST = 40;
 export function report(found, copy, fixed = null, all = false, since = null) {
-  const head = `What the project holds twice, or against the core (${copy}tasks/cleaning.md, "The reading asks what a project holds twice"):`;
+  const head = `What the project holds twice, or against the core (${copy}tasks/core-reading.md, "The reading asks what a project holds twice"):`;
   if (!found.length) return `${head} nothing the scripts read.`;
   const exact = found.filter(f => f.fix), close = found.filter(f => !f.fix);
   const lines = [head];
@@ -202,8 +206,12 @@ if (started(import.meta.url)) {
     const p = projectOf(process.cwd(), { fetched, since });
     if (!p) console.log("No copy of the core stands here (the core's own repository, or no manifest's \"Core:\" line names a copy that stands): nothing is read.");
     else {
+      if (fetched && !tmp) {
+        const providers = providerChanges({ old: since, pin: p.pin, copy: p.copy }, fetched);
+        if (providers) console.log(providers);
+      }
       const found = findings(p);
       console.log(report(found, p.copy, process.argv.includes("--fix") ? fix(p, found) : null, process.argv.includes("--all"), p.earlier.length ? since : null));
     }
-  } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true, ...RETRIED }); }
 }

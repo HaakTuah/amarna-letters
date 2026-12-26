@@ -1,9 +1,9 @@
-// The tree a project's copy of the core must be: the core's at a pin, without the folders that commit's own
-// .gitattributes keeps in the core alone (the lines `/reports export-ignore`, `/words export-ignore` and
-// `/tests export-ignore`, which `git archive` obeys when the sync makes the copy; #252, #527). A pin from before such a
-// line keeps that folder, and so does any other spelling of the line: each is read as a whole line, byte for byte, as
-// core.yml reads it (`grep -x`). Only these names are read, the same list as core.yml's (copy-tree-test.mjs holds the
-// two and .gitattributes to it), so a line for another folder needs both changed first. Built in the repository whose git folder is
+// The tree a project's copy of the core must be: the core's at a pin, without the paths that
+// commit's own .gitattributes keeps in the core alone (one `/<name> export-ignore` line per entry in KEPT, which
+// `git archive` obeys when the sync makes the copy; #252, #527, #2590, #692, #2594). A pin from before such a line keeps
+// that entry, and so does any other spelling of the line: each is read as a whole line, byte for byte, as
+// core.yml reads it (`grep -x -F`). Only these names are read, the same list as core.yml's (copy-tree-test.mjs holds the
+// two and .gitattributes to it), so a line for another entry needs both changed first. Built in the repository whose git folder is
 // `gitDir` (a bare repository's own folder, or a clone's .git), from the pin's own entries: each call names that folder
 // outright, as releases.mjs says a bare repository must be. And how two trees are compared, here and in core.yml alike
 // (core archive 201): entry by entry, by git's object ids and types, so a file's content, a link and a submodule each
@@ -11,25 +11,43 @@
 // and such a copy is the core's all the same. From #1093 the sync records the bits the core marks (`recordModes`, below),
 // and pure-sync.mjs refuses a bit the core does not mark (`executable`, below), so a sync widens no file's mode beyond
 // the core's. This is the one place that reason is written; core.yml and pure-sync.mjs point here. Git and Node's own modules only; proven by copy-tree-test.mjs.
+// Last line: yes. The pure sync proof relies on this tree to admit a copy without a review of its own.
+// Done: exclude only the named paths with an exact exclusion line at the pin. Preserve every other
+// entry's name, type and object id for comparison.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { inBare } from "./releases.mjs";
+import { RETRIED } from "./removal-retries.mjs";
+import { inBare, plainEnv } from "./releases.mjs";
 import { SAFE, guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { own } from "./own-mend.mjs";
 guardProcess();
 
-export const KEPT = ["reports", "words", "tests"];
-const git = (args, gitDir, input) =>
-  inBare(gitDir, args, { input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 1 << 26 });
+// Only the entries the release rule names may change after the trial without a new one (#2416, point 7).
+export const KEPT_AT_CUT = ["reports", "words", "tests", "AGENTS.md", "CLAUDE.md"];
+export const KEPT = [...KEPT_AT_CUT, "core-changes", ".claude/skills"];
+/** Whether a file's path from the core's root is a named entry or stands inside one. */
+export const kept = (file, names = KEPT) => names.some((name) => file === name || file.startsWith(`${name}/`));
+const git = (args, gitDir) => inBare(gitDir, args, { maxBuffer: 1 << 26 });
 
 export function copyTree(pin, gitDir) {
   let attributes = "";
   try { attributes = git(["show", `${pin}:.gitattributes`], gitDir); } catch { /* (none at that pin) */ }
-  const lines = attributes.split("\n"), kept = KEPT.filter((name) => lines.includes(`/${name} export-ignore`));
-  if (!kept.length) return git(["rev-parse", `${pin}^{tree}`], gitDir).trim();
-  const entries = git(["ls-tree", "-z", pin], gitDir).split("\0").filter((entry) => entry && !kept.includes(entry.slice(entry.indexOf("\t") + 1)));
-  return git(["mktree", "-z"], gitDir, entries.map((entry) => `${entry}\0`).join("")).trim();
+  const lines = attributes.split("\n"), ignored = KEPT.filter((name) => lines.includes(`/${name} export-ignore`));
+  if (!ignored.length) return git(["rev-parse", `${pin}^{tree}`], gitDir).trim();
+  // Let git remove exact paths at any depth, including a parent left empty, in a private index even in a bare clone.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-tree-"));
+  const env = {
+    ...plainEnv(), GIT_INDEX_FILE: path.join(dir, "index"),
+    GIT_LITERAL_PATHSPECS: "1", GIT_GLOB_PATHSPECS: "0", GIT_NOGLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0",
+  };
+  const index = args => inBare(gitDir, ["-c", "core.splitIndex=false", ...args], { env });
+  try {
+    index(["read-tree", pin]);
+    index(["rm", "--cached", "-qrf", "--ignore-unmatch", "--", ...ignored]);
+    return index(["write-tree"]).trim();
+  } finally { fs.rmSync(dir, { recursive: true, force: true, ...RETRIED }); }
 }
 
 /** A tree's entries, one line each, "mode type id<TAB>path" with every file's mode as 100644, in git's order and with

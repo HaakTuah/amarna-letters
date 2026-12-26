@@ -1,15 +1,15 @@
 {
   "baseline": ".github/shape-baseline.json",
-  "code": ["scripts"],
-  "tests": ["tests/*-test.mjs"],
+  "code": ["scripts", "core-changes"],
+  "tests": ["tests/*-test.mjs", "tests/round-trip-writers.mjs"],
   "processes": ["scripts/check-runs.mjs"],
   "select": {
-    "whole": ["tests/init-test.mjs", "tests/init-dotnet-test.mjs", "tests/upgrade-test.mjs", "tests/staged-first-test.mjs", "tests/staged-second-test.mjs", "tests/staged-third-test.mjs", "tests/staged-steps-test.mjs", "tests/core-yml-test.mjs", "tests/pure-sync-test.mjs", "tests/pure-sync-later-test.mjs", "tests/copy-tree-test.mjs", "tests/copy-left-out-test.mjs", "tests/parse-errors-test.mjs"],
-    "none": ["QUEUE.md", "archive/", ":(glob)reports/*.md", ":(exclude)reports/*-the-floor-s-start-file-measured.md", ":(exclude)reports/*-the-review-guidelines-measured.md"]
+    "whole": ["tests/init-test.mjs", "tests/kit-types-test.mjs", "tests/init-dotnet-test.mjs", "tests/upgrade-test.mjs", "tests/staged-first-test.mjs", "tests/staged-second-test.mjs", "tests/staged-third-test.mjs", "tests/staged-steps-test.mjs", "tests/core-yml-test.mjs", "tests/pure-sync-test.mjs", "tests/pure-sync-later-test.mjs", "tests/copy-tree-test.mjs", "tests/copy-left-out-test.mjs", "tests/parse-errors-test.mjs"],
+    "none": [":(glob)reports/*.md", ":(exclude)reports/*-the-floor-s-start-file-measured.md", ":(exclude)reports/*-the-review-guidelines-measured.md"]
   },
   "wait": 1200,
   "systems": {
-    "tools": { "domain": "tools", "paths": ["scripts/", "tests/"] }
+    "tools": { "domain": "tools", "paths": ["scripts/", "tests/", "core-changes/"] }
   },
   "suites": {
     "suites-kit-core-licences": { "linux": 240 },
@@ -26,11 +26,12 @@
     "suites-kit": { "win32": 600 },
     "suites-steps": { "win32": 450 },
     "suites-writes": { "win32": 450 },
+    "suites-starter": { "win32": 810 },
     "suites-core": { "win32": 450 },
     "suites-core-places": { "win32": 450 },
     "suites-licences": { "win32": 450 },
     "suites-rest": { "win32": 480 },
-    "suites-rest-two": { "win32": 480 },
+    "suites-rest-two": { "linux": 675, "win32": 480 },
     "suites-rest-three": { "win32": 480 },
     "suites-scans": { "win32": 450 },
     "suites-tools": { "win32": 450 },

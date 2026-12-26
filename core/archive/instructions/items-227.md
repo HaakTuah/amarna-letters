@@ -89,6 +89,7 @@ The index, and how an item is written: `archive/instructions.md`.
      in `modules/reviews.md`, the general forms that `modules/game-design.md` points to in "Readable by every player"
      and "No rule untaught", `scripts/screens.mjs`, and the slots "direction", "screen sizes", "accessibility floor",
      "desktop platforms" and "screen checks".
+     Changed by: #2649.5.
 
 231. **15 November 2026** (the core; in a chat with a session the owner had asked to look through the core, issue #256,
      its note "What this issue asks to be built, in one place" gathering what the owner agreed to, and as a builder's
@@ -142,6 +143,7 @@ The index, and how an item is written: `archive/instructions.md`.
      owner's" in `modules/orchestrating.md`; `modules/tools.md`, `modules/kiro.md`, `modules/antigravity.md` and Codex's
      part as a project's own agent; the slots "tools" and "pace"; `scripts/entry-files.mjs`; and what stands in when
      GitHub's own parts cannot be reached, in `modules/github-calls.md`.
+     Changed by: #2697.2, #2649.12.
 
 233. **14 November 2026** (the core; in a chat with a session the owner had asked to look through the core, issue #253,
      under "What it is", saying the owner agreed to it). Asked: the session set out what a search the owner had asked

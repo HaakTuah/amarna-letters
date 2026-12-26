@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { CORE } from "./core-address.mjs";
 import { copiesConfig } from "./check-configs.mjs";
+import { KINDS_HEADER, declined, modules } from "./kit-files.mjs";
+import { moduleNames } from "./manifest-reads.mjs";
+import { HERE } from "./step-checks.mjs";
 import { project } from "./steps.mjs";
 import { BASELINE, configFor, own } from "./steps/832-the-project-s-own-code-has-its-types-checked.mjs";
 import { PYTHON_STEP } from "./steps/833-the-project-s-own-python-has-its-types-checked.mjs";
@@ -21,6 +24,17 @@ export const write = (dir, f, text) => { fs.mkdirSync(path.dirname(at(dir, f)), 
 // The kit's mutation row told a reason other than "no tests yet", so that a stage that adds a test leaves the strength
 // step as it was.
 export const mutationReasonTold = dir => write(dir, "core-manifest.md", read(dir, "core-manifest.md").replace(/^(\| \*mutation tool\* \| `none`): no tests yet[^|\n]*\|/m, "$1: no mutation tool is named for this project's language yet |"));
+// The isolated network cannot recover between npm's fetch retries. Keep the real locked install so a warm cache works.
+export function installTypes(dir) {
+  /** @type {NodeJS.ProcessEnv} */
+  const env = { ...process.env, TYPES_BASE: "" };
+  if (env.CORE_OFFLINE === "1") {
+    for (const name of Object.keys(env)) if (/^npm_config_fetch[-_]retries$/iu.test(name)) delete env[name];
+    env.npm_config_fetch_retries = "0";
+  }
+  spawnSync(process.execPath, ["core/scripts/install.mjs", "types"], { cwd: dir, encoding: "utf8", env });
+}
+
 // The type check's config, naming the project's own code as the step words it, and a baseline that holds no error, as
 // the check writes it for code with none: so that a stage that adds code of the project's own leaves the step of
 // scripts/steps/832-the-project-s-own-code-has-its-types-checked.mjs as it was (#1110); and Python's the same, where
@@ -37,6 +51,15 @@ export const typesHeld = dir => {
   write(dir, BASELINE, "{}\n");
   pythonHeld(dir);
 };
+// A non-game as the old kit wrote it, for the stages that need a legacy module list. Keep a list that another
+// stage already changed, and the line ends the project's copy has.
+export const legacyManifest = text => text.replace(KINDS_HEADER,
+  () => `Floor: whole. Modules: ${modules(moduleNames(HERE), false)}.${declined(false).replaceAll("\n", text.includes("\r\n") ? "\r\n" : "\n")}`);
+
+// The equivalent legacy list for a project that takes just the general modules.
+export const generalManifest = text => legacyManifest(text).replace(/`(?:screens|teams|repositories)\.md`, /gu, "")
+  .replace("Not taken: ", "Not taken: `screens.md` (no screen), `teams.md` (one writer), `repositories.md` (one repository), ");
+
 // The manifest's line "Not taken:" without the module named, the line gone where it names no other.
 export const notTakenWithout = (text, name) => text.replace(/^Not taken: (.*?)\.?(\r?\n|$)/m, (all, items, end) => {
   const kept = items.split(/, (?=`)/).filter(i => !i.startsWith(`\`${name}\``));
@@ -46,6 +69,12 @@ export const notTakenWithout = (text, name) => text.replace(/^Not taken: (.*?)\.
 // after the list's first name, as the step that places it words its mend (the stages of 470 and 500).
 export const modulesWithout = (text, name) => text.split(`\`${name}\`, `).join("");
 export const modulesWith = (text, name) => text.replace(/^(Floor: whole\. Modules: `[^`]+`)/m, `$1, \`${name}\``);
+// A list written before the module came. Its mend takes the module. The confirmation is step 823's.
+export const legacyModule = name => ({
+  legacy: true, asked: true,
+  stage: dir => write(dir, "core-manifest.md", modulesWithout(legacyManifest(read(dir, "core-manifest.md")), name)),
+  mend: dir => write(dir, "core-manifest.md", modulesWith(read(dir, "core-manifest.md"), name)),
+});
 export const SLOTS = /^(\| Slot \| Here \|\r?\n\| --- \| --- \|\r?\n)/m;
 
 export const PIN = "0".repeat(40);

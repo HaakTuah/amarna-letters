@@ -1,8 +1,7 @@
 // What the hostile tests of the core's own inputs share (SECURITY.md, rule 5; #359): a scratch folder that is removed
 // when the test ends, a project written into it, a check's failures read for their mend, and a read timed against the
 // few seconds a hostile input may take; and, for the tests of what reads a project's configs
-// (tests/hostile-configs-*-test.mjs), the scratch project they share the setup of. Node's own modules, check-runs.mjs,
-// mend.mjs, packages.mjs and scratch-core.mjs, beside this file.
+// (tests/hostile-configs-*-test.mjs), the scratch project they share the setup of.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "./check-runs.mjs";
@@ -33,7 +32,7 @@ export const quick = (fn) => { const t = Date.now(); const r = fn(); return r &&
 // ---- what the tests of the readers of a project's configs share (tests/hostile-configs-*-test.mjs) ----
 // Hostile tests of one input the core names under floor rule 5 (floor/topics/input.md): a project's configs of the
 // core's checks (checks/copies.json, shape.json, sizes.json, licences.json), its core-manifest.md and its SECURITY.md's
-// rule 5, a file for each reader (SECURITY.md, rule 5, names them). Each reader is tried, as each case's shape allows,
+// rule 5 (including any separate input list), a file for each reader. Each reader is tried, as each case's shape allows,
 // with too long, the wrong type, markup, a path that leaves the project, a number out of range, and nothing at all; each
 // fails with its mend or reads the input as not there, and reads and writes nothing outside the project. Test data is
 // made up.
@@ -47,7 +46,7 @@ export const raw = out => /TypeError|ReferenceError|RangeError/u.test(out) || [.
 /** What a reader that throws says, as a check prints it: "FAIL: " and its words; "" where it took the input. */
 export const thrown = fn => { try { fn(); return ""; } catch (e) { return e instanceof TypeError || e instanceof RangeError ? `raw ${e.stack}` : `FAIL: ${e.message}`; } };
 /** `[what fn answers, the milliseconds it took]`. */
-export const timed = fn => { const t = Date.now(), v = fn(); return [v, Date.now() - t]; };
+export const timed = (fn, clock = Date) => { const t = clock.now(), v = fn(); return [v, clock.now() - t]; };
 /** Whether a pipe, which never ends, was made at `at`; false where none can be made (Windows). */
 export const pipe = at => process.platform !== "win32" && spawnSync("mkfifo", [at]).status === 0;
 

@@ -1,4 +1,4 @@
-// The tools a project's record shows (core-changes/rules.md of the core, "What can be read is never asked or declared"; #481): which
+// The tools a project's record shows (tasks/rules.md, "What can be read is never asked or declared"; #481): which
 // tool built each of its last merged pull requests, by the attribution line that closes its description (floor rule 4:
 // its last line that is neither blank nor a bare link), and which reviewed them, by a review a bot's account posted, named by its login, and by a comment led
 // "Security review:" or "Code review:" closed by an attribution line, each counted once a pull request. Only what the
@@ -8,9 +8,9 @@
 // is on the list beside this file (tool-bots.json; #901), never by its body, and any other bot's as built by no tool
 // named; it gives a bot's pull request no trust. The owner's account: the manifest's
 // row, else the repository's own account where the host says a person holds it (releases.mjs); where neither is read,
-// only bots count. Where the manifest's "Tools" table has no
-// "Builder" row, the tools that built come first, most first, then the core's default, and a tool shown reviewing is at
-// hand (tasks/roles.md, "Tools are preferences"). It prints what it read, so a wrong reading is seen and a row written over it; it fails nothing and
+// only bots count. Past builds break ties on expected cost only where
+// the project gives no builder preference. Review counts show past use
+// alone (tasks/roles.md, "Tools are preferences"). It prints what it read so a project can correct it. It fails nothing and
 // changes nothing. The repository: --repo, else GITHUB_REPOSITORY, else origin's address on github.com. gh and Node's
 // own modules only.
 //
@@ -67,11 +67,11 @@ function reviewedBy(p, owner) {
   return new Set([...(p.reviews ?? []), ...led].filter(x => trusted(x, owner)).map(tool).filter(Boolean));
 }
 
-// The last `n` pull requests merged into the repository, newest first, each with its reviews and comments, as `ask`
+// The last `n` pull requests merged into the repository, newest first, as `ask`
 // (gh's arguments, its output back) gives them. The closed ones come newest update first, a page at a time, and a pull
 // request is updated when it merges, if not later: once `n` are merged and a page's oldest update stands before the
 // n-th newest merge, no page after it holds a newer one (at most `pages` pages are read).
-export function readPulls(repo, n, ask, pages = 20) {
+export function mergedPulls(repo, n, ask, pages = 20) {
   const json = args => parseBounded(ask(["api", ...args]));
   const byMerge = list => list.sort((a, b) => String(b.merged_at).localeCompare(String(a.merged_at)));
   let merged = [];
@@ -82,10 +82,16 @@ export function readPulls(repo, n, ask, pages = 20) {
     const oldest = String(closed.at(-1)?.updated_at ?? "");
     if (closed.length < 100 || (merged.length === n && oldest < String(merged.at(-1).merged_at))) break;
   }
+  return merged.filter(p => Number.isSafeInteger(p?.number) && p.number > 0).map(p => ({ number: p.number, login: String(p?.user?.login ?? ""), type: String(p?.user?.type ?? ""), body: String(p.body ?? "") }));
+}
+
+// Only the tools report needs reviewer history. The stage order needs builders alone.
+export function readPulls(repo, n, ask, pages = 20) {
+  const json = args => parseBounded(ask(["api", ...args]));
   const people = list => list.map(x => ({ login: String(x?.user?.login ?? ""), type: String(x?.user?.type ?? ""), body: String(x?.body ?? "") }));
   // (every page of a pull request's reviews and comments, a review posted last the likeliest)
   const all = route => { const out = []; for (let page = 1; page <= pages; page++) { const got = json([`${route}?per_page=100&page=${page}`]); if (!Array.isArray(got)) break; out.push(...got); if (got.length < 100) break; } return out; };
-  return merged.filter(p => Number.isSafeInteger(p?.number) && p.number > 0).map(p => ({ number: p.number, login: String(p?.user?.login ?? ""), type: String(p?.user?.type ?? ""), body: String(p.body ?? ""),
+  return mergedPulls(repo, n, ask, pages).map(p => ({ ...p,
     reviews: people(all(`repos/${repo}/pulls/${p.number}/reviews`)),
     comments: people(all(`repos/${repo}/issues/${p.number}/comments`)) }));
 }
@@ -95,7 +101,9 @@ export function said(repo, pulls, { builders, reviewers, others = 0 }, owner = n
   const list = l => (l.length ? l.map(([name, k]) => `${logged(name)} ${k}`).join(", ") : "none");
   return [`the last ${pulls.length} merged pull requests of ${repo}${pulls.length ? ` (#${pulls.at(-1).number} to #${pulls[0].number})` : ""}, as the owner's account (${owner ? logged(owner) : "not read: bots' alone count"}) and bots wrote them${others ? `; ${others} another account opened, passed over` : ""}:`,
     `  built by: ${list(builders)}`, `  reviewed by: ${list(reviewers)}`,
-    "where the manifest's \"Tools\" table has no \"Builder\" row, the tools that built come first, most first, then the core's default, and a tool shown reviewing is at hand (core/tasks/roles.md, \"Tools are preferences\"); a row written there decides"].join("\n");
+    "Follow the owner's explicit choice of tool or pace among eligible builders. By default assign each duty for least expected cost at full quality, including supervision, coordination, retries, rework and displaced work. " +
+    "Break ties by the project's \"Builder\" row, otherwise by past builds, most first (builders only). For other roles a row written in the manifest decides the preference. " +
+    "Never downgrade on quota alone. Past reviews do not establish current access. Verify eligibility and independence now. One provider can serve in distinct sessions under one accountable orchestrator (core/tasks/roles.md, \"Tools are preferences\")."].join("\n");
 }
 
 // The owner's account of the repository read (`repo`): its manifest's row, else whose account the host says holds it,

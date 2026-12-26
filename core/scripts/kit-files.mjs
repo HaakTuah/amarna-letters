@@ -9,7 +9,8 @@ import { CORE } from "./core-address.mjs";
 import { MARK, marked } from "./core-owned.mjs";
 import { NO_TESTS, lineOf } from "./mutation-tools.mjs";
 import { onNeed, skillFiles } from "./kit-skills.mjs";
-import { leftOut } from "./reading.mjs";
+import { TOOL_PARTS } from "./kit-tool-parts.mjs";
+import { kindsLine, leftOut, moduleOf } from "./reading.mjs";
 import { PAGE, PARTS } from "./outline.mjs";
 
 export const TEMPLATES = "setup/template";
@@ -25,15 +26,17 @@ export const BUILD = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$/;
 export const VERSIONS = "checks/versions.json";
 export const VERSIONS_START = { about: "The versions this project pins that Dependabot cannot see, read by the core's scripts/versions.mjs from where each is written (its header gives an entry's form); the monthly versions.yml opens an enhancement issue for each one behind.", entries: [] };
 
+// A tool's own part: written only into a project that uses the tool (#2370), as the kit's options name it by its module
+// (`tools`, manifest-reads.mjs's `toolsUsed`: fresh.mjs reads it of a project, init.mjs of a new one).
+const uses = tool => Object.assign(o => !!o.tools?.has(tool), { tool });
 // Each template and the file it becomes, with when it is written (left out: always). One line a file, so the kit is
 // read here whole: setup/starter-kit.md says only how a template is written.
 export const FILES = [
   ["core-manifest.md.tmpl", "core-manifest.md"],
   ["AGENTS.md.tmpl", "AGENTS.md"],
   ["CLAUDE.md.tmpl", "CLAUDE.md"],
-  ["kiro-steering.md.tmpl", ".kiro/steering/core.md"],
-  ["antigravity-rule.md.tmpl", ".agents/rules/core.md"],
-  ["kiro-hook.json.tmpl", ".kiro/hooks/work-saved.json"],
+  // (the parts of one tool alone, a line each in kit-tool-parts.mjs: Kiro's steering and hook, Antigravity's rule)
+  ...TOOL_PARTS.map(part => [part.template, part.to, uses(part.tool)]),
   ["codex-hooks.json.tmpl", ".codex/hooks.json"],
   ["SECURITY.md.tmpl", "SECURITY.md"],
   ["threat-model.md.tmpl", "docs/threat-model.md"],
@@ -82,11 +85,17 @@ export const READ = ["AGENTS.md", "CLAUDE.md", "docs/PROGRESS.md", "core-manifes
   "core/roles/shared/inbox.md", "core/roles/shared/work-flow.md", "core/tools/claude.md", "core/tools/other-builders.md"];
 const KB = 1024;
 
-// The modules a project takes, as its manifest lists them: all of them for a game, and for any other project each but
-// the games' own, by name, read from the core's own folder so the list is the core's at that commit.
+// The kit's own headers, for setup and the migration from an earlier pin.
+export const KINDS_HEADER = /^Floor: whole\. Kinds: .*$/mu;
+export const MODULE_LINES = /^Floor: whole\. Modules: .*(?:\r?\nNot taken: .*)?$/mu;
+// For templates at an earlier pin, the modules a project takes, as its manifest lists them: all of them for a game, and for any other project each but
+// the games' own, by name, read from the core's own folder so the list is the core's at that commit; a module's part is
+// never listed, going with its module (reading.mjs, moduleOf).
 export function modules(names, game) {
-  return game ? "all" : names.filter(n => n !== "game-design.md").sort().map(n => `\`${n}\``).join(", ");
+  return game ? "all" : names.filter(n => n !== "game-design.md" && moduleOf(n) === n).sort().map(n => `\`${n}\``).join(", ");
 }
+
+export const declined = game => game ? "" : "\nNot taken: `game-design.md` (the project is no game).";
 
 // A template's text with its words filled in; one left unfilled is a fault of the kit, and fails.
 export function fill(text, words) {
@@ -96,7 +105,7 @@ export function fill(text, words) {
   return out;
 }
 
-// A game's own rows of its manifest: the slots tasks/game-design.md uses, each left for the project to fill (#329).
+// A game's own rows of its manifest: the slots kinds/game/game-design.md uses, each left for the project to fill (#329).
 export const GAME_ROWS = [
   ["computer players", "what the game calls its computer players, and where their logic lives"],
   ["measured players", "the computer players the measurement plays, and where they live"],
@@ -109,10 +118,11 @@ export const GAME_ROWS = [
 // Every file the kit writes for these options, as [path, text], before the copy of the core: the templates' files, and,
 // where `core` gives the core's own files at the same commit ({ list, read, out }, as kit-skills.mjs `onNeed` takes
 // them; `out` the modules the project leaves out, else those the manifest written here leaves out), each tool's file for
-// each module read on need (#1116, point 1). `read` gives a template's text by its name under setup/template/ (the
+// each module read on need (#1116, point 1), a tool's own form only where the project uses the tool. `read` gives a template's text by its name under setup/template/ (the
 // program reads it from the pinned commit).
 export function files(o, pin, moduleNames, read, core = null) {
-  const words = { owner: o.owner, project: o.name, core: CORE, pin, npm: o.packages, nuget: o.nuget, modules: modules(moduleNames, o.game), declined: o.game ? "" : "\nNot taken: `game-design.md` (the project is no game).",
+  const words = { owner: o.owner, project: o.name, core: CORE, pin, npm: o.packages, nuget: o.nuget, modules: modules(moduleNames, o.game), declined: declined(o.game),
+    kinds: kindsLine(o.kinds ?? new Set(o.game ? ["game"] : [])),
     games: o.game ? GAME_ROWS.map(([slot, what]) => `\n| *${slot}* | FILL IN: ${what} |`).join("") : "",
     // (the mutation tool the core's list gives the project's code and tests, read by the kit; #1107)
     mutation: lineOf(o.mutation ?? { none: NO_TESTS }),
@@ -134,7 +144,7 @@ export function files(o, pin, moduleNames, read, core = null) {
   });
   if (!core) return written;
   const out = core.out ?? leftOut(written.find(([to]) => to === "core-manifest.md")?.[1]);
-  return [...written, ...skillFiles(onNeed(core.list, core.read, out, fail))];
+  return [...written, ...skillFiles(onNeed(core.list, core.read, out, fail), o.tools ?? new Set())];
 }
 
 // A private repository's checks without a secret as steps of core.yml's one job (#376), where each job is a billed

@@ -1,6 +1,6 @@
 // The project's rule files, so the list stands in one place: those floor rule 3 names (`AGENTS.md`, `CLAUDE.md`,
-// `SECURITY.md` and the core manifest, where they exist), and those its SECURITY.md adds in rule 3 (its "the rule
-// files:" line, ended by ";"). With `{ tools: true }` it adds the files an agent tool takes its instructions from
+// `SECURITY.md`, its named input list and the core manifest, where they exist), and those its SECURITY.md adds in
+// rule 3 (its "the rule files:" line, ended by ";"). With `{ tools: true }` it adds the files a tool takes instructions from
 // (floor rule 3; tasks/tools.md; `toolFiles`): GEMINI.md, the entry files the starter kit writes for Kiro and
 // Antigravity (ENTRY_FILES, which entry-files.mjs beside this file reads), and every file git tracks under a tool's
 // folders of instructions (FOLDERS). The copies and pointer checks (copies.mjs, pointers.mjs), the code-review wait and
@@ -97,6 +97,21 @@ export function inSubmodule(f, isLink, text, isFolder, gitlinks) {
   const at = followLinks(f, isLink, text, p => under(p) || [...subs].some(g => g.startsWith(`${p}/`)) || isFolder(p), passed);
   return under(path.posix.normalize(f)) || passed.some(under) || (at !== null && (at === "" || under(at) || [...subs].some(g => g.startsWith(`${at}/`))));
 }
+// For repository-relative paths, a known folder already has every ancestor in the index.
+// Only the copy reader lists parents first. Buffer just the new part of that path for it.
+export function parentFolders(files, { trailingSlash = false, parentsFirst = false } = {}) {
+  const folders = new Set(), pending = [];
+  for (const file of files) {
+    for (let cut = file.lastIndexOf("/"); cut > 0; cut = file.lastIndexOf("/", cut - 1)) {
+      const folder = file.slice(0, trailingSlash ? cut + 1 : cut);
+      if (folders.has(folder)) break;
+      if (parentsFirst) pending.push(folder);
+      else folders.add(folder);
+    }
+    while (pending.length) folders.add(pending.pop());
+  }
+  return folders;
+}
 // Where readAt(commit) reads a path from: the path, from the root, of the file it leads to, every link on its way
 // followed as readAt follows it, or null where readAt reads nothing there; `follow` gives where any path leads, a
 // folder too (followLinks), and `links` the links on a path's way; `gitlinks` the submodules the tree holds, by their
@@ -119,7 +134,7 @@ export function placeAt(commit, run = args => gitExec(args, { encoding: "utf8", 
   const size = at => (mode(at) === undefined ? undefined : sizes.get(at));
   let folders = null;
   const isFolder = at => {
-    if (!folders) { mode(""); folders = new Set([...modes.keys()].flatMap(k => k.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/")))); }
+    if (!folders) { mode(""); folders = parentFolders(modes.keys()); }
     return folders.has(at);
   };
   // (a link's text, read only where it is at most 4096 bytes, as a system's paths are; a longer one is none)
@@ -197,6 +212,22 @@ export const RULES = new RegExp(String.raw`(?:^|\/)(?:AGENTS|CLAUDE|SECURITY|GEM
 // Whether a path a pull request names is a rule file by its name, as written or as the loosest host reads it (folded).
 export const ruleByName = name => RULES.test(name) || RULES.test(folded(name));
 
+// Rule 5 ends at the next rule or heading. Only the exact declaration selects the other file.
+export const INPUTS = "SECURITY.inputs.md";
+export const INPUT_POINTER = `Inputs in \`${INPUTS}\`.`;
+export function inputRule(text) {
+  const lines = text?.split("\n") ?? [], at = lines.findIndex(l => /^5\.\s/.test(l));
+  if (at < 0) return null;
+  const end = lines.findIndex((l, i) => i > at && /^(\d+\.\s|#)/.test(l));
+  // Keep the numbered line for inline answers. A declaration must stand below it,
+  // independent of how the project styles or punctuates its title.
+  const first = lines[at].replace(/^5\.\s*(\*\*[^*]*\*\*)?:?/, "");
+  const body = lines.slice(at + 1, end < 0 ? undefined : end);
+  const separate = body.some(l => l.trim() === INPUT_POINTER);
+  const inline = /^\s*(?:[-*]\s|None\b|FILL IN\b)/i.test(first) || first.trim() === INPUT_POINTER;
+  return { block: [first, ...body], separate, mixed: separate && (inline || body.join("\n").trim() !== INPUT_POINTER) };
+}
+
 // SECURITY.md's mark before its list of the project's own rule files, which runs to the first ";" after it (read with
 // indexOf, since a pattern tried from each mark reads on to the end of a text with none)
 const RULE_MARK = "**the rule files:**";
@@ -207,6 +238,8 @@ export function ruleFiles(read = readHere, list = tracked, { tools = false } = {
   if (end < 0) throw new Error(ownMend`SECURITY.md, rule 3, has no "the rule files:" line, where the checks read the project\'s own. Mend: add to rule 3 the line "**the rule files:** \`<each file>\`, ...;" as the starter kit\'s template (core/setup/template/SECURITY.md.tmpl) writes it`);
   // (with the tools' files, a floor file that is a link is listed with the file it leads to and the links between, as a
   // tool's file is)
-  const own = tools ? toolFiles(read, list).concat(FLOOR.flatMap(chained(read))).filter(f => f && read(f) !== null) : [];
-  return [...new Set(FLOOR.filter(f => read(f) !== null).concat(own, [...security.slice(at + RULE_MARK.length, end).matchAll(/`([^`]+)`/g)].map(m => m[1])))];
+  const files = [...FLOOR];
+  if (security.includes(INPUT_POINTER) && inputRule(security)?.separate) files.push(INPUTS);
+  const own = tools ? toolFiles(read, list).concat(files.flatMap(chained(read))).filter(f => f && read(f) !== null) : [];
+  return [...new Set(files.filter(f => f === INPUTS || read(f) !== null).concat(own, [...security.slice(at + RULE_MARK.length, end).matchAll(/`([^`]+)`/g)].map(m => m[1])))];
 }
