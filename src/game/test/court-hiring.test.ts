@@ -22,7 +22,7 @@ test.each([
   [1, 15],
   [0.4, 30],
   [0, 40],
-] as const)("With greed %s a trusted king can offer %s a season on completion", (greed, limit) => {
+] as const)("With greed %s the asking price limit for deferred work is %s a season", (greed, limit) => {
   const candidate = (id: string, askingPrice: number, ...knownFacts: string[]) =>
     newCharacterView({ id, askingPrice, knownFacts, status: "free", where: "at your court" });
   const known = [candidate("c3", limit + 1), candidate("c1", 3, "He was dismissed"), candidate("c2", limit)];
