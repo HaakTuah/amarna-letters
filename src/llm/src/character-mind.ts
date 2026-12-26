@@ -109,7 +109,7 @@ function writeKey(ctx: MindContext): string | null {
     case "Pitch":
       return `t${ctx.turn}/pitch/${ctx.self.id}/${requestFor(ctx.request)}`;
     case "SpyReport":
-      return `t${ctx.turn}/spy/${ctx.self.id}`;
+      return `t${ctx.turn}/spy/${ctx.self.id}/${ctx.request.id}`;
     case "SummarizeMemory":
       return `t${ctx.turn}/memory/${ctx.self.id}`;
     case "Questioned":
