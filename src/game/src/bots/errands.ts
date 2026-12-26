@@ -6,16 +6,27 @@
  * when it is done, since a court known to pay is cheaper to staff. An envoy going where a tablet of the king's archive is
  * owed also carries it, to present to the borrower.
  */
-import { MoneyData, feeFor, hire, renew, travelTurns, newGameConfig, type CharacterView, type Order, type Power, type SeatView, AllPowers, type JobTerms } from "@amarna/engine";
+import { MoneyData, count, feeFor, hire, renew, travelTurns, newGameConfig, type CharacterView, type Order, type Power, type SeatView, AllPowers, type JobTerms } from "@amarna/engine";
 import { Board } from "./board.ts";
 import type { Brain } from "./brain.ts";
-import { reliability, wouldPay } from "./statecraft-court.ts";
+import type { Personality } from "./personality.ts";
 // Every script king gives each errand its own job and its word to pay on completion; those that leave money alone
 // (`--money-play-half`) carry no tablets to collect.
 import { MoneyPlay } from "./credit.ts";
 
 const Config = newGameConfig();
 
+const Blemishes = ["Owes", "dismissed", "Took", "Abandoned", "forger", "fled", "Kept part", "secretly", "in the pay", "Was caught", "Turned back", "Posed as", "Sold the secrets"];
+
+/** string.Contains(x, OrdinalIgnoreCase). */
+function containsIgnoreCase(s: string, x: string): boolean {
+  return s.toUpperCase().includes(x.toUpperCase());
+}
+
+/** How far a court trusts one of its people, from what it knows of them. */
+export function reliability(c: CharacterView): number {
+  return -count(c.knownFacts, (f) => Blemishes.some((x) => containsIgnoreCase(f, x)));
+}
 
 /** The free people standing at our court whom the court would send on an errand: priced, not claiming another king, unblemished. */
 export function freeAtCourt(b: Board, brain: Brain): CharacterView[] {
@@ -87,6 +98,14 @@ export function jobsForErrands(v: SeatView, orders: Order[], free: CharacterView
     spent += advance;
   }
   return spent;
+}
+
+/**
+ * The hiring test, for a job offered: a fee a season the king's greed allows, with three seasons of it to spare. (the owner's
+ * answers to item 11a: no going rate; a king pays what the man asks, or goes without.)
+ */
+function wouldPay(p: Personality, rate: number, spare: number): boolean {
+  return rate <= 15 + 25 * (1 - p.greed) && spare > rate * 3;
 }
 
 /** The script king's jobs for its errands (`jobsForErrands`), within what its greed and its spare gold allow. */
