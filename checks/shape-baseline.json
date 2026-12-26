@@ -1,4 +1,9 @@
 {
+  "audited": {
+    "day": "2026-12-12",
+    "listed": 536,
+    "read": 8382
+  },
   "reads": [
     "javascript",
     "jsx",
