@@ -33,9 +33,13 @@ test.each([
   for (const saved of [GameLog.fromJsonl(log.toJsonl()), GameLog.fromJsonl(exportJsonl(log))]) {
     expect(saved.calls).toHaveLength(subjects.length + Number(retry));
     expect(new Set(saved.calls.map((c) => c.key)).size).toBe(subjects.length);
+    for (const call of saved.calls) {
+      expect(call.role).toBe("narrator:check");
+      expect(call.key.split("/").at(-1)).toBe("Egypt");
+    }
     for (const [i, req] of due.mindRequests.entries()) {
       expect(saved.tryGet(`t${state.turn}/mind/${req.id}`, MindReplySchema)).toMatchObject({ text: "Nothing of note." });
-      const calls = saved.calls.filter((c) => c.key === `t${state.turn}/check/${req.characterId}/Egypt/${req.id}`);
+      const calls = saved.calls.filter((c) => c.key === `t${state.turn}/check/${req.characterId}/${req.id}/Egypt`);
       expect(calls.map((c) => c.attempt)).toEqual(retry && i === 0 ? [1, 2] : [1]);
       for (const c of calls) expect(c.costUsd).toBeGreaterThan(0);
     }
