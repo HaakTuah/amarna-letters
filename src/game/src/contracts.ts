@@ -205,6 +205,8 @@ export function newMindContext(init: Pick<MindContext, "request" | "self" | "tur
 }
 
 export interface CheckContext {
+  /** For the call log. A court may ask about the same subject twice in one season. */
+  requestId: string;
   subject: Character;
   court: Power;
   facts: string[];
