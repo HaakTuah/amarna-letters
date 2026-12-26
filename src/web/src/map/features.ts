@@ -16,7 +16,8 @@ export interface Pt {
 /** A place on the board, from its latitude and longitude (the engine's true projection, item 11c). */
 export const ll = (lat: number, lon: number): Pt => boardPoint(lat, lon);
 
-/** Points given as latitude, longitude pairs. */
+/** Points given as latitude, longitude pairs. Let the web build drop projections used only by scripts/map-borders.ts. */
+/* @__NO_SIDE_EFFECTS__ */
 export function LL(...latLon: number[]): Pt[] {
   const pts: Pt[] = [];
   for (let i = 0; i + 1 < latLon.length; i += 2) pts.push(ll(latLon[i], latLon[i + 1]));
@@ -157,3 +158,51 @@ export const RiverCourses: readonly RiverCourse[] = [
   { id: "karun", name: "", width: 1.2, pieces: traced("karun"), frontier: always },
 ];
 
+/** Ridges the border tracer treats as barriers (docs/design/34-the-map-uncluttered.md). */
+export const RangeLines: readonly Pt[][] = [
+  LL(36.8, 30.0, 37.2, 31.2, 37.25, 32.4, 37.2, 33.5, 37.3, 34.5), // the Taurus
+  LL(37.6, 35.5, 38.0, 36.4, 38.3, 37.4, 38.5, 38.6, 38.35, 40.0, 38.3, 41.5, 38.1, 42.8), // the Anti-Taurus and the south-eastern Taurus
+  LL(36.05, 36.05, 36.5, 36.3, 37.0, 36.6), // the Amanus
+  LL(33.4, 35.55, 33.9, 35.8, 34.35, 36.1), // the Lebanon
+  LL(33.35, 35.9, 33.8, 36.2, 34.3, 36.55), // the Anti-Lebanon
+  LL(37.3, 44.6, 36.2, 45.5, 35.0, 46.3, 34.0, 47.0, 33.0, 47.8, 32.0, 49.1, 31.0, 50.3), // the Zagros
+  LL(41.1, 33.2, 40.9, 35.2, 40.7, 37.3, 40.6, 39.3, 40.8, 41.0), // the Pontic mountains
+  LL(39.6, 39.4, 39.4, 41.0, 39.5, 42.6), // the Armenian highlands, Isuwa's and Nairi's
+  LL(34.93, 32.7, 34.95, 33.05), // the Troodos
+  LL(28.4, 34.0, 28.8, 33.6, 29.1, 33.3), // the mountains of the Sinai
+  LL(28.3, 35.6, 27.0, 36.6, 25.0, 37.9, 23.0, 39.3, 21.0, 40.3), // the Hejaz
+  LL(28.0, 32.6, 26.5, 33.4, 25.0, 34.3, 23.0, 35.0, 21.0, 36.2), // the Red Sea hills
+];
+
+/**
+ * Points that claim the empty land no province holds: the deserts of Libya, Egypt's east, Arabia and Syria, Transjordan's
+ * steppe, the Zagros and Iran, the Armenian highlands and Anatolia's north-west. Their land is no one's.
+ */
+export const Wastes = LL(
+  29.6, 27.6, 27.6, 28.2, 25.0, 29.2, 22.0, 29.6, 20.5, 27.0, 28.7, 32.25, 23.4, 34.5, 21.0, 35.5,
+  29.6, 37.6, 27.0, 40.5, 24.5, 38.8, 28.2, 44.8, 25.5, 46.6, 23.0, 43.5, 21.0, 41.0, 30.8, 41.3, 32.6, 39.3, 33.3, 40.6,
+  31.0, 36.6, 29.7, 35.6, 31.45, 35.95, 30.6, 44.0,
+  35.8, 46.8, 33.9, 47.4, 32.6, 50.0, 30.6, 51.0, 37.7, 45.9, 38.7, 43.4, 39.9, 41.3, 41.3, 41.0, 40.2, 38.0,
+  39.6, 31.8, 41.0, 31.4, 40.6, 28.4, 41.6, 33.0,
+);
+
+/**
+ * A road through a third province's land takes a band of it for the province the sources give it to, so the two
+ * provinces the road joins touch (docs/design/36-map-neighbours.md). The references below are to docs/history/.
+ */
+export const RoadLands: readonly { readonly province: string; readonly road: readonly Pt[] }[] = [
+  // The Aruna pass on Thutmose III's road belongs to Megiddo (02-nb-aruna-pass).
+  { province: "megiddo", road: LL(32.58, 35.18, 32.47, 35.07, 32.38, 34.97, 32.2, 34.93) },
+  // Shuwardata's land runs from Gath up the Elah valley by Qiltu into the hills (01-cities-of-canaan, 14-qiltu).
+  { province: "gath", road: LL(31.7, 34.85, 31.64, 34.95, 31.61, 35.0, 31.55, 35.08, 31.53, 35.1, 31.45, 35.12, 31.35, 35.12, 31.28, 35.15, 31.35, 35.3, 31.4, 35.38) },
+  // The Upper Land's road to Hayasa, the Hittite frontier against Azzi (02-nb-azzi-samuha).
+  { province: "samuha", road: LL(39.61, 36.52, 39.75, 37.5, 39.8, 38.5, 39.78, 38.9) },
+  // The Elam road from Babylonia by Der to Susa (02-nb-elam-road).
+  { province: "durkurigalzu", road: LL(33.35, 44.2, 33.2, 45.0, 33.12, 45.93, 32.75, 46.8, 32.5, 47.3) },
+  // The Kaska frontier in the mountains north of the Upper Land (02-nb-kaska-samuha).
+  { province: "kaska", road: LL(40.9, 36.0, 40.6, 36.4, 40.25, 36.6, 39.95, 36.6) },
+  // The Lower Land's road west to Arzawa, facing Mira (02-nb-lower-land).
+  { province: "tuwanuwa", road: LL(37.97, 34.68, 37.87, 32.5, 38.1, 31.4, 38.3, 30.5) },
+  // Kumidi in the Beqaa on the road from Damascus over the Lebanon to Sidon (02-nb-kumidi).
+  { province: "damascus", road: LL(33.51, 36.29, 33.6, 36.0, 33.62, 35.86, 33.6, 35.65) },
+];
