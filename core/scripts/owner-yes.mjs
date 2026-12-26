@@ -1,5 +1,5 @@
 // The owner's yes in a pull request that changes the floor or the review guidelines (floor rule 3, "The owner's yes in
-// the PR"; roles/shared/teams.md, "The higher right gives the floor's yeses"; #549), read by the description check
+// the PR"; kinds/teams.md, "The higher right gives the floor's yeses"; #549), read by the description check
 // (pr-description.mjs, beside this file): such a pull request quotes, under its heading "The owner's word", in lines
 // that open with ">", words found word for word in the text of an issue it names ("Fixes #n", "Part of #n" and the like),
 // in the issue's description or a comment written by an account the host gives its higher right (on GitHub, the role
@@ -12,6 +12,9 @@
 // host names among its editors has the higher right too, since one who may only write can edit another's text.
 // It reads only the core's own repository: in a project the floor and the core's review guidelines stand in the
 // copy, which a sync alone changes (floor rule 8), so a sync is never asked. gh, git and Node's own modules.
+// Last line: yes
+// Done: when the description check asks for the owner's quote, report a failure unless at least one
+// quoted line matches eligible text from a named issue. Reviewers judge whether it covers the change.
 import { spawnSync } from "node:child_process";
 import { under } from "./milestones.mjs";
 import { FLOOR, pathIn } from "./reading.mjs";
@@ -82,20 +85,43 @@ const SEGMENTED = new Map(), KEPT = 16;
 const segmented = text => {
   if (!SEGMENTED.has(text)) {
     if (SEGMENTED.size >= KEPT) SEGMENTED.delete(SEGMENTED.keys().next().value);
-    SEGMENTED.set(text, segments.segment(text));
+    // Keep numbers whole even where the segmenter breaks around a mark. Record every
+    // interior offset once, so repeated matches never need to scan back over marks.
+    const inside = new Uint8Array(text.length);
+    for (const match of text.matchAll(/\p{N}(?:\p{M}|[.:]?\p{N})+/gu))
+      inside.fill(1, match.index + 1, match.index + match[0].length);
+    SEGMENTED.set(text, { inside, parts: segments.segment(text) });
   }
   return SEGMENTED.get(text);
 };
-// Whether `at` falls on a boundary of the segmenter's words in `text`: the start of a segment, or the text's end. In a
-// script written without blanks a clause has a letter next to it, so a boundary, not the want of a letter beside it, is
-// what makes it whole.
-const bound = (text, at) => at === text.length || segmented(text).containing(at)?.index === at;
+// Keep the segmenter's boundaries for scripts without blanks. Neither those nor a punctuation
+// exception can split a number.
+const bound = (text, at, exception) => {
+  const { inside, parts } = segmented(text);
+  return !inside[at] && (at === text.length || parts.containing(at)?.index === at || exception(text, at));
+};
+// Node 26 can miss a supplementary letter when the character class is followed directly by $.
+const RUN = "[\\p{L}\\p{N}\\p{M}]";
+const RUN_BEFORE = new RegExp(`(?<=${RUN})$`, "u"), RUN_AFTER = new RegExp(`^${RUN}`, "u");
+// Where the segmenter joins a word to a "_" (emphasis: _a quote_), or to a "." or ":" with no blank after it (said:a
+// quote), a boundary all the same: an unescaped "_" with no letter, digit, mark or "_" on its far side, or, at the
+// piece's start only, a "." or ":" after a word, never between digits (even marked). Read by code points.
+const markStart = (text, at) => {
+  const m = text[at - 1], far = text.slice(0, at - 1);
+  if (m === "_") {
+    let i = far.length;
+    while (far[i - 1] === "\\") i--;
+    return (far.length - i) % 2 === 0 && !far.endsWith("_") && !RUN_BEFORE.test(far);
+  }
+  return (m === "." || m === ":") && RUN_BEFORE.test(far);
+};
+const markEnd = (text, at) => text[at] === "_" && text[at + 1] !== "_" && !RUN_AFTER.test(text.slice(at + 1));
 // Whether a word runs on across an edge through an apostrophe or hyphen that joins it (owner's, well-known), where the
 // segmenter may set a boundary: a joiner just outside the piece with a letter, digit or mark past it, or a joiner at the
 // piece's edge with one just outside. Read by code points.
-const RUN = "[\\p{L}\\p{N}\\p{M}]", JOIN = "['’\\-\u2010\u2011]";
-const JOINED_BEFORE = new RegExp(`${RUN}${JOIN}$`, "u"), RUN_BEFORE = new RegExp(`${RUN}$`, "u"), JOIN_START = new RegExp(`^${JOIN}`, "u");
-const JOINED_AFTER = new RegExp(`^${JOIN}${RUN}`, "u"), RUN_AFTER = new RegExp(`^${RUN}`, "u"), JOIN_END = new RegExp(`${JOIN}$`, "u");
+const JOIN = "['’\\-\u2010\u2011]";
+const JOINED_BEFORE = new RegExp(`${RUN}${JOIN}$`, "u"), JOIN_START = new RegExp(`^${JOIN}`, "u");
+const JOINED_AFTER = new RegExp(`^${JOIN}${RUN}`, "u"), JOIN_END = new RegExp(`${JOIN}$`, "u");
 const runsOn = (text, piece, at, end) => {
   const before = text.slice(Math.max(0, at - 3), at), after = text.slice(end, end + 3);
   return JOINED_BEFORE.test(before) || (JOIN_START.test(piece) && RUN_BEFORE.test(before)) ||
@@ -105,7 +131,7 @@ const runsOn = (text, piece, at, end) => {
 const wholeAt = (text, piece, from) => {
   for (let at = text.indexOf(piece, from); at !== -1; at = text.indexOf(piece, at + 1)) {
     const end = at + piece.length;
-    if (!runsOn(text, piece, at, end) && bound(text, at) && bound(text, end)) return end;
+    if (!runsOn(text, piece, at, end) && bound(text, at, markStart) && bound(text, end, markEnd)) return end;
   }
   return -1;
 };
@@ -123,17 +149,17 @@ export function found(line, texts) {
 // no quote is found in what was read, it fails, a bound having left the rest unread);
 // `refused`: what the host did not answer, of this reader's and the design check's (countedOf, meaning-kept.mjs's
 // statedWhole), which fails where no quote is found, so a read that comes back less than whole shows. Returns { mend } or
-// { note }.
+// { note }. A mend based on an incomplete approval read is unverified.
 export function yesOf({ paths, body, texts, read = true, refused = [] }) {
   if (!paths.length) return { note: "the owner's yes is not asked here: the change touches neither the floor nor the review guidelines" };
   const lines = quoted(body), issues = issuesOf(body), named = `${paths.slice(0, 3).join(", ")}${paths.length > 3 ? ", …" : ""}`;
-  const how = `quote under a heading "## ${WORD}", in lines that open with ">", the owner's words word for word from the issue's text (its description or a comment) written by an account the host gives maintain or admin, whole words in their order, one piece of ${WORDS} or more, details floor rule 11 keeps out written "[…]"; correct nothing in the quote: only a session the owner works with corrects the owner's words, in its record on the issue (AGENTS.md, "Whose words an issue holds"), so where the issue holds them uncorrected, quote them as they stand there, and never write that record yourself; or, where the change only keeps the meaning (a path, a spelling, text moved unchanged, a name), ask a reviewer who did not write it for a "Design check:" naming the head that states it on a line "Meaning unchanged: <the paths>" (meaning-kept.mjs), then edit the description so this check runs again`;
+  const how = `quote under a heading "## ${WORD}", in lines that open with ">", the owner's words word for word from the issue's text (its description or a comment) written by an account the host gives maintain or admin, whole words in their order, one piece of ${WORDS} or more, details floor rule 11 keeps out written "[…]"; correct nothing in the quote: only a session the owner works with corrects the owner's words, in its record on the issue (AGENTS.md, "Whose words an issue holds"), so where the issue holds them uncorrected, quote them as they stand there, and never write that record yourself; or, where the change only keeps the meaning (a path, a spelling, text moved unchanged, a name), ask an independent reviewer to give the design judgment ("Design:" in the combined code review or a separate "Design check:" in paired mode) naming the head, stating it on a line "Meaning unchanged: <the paths>" (meaning-kept.mjs), then edit the description so this check runs again`;
   if (issues.length && lines.some(l => found(l, texts))) return { note: `the owner's yes is quoted, found word for word on ${issues.map(n => `#${n}`).join(", ")}` };
   const unanswered = refused.length ? own` The host did not answer this run's reads of ${[...new Set(refused)].join(", ")}, so what they read could not be read whole. Mend: check that each issue named stands in this repository and that a design check names a commit of it by its whole SHA, and run the check again; where it fails again, the reads no longer reach the host's answers in its run, a bug of the description check, to be filed and fixed, never passed by hand` : "";
-  if (refused.length && issues.length) return { mend: `this pull request changes ${named}, which asks the owner's yes (floor rule 3).${unanswered}` };
-  if (!issues.length) return { mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and names no issue. Mend: name the issue that holds the owner's yes ("Fixes #n" or "Part of #n"), and ${how}${unanswered ? `.${unanswered}` : ""}` };
+  if (refused.length && issues.length) return { unverified: true, mend: `this pull request changes ${named}, which asks the owner's yes (floor rule 3).${unanswered}` };
+  if (!issues.length) return { unverified: refused.length > 0, mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and names no issue. Mend: name the issue that holds the owner's yes ("Fixes #n" or "Part of #n"), and ${how}${unanswered ? `.${unanswered}` : ""}` };
   if (!lines.length) return { mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and quotes nothing under "${WORD}". Mend: ${how}; where the issue holds no yes for this change, file one asking the owner and leave this pull request unmerged meanwhile` };
-  if (!read) return { mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and no line it quotes under "${WORD}" stands word for word in what one run reads of ${issues.map(n => `#${n}`).join(", ")}: each issue's description and its first ${MOST_PAGES * 100} comments, each text edited by no more than the host's first hundred editors. Mend: quote the owner's yes from a text among those; where it stands only past them, a session the owner works with records it again in the issue's description (AGENTS.md, "Whose words an issue holds"), never this pull request's builder` };
+  if (!read) return { unverified: true, mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and no line it quotes under "${WORD}" stands word for word in what one run reads of ${issues.map(n => `#${n}`).join(", ")}: each issue's description and its first ${MOST_PAGES * 100} comments, each text edited by no more than the host's first hundred editors. Mend: quote the owner's yes from a text among those; where it stands only past them, a session the owner works with records it again in the issue's description (AGENTS.md, "Whose words an issue holds"), never this pull request's builder` };
   return { mend: own`this pull request changes ${named}, which asks the owner's yes (floor rule 3), and no line it quotes under "${WORD}" stands word for word in the text of ${issues.map(n => `#${n}`).join(", ")} from an account with the higher right. Mend: ${how}; where the issue holds no yes for this change, file one asking the owner and leave this pull request unmerged meanwhile` };
 }
 
@@ -194,7 +220,7 @@ function counts(node, higher) {
 
 // Of the issues `issues` of `repo` (a pull request is one), the texts written by an account the host gives the higher
 // right, and edited, where at all, by such accounts alone, through gh (a REST route, or "graphql" with its query):
-// { notes: [{ body, comment }], read }, in the host's order (the issue's description, then its comments, oldest first;
+// { notes: [{ body, comment, edited }], read }, in the host's order (the issue's description, then its comments, oldest first;
 // `comment` false for the description), read false where an issue, a page of its comments, an account's right or a
 // text's editors could not be read, or the comments or a text's editors ran past what is read (the texts read so far are
 // kept); `refused`, of those, what the host did not answer (a bound is none), so the run can fail where it reads less
@@ -215,10 +241,10 @@ export function countedOf(repo, issues, gh = ghCall) {
     if (!got.read) read = false;
     // (a kept text whose id is of no node's form, or whose editors the host does not give, is unread)
     const by = editsOf(kept.map(note => note.id).filter(id => typeof id === "string" && NODE.test(id)), gh, refused);
-    const verdicts = kept.map(note => [note, counts(by.get(note.id), higher)]);
-    if (verdicts.some(([, v]) => v === "past")) read = false;
-    if (verdicts.some(([, v]) => v === "unread")) refused.push("a text's editors");
-    const notes = verdicts.filter(([, v]) => v === "yes").map(([note]) => ({ body: String(note.body ?? ""), comment: note.comment }));
+    const verdicts = kept.map(note => ({ note, verdict: counts(by.get(note.id), higher) }));
+    if (verdicts.some(({ verdict }) => verdict === "past")) read = false;
+    if (verdicts.some(({ verdict }) => verdict === "unread")) refused.push("a text's editors");
+    const notes = verdicts.filter(({ verdict }) => verdict === "yes").map(({ note }) => ({ body: String(note.body ?? ""), comment: note.comment, edited: by.get(note.id).lastEditedAt !== null }));
     return { notes, read: read && refused.length === 0, refused: [...new Set(refused)] };
   } catch { return { notes: [], read: false, refused: ["an answer of the host's"] }; }
 }

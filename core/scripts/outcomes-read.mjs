@@ -12,15 +12,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { blockingOf, codexFind, otherOf, postedKind } from "./review-record.mjs";
-import { priced, reading as costOf, sessionOf } from "./core-cost.mjs";
+import { priced, readings } from "./core-cost.mjs";
 import { reading as shapeReading, rulesOf } from "./dose.mjs";
 import { parseBounded } from "./guards.mjs";
 import { ghApi, pagesOf } from "./labels.mjs";
+import { unreadWhy } from "./mend.mjs";
+import { sinceIncluding, timeOf } from "./moment.mjs";
 import { ownText, readOwn } from "./own-read.mjs";
 import { FIRST, LABEL, LEAST, MEASURES, MONTHS, SAMPLE, corrections, growth, lines, measure, same, windowOf } from "./outcomes.mjs";
 import { ownerOf } from "./releases.mjs";
 import { started } from "./started.mjs";
 import { own as ownMend } from "./own-mend.mjs";
+import { attemptLines, commitSequence, correctionEvidence, descriptionRequestGroups, reviewWork } from "./usage-attempts.mjs";
 
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d{1,9})\b/giu;
 
@@ -60,10 +63,12 @@ export function read(repo, from, to, owner = repo.split("/")[0], ghRaw = ghApi, 
     pulls.push(...rows);
     if (rows.length < 100 || rows.every(p => String(p.updated_at) < iso)) break;
   }
-  const issues = pagesOf(`repos/${repo}/issues?state=all&since=${iso}`, gh).filter(i => !i.pull_request);
-  const notes = n => pagesOf(`repos/${repo}/issues/${n}/comments`, gh).map(c => ({ issue: n, at: c.created_at, login: c.user?.login, user: c.user, body: c.body ?? "" }));
+  const issues = pagesOf(`repos/${repo}/issues?state=all&since=${sinceIncluding(from)}`, gh).filter(i => !i.pull_request);
+  const notes = n => pagesOf(`repos/${repo}/issues/${n}/comments`, gh).map(c => ({ issue: n, id: c.id, at: c.created_at, created_at: c.created_at, updated_at: c.updated_at, login: c.user?.login, user: c.user, body: c.body ?? "" }));
   const events = n => pagesOf(`repos/${repo}/issues/${n}/events`, gh).map(e => ({ event: e.event, at: e.created_at, number: n, label: e.label?.name ?? null }));
-  return gather({ repo, owner, to, pulls, issues, notes, events, gh });
+  // Keep the PR tips already listed, including unmerged work, for the pruning's direct findings.
+  const heads = new Map(pulls.map(p => [p.number, p.head?.sha]));
+  return { ...gather({ repo, owner, to, pulls, issues, notes, events, gh }), heads };
 }
 
 const labelsOf = i => (i.labels ?? []).map(l => (typeof l === "string" ? l : l.name));
@@ -82,7 +87,7 @@ export function gather({ repo, owner, to = Infinity, pulls, issues, notes = () =
   const parts = {
     corrections: issues.filter(i => labelled.get(i.number).includes(LABEL) && i.comments !== 0),
     queued: newest(done.filter(i => Date.parse(i.closed_at) < to), "closed_at", LEAST),
-    sample: newest(merged.filter(p => Date.parse(p.when) < to), "when"),
+    sample: newest(merged.filter(p => p.created !== null && Date.parse(p.when) < to), "when"),
   };
   const one = {
     corrections: i => notes(i.number),
@@ -95,7 +100,9 @@ export function gather({ repo, owner, to = Infinity, pulls, issues, notes = () =
   // part is said cut short while the budget has calls left)
   for (const k of keys) if (got[k].length < parts[k].length) got[k].push(...whileLeft(parts[k].slice(got[k].length), one[k], gh, NONE));
   const short = keys.map(part => ({ part, read: got[part].length, of: parts[part].length })).filter(s => s.read < s.of);
-  return { merged, reverts, queued: got.queued.filter(q => q.joined), bugs, sample: got.sample, corrections: corrections(issues, got.corrections.flat(), owner), short };
+  const correctionNotes = got.corrections.flat();
+  return { merged, reverts, queued: got.queued.filter(q => q.joined), bugs, sample: got.sample, corrections: corrections(issues, correctionNotes, owner),
+    correctionEvidence: correctionEvidence(issues, correctionNotes, owner), short };
 }
 
 // What each part read item by item is to leave for the parts after it, { calls, ms }: what the budget of `gh`
@@ -130,38 +137,98 @@ const SAID = {
 };
 export const shortLine = short => (short?.length ? `- Read in part, the run's budget spent: ${short.map(s => SAID[s.part](s.read, s.of)).join("; ")}.` : null);
 // (the lines `out`, with that line after their opening where any part was cut short)
-const withShort = (out, short) => { const cut = shortLine(short); return cut ? [out[0], cut, ...out.slice(1)] : out; };
+function withShort(out, { short, merged }) {
+  const conflicts = merged.filter(p => p.when === null || p.created === null).length;
+  const dates = conflicts ? `- ${conflicts} merged task${conflicts === 1 ? "" : "s"} with conflicting dates omitted from measures needing those dates.` : null;
+  return [out[0], ...[shortLine(short), dates].filter(Boolean), ...out.slice(1)];
+}
 
 // The merged tasks, Dependabot's left out, each with whether it closes a bug or a correction (`labelled`: each issue's
 // label names) and what it was priced at; and the reverts, each with the pull request it undid.
 function merges(repo, pulls, labelled) {
-  const took = priced(pulls.filter(p => same(p.head?.repo?.full_name, repo)).map(p => ({ number: p.number, session: sessionOf(p.body), reading: costOf(p.body) })));
+  const bodies = new Map(), took = priced(readings(pulls.map(p => [p.number, p.head?.repo?.full_name, p.body]), repo, 1), new Set(), bodies);
   const mends = body => [...String(body ?? "").matchAll(CLOSES)].some(m => (labelled.get(Number(m[1])) ?? []).some(l => l === "bug" || l === LABEL));
-  const merged = pulls.filter(p => p.merged_at && !same(p.user?.login, "dependabot[bot]")).map(p => ({ number: p.number, when: p.merged_at, created: p.created_at, mends: mends(p.body), took: took.get(p.number) ?? null }));
-  const reverts = pulls.filter(p => p.merged_at && /^Revert "/u.test(p.title ?? "")).map(p => ({ when: p.merged_at, of: Number(/\bReverts [\w.-]+\/[\w.-]+#(\d{1,9})\b/u.exec(p.body ?? "")?.[1] ?? NaN) }));
-  return { merged, reverts };
+  // One merge can cross a page boundary. An edit can change the closing words in either direction.
+  const tasks = new Map();
+  for (const p of pulls) {
+    if (!p.merged_at || same(p.user?.login, "dependabot[bot]")) continue;
+    const prior = tasks.get(p.number), closes = mends(p.body);
+    if (!prior) tasks.set(p.number, { number: p.number, when: p.merged_at, created: p.created_at, mends: closes, took: took.get(p.number) ?? null,
+      requestGroups: descriptionRequestGroups(bodies.get(p.number)) });
+    else {
+      if (prior.mends !== closes) prior.mends = null;
+      if (prior.when !== p.merged_at) prior.when = null;
+      if (prior.created !== p.created_at) prior.created = null;
+    }
+  }
+  return { merged: [...tasks.values()], reverts: revertsOf(pulls) };
 }
 
-// One pull request of the sample: its events (its comments, those on its lines, GitHub's events and its commits), and
-// each commit after it was ready by cause.
+// A revert, even by a bot or from a fork, is evidence about a different merge. Keep competing
+// versions together until the two-week test can tell whether the disagreement matters.
+function revertsOf(pulls) {
+  const out = [], revert = p => /^Revert "/u.test(p.title ?? "");
+  for (const rows of Map.groupBy(pulls.filter(p => p.merged_at), p => p.number).values()) {
+    if (!rows.some(revert)) continue;
+    const versions = rows.map(p => ({ when: p.merged_at, of: revert(p)
+      ? Number(/\bReverts [\w.-]+\/[\w.-]+#(\d{1,9})\b/u.exec(p.body ?? "")?.[1] ?? NaN) : null }));
+    const first = versions[0];
+    out.push(versions.every(v => v.of === first.of && v.when === first.when) ? first : { versions });
+  }
+  return out;
+}
+
+function sampleCommits(repo, number, gh) {
+  if (!gh) return null;
+  let rows;
+  try {
+    rows = pagesOf(`repos/${repo}/pulls/${number}/commits`, gh,
+      c => ({ sha: c?.sha, at: c?.commit?.committer?.date, parents: c?.parents }));
+  } catch (e) { if (e instanceof RangeError) throw e; return null; }
+  return commitSequence(rows);
+}
+
+// One pull request of the sample: its events and each commit after it was ready by cause, or null for an unread sequence.
 function sampled(p, { repo, owner, gh, notes, events }) {
   const lines = gh ? pagesOf(`repos/${repo}/pulls/${p.number}/comments`, gh).map(c => ({ at: c.created_at, user: c.user, body: c.body ?? "", in_reply_to_id: c.in_reply_to_id ?? null })) : [];
-  const mine = [...notes(p.number), ...lines], own = events(p.number);
+  const posted = notes(p.number), mine = [...posted, ...lines], own = events(p.number);
   const ready = own.filter(e => e.event === "ready_for_review" && e.at <= p.when).map(e => e.at).sort().at(-1) ?? p.created;
-  const commits = gh ? pagesOf(`repos/${repo}/pulls/${p.number}/commits`, gh).map(c => ({ sha: c.sha, at: c.commit?.committer?.date, base: (c.parents ?? []).length > 1 })) : [];
+  const commits = sampleCommits(repo, p.number, gh);
   const found = mine.filter(c => codexFind(c) || (same(c.user?.login, owner) && ["security", "code", "design"].includes(postedKind(c.body)) && ((blockingOf(c.body) ?? 0) + (otherOf(c.body) ?? 0)) > 0)).map(c => c.at);
   const after = [];
-  commits.forEach((c, i) => {
+  let checksUnread = 0, precedingFailures = 0;
+  commits?.forEach((c, i) => {
     if (!(c.at > ready)) return;
-    if (c.base) { after.push("base"); return; }
+    if (Array.isArray(c.parents) && c.parents.length > 1) { after.push("base"); return; }
     const before = i ? commits[i - 1] : null, since = before && before.at > ready ? before.at : ready;
-    if (found.some(at => at > since && at <= c.at)) after.push("finding");
-    else if (before && failedOn(repo, before.sha, gh)) after.push("check");
-    else after.push("neither");
+    if (found.some(at => at > since && at <= c.at)) { after.push("finding"); return; }
+    const check = before ? checkEvidence(repo, before, c, gh) : null;
+    if (check?.timely === null) checksUnread++;
+    if (check?.timely === true) precedingFailures++;
+    after.push(check?.failed ? "check" : "neither");
   });
-  return { ...p, events: [...mine.map(c => c.at), ...own.map(e => e.at), ...commits.map(c => c.at)].filter(Boolean), after };
+  return { ...p, events: [...mine.map(c => c.at), ...own.map(e => e.at), ...(commits ?? []).map(c => c.at)].filter(Boolean),
+    after: commits ? after : null, checksUnread, precedingFailures, reviewWork: reviewWork(posted, owner, Date.parse(p.when), commits ?? []) };
 }
-const failedOn = (repo, sha, gh) => { try { return parseBounded(gh(`repos/${repo}/commits/${sha}/check-runs?per_page=100`)).check_runs?.some(r => r.conclusion === "failure") ?? false; } catch (e) { if (e instanceof RangeError) throw e; return false; } };
+
+function beforeCommit(run, before, commit) {
+  const ended = timeOf(run.completed_at), earlier = timeOf(before.at), later = timeOf(commit.at);
+  if (run.head_sha !== before.sha || ended === null || earlier === null || later === null || ended < earlier || ended === later) return null;
+  return ended < later;
+}
+
+// Keep the historical rework measure and read timing separately for the activity report.
+function checkEvidence(repo, before, commit, gh) {
+  const unknown = { failed: false, timely: null };
+  try {
+    const { check_runs: runs, total_count: total } = parseBounded(gh(`repos/${repo}/commits/${before.sha}/check-runs?per_page=100`));
+    if (!Array.isArray(runs)) return unknown;
+    const failures = runs.filter(r => r?.conclusion === "failure");
+    const timing = failures.map(run => beforeCommit(run, before, commit));
+    const complete = total === runs.length && runs.every(r => typeof r?.conclusion === "string" && r.conclusion);
+    return { failed: failures.length > 0, timely: timing.includes(true) ? true : complete && !timing.includes(null) ? false : null };
+  } catch (e) { if (e instanceof RangeError) throw e; return unknown; }
+}
 
 // The first reading's texts for `repo`, by key, from the core's own file (a project's copy holds no reports/, and a file
 // of a project's is never read for it); null where it holds none for it, or none in its form.
@@ -178,16 +245,22 @@ export function report({ repo, month, manifest = null, root = ".", previous = nu
   let data;
   try { data = read(repo, windowOf(month, MONTHS).from, windowOf(month).to, ownerOf(manifest ?? "") ?? repo.split("/")[0], gh, budget); }
   catch (e) { return [e instanceof RangeError ? `- Not read: the pull requests and issues of the months to ${month} took more than the ${budget.calls} calls and ${budget.ms / 1000} seconds a run may spend.` : `- Not read: GitHub did not answer for the pull requests, issues and events of ${month} (the look's job needs \`issues: read\` and \`pull-requests: read\`).`]; }
-  let grown = null;
-  try { grown = growth(shapeReading(rulesOf(manifest, root).rules, root), root); } catch { grown = null; }
-  return withShort(lines({ rows: measure(data, month), grown, share, first: manifest ? null : firstOf(repo, root), previous, blind }), data.short);
+  const { grown, unread } = growthOf(manifest, root);
+  return [...withShort(lines({ rows: measure(data, month), grown, unread, share, first: manifest ? null : firstOf(repo, root), previous, blind }), data),
+    ...attemptLines(data, windowOf(month))];
 }
 
 // How the code grows in the project at `root` (its manifest's shape check, or the core's AGENTS.md where it has no
-// manifest); null where it cannot be read.
+// manifest): { grown } as growth gives it, null where the check is not taken; where its reading fails, `unread`
+// instead, the cause and its mend in one line, so that the report never says the check is not taken where it is (#1966).
+function growthOf(manifest, root) {
+  try { return { grown: growth(shapeReading(rulesOf(manifest, root).rules, root), root), unread: null }; }
+  catch (e) { return { grown: null, unread: unreadWhy(e) }; }
+}
+
 export function grownAt(root) {
   const manifest = ownText(`${root}/core-manifest.md`, { root }); // (none in the core's own)
-  try { return growth(shapeReading(rulesOf(manifest, root).rules, root), root); } catch { return null; }
+  return growthOf(manifest, root);
 }
 
 if (started(import.meta.url)) {
@@ -203,8 +276,8 @@ if (started(import.meta.url)) {
     const data = read(repo, w.from, w.to, undefined, ghApi, { calls: 20000, ms: 3600e3 }); // (a session's one reading of history, no job's run)
     if (given) data.corrections = parseBounded(readOwn(given, { root: path.dirname(given) }));
     const rows = MEASURES.map(m => ({ key: m.key, outcome: m.outcome, direct: m.direct, label: m.label, text: m.of(data, w).text, months: 1 }));
-    const grown = dir ? grownAt(dir) : null;
-    console.log(withShort(lines({ rows, grown }), data.short).join("\n"));
+    const { grown = null, unread = null } = dir ? grownAt(dir) : {};
+    console.log([...withShort(lines({ rows, grown, unread }), data), ...attemptLines(data, w)].join("\n"));
     console.log(JSON.stringify(Object.fromEntries([...rows.map(r => [r.key, r.text]), ...(grown ? [["size", `${grown.kb} KB in ${grown.files} files, ${grown.large} of them over 20 KB`], ["functions", Object.entries(grown.over).map(([k, n]) => `${n} over ${grown.marks[k]} ${k}`).join(", ")]] : [])])));
   }
 }

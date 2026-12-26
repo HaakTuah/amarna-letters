@@ -11,7 +11,7 @@
 //                              other forms of a link too (links.mjs; #582), else by the core's own reading of this form
 //   @path.md                   a line that is an import and nothing else: a tracked file, relative to the file it is in
 //   `path`, "Section"          a heading, or a bold lead-in, in that file ("Section" in `path` and `path` ("Section") too);
-//                              through a file of the core's that only points (at a path its rules left), in what it names
+//                              at a path the core's rules left, where the core's map says it went (moved.mjs)
 //   `path`, rule 3             a numbered point in that file (point, points 4 and 9, rules 1 to 4)
 //   "Section", point 6         a numbered point in that section (point 6 of "Section" too)
 //   ("Section"), point 6       with no file: the file the pointer is in; a lone point: its own section's list
@@ -29,14 +29,16 @@
 // Nothing locks a project: with POINTERS_BASE set to the pull request's base (as the copies workflow sets it), a broken
 // pointer in one of those files that the base held, in the same file and the same words, is noted and fails nothing,
 // and one it did not hold fails; with no base, as on a push to main, each is noted. So is a link lychee finds broken in
-// any rule file, read again from the base's tree (links.mjs), and in the core's own run each fails. The sync's step lists the old ones
-// until they are gone (core/setup/sync-notes.md, 16 November 2026).
+// any rule file, read again from the base's tree (links.mjs), and in the core's own run each fails. No file stands at a path the
+// core's rules left since release 10 (#2472): a project's own pointer, link, import or name of one is noted with its
+// new path, and read there, until the sync's step writes it so (core/setup/sync-notes.md, 16 November 2026); in the
+// core's own run each fails.
 //
 //   node core/scripts/pointers.mjs
 //
-// In the core's own repository, `node scripts/pointers.mjs --core` checks its floor, its roles' files, its modules and
-// the files that point from the paths they left the same way (its tests workflow runs it): there a path under `core/` is the core's own, read without that folder, and what only a
-// project has (`.claude/`, the cloud proxy's `ccr/` routes, its manifest `core-manifest.md`) is not looked for. Its agent tools' files are read too.
+// In the core's own repository, `node scripts/pointers.mjs --core` checks its floor, its roles' files and its modules
+// the same way (its tests workflow runs it): there a path under `core/` is the core's own, read without that folder, and what only a
+// project has (`.claude/`, the cloud proxy's `ccr/` routes, its manifest `core-manifest.md`, its checks' records in `checks/`) is not looked for. Its agent tools' files are read too.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { posix } from "node:path";
@@ -44,8 +46,8 @@ import { fileURLToPath } from "node:url";
 import { corePath, projectAt } from "./core-path.mjs";
 import { ownText } from "./own-read.mjs";
 import { logged, loggedAlone, opener } from "./guards.mjs";
-import { checkRules } from "./links.mjs";
-import { markdownReader } from "./markdown.mjs";
+import { checkRules, trackedFolders } from "./links.mjs";
+import { anchorsOf, atoms, markdownReader, pathForm, plain, pointersIn, sectionIn } from "./markdown.mjs";
 import { DEEPEST, LIST, SEARCHED, brokenNames, listOf, nameKey } from "./names.mjs";
 import { didNotRun, installed } from "./packages.mjs";
 import { placeAt, readAt, ruleFiles, toolFiles } from "./rule-files.mjs";
@@ -54,6 +56,7 @@ import { HIDDEN, mirrored } from "./hidden.mjs";
 import { guardProcess } from "./revision.mjs";
 import { gitExec } from "./git-entry.mjs";
 import { own as ownMend } from "./own-mend.mjs";
+import { leadsFrom, movedMap } from "./moved.mjs";
 guardProcess();
 
 guard(import.meta.url); // (an error it does not catch fails with its mend: mend.mjs)
@@ -125,7 +128,7 @@ try {
   // (at a commit, the agent tools' files alone, where a broken pointer is all it gives; one with no list of rule files
   // there read as naming none)
   const listed = () => { try { return ruleFiles(show, under); } catch (e) { if (AT) return []; throw e; } };
-  const old = CORE ? tracked.filter(f => /^(floor|floor\/topics|modules|roles|roles\/shared|tasks|tools)\/[^/]+\.md$/.test(f)) : listed();
+  const old = CORE ? tracked.filter(f => /^(floor|floor\/topics|roles|roles\/shared|tasks|tools|kinds|kinds\/game)\/[^/]+\.md$/.test(f)) : listed();
   TOOLS = new Set(toolFiles(show, under).filter(f => tracked.includes(f) && !old.includes(f)));
   RULES = AT ? [...TOOLS] : [...old, ...TOOLS];
 } catch (e) { console.error(`FAIL: ${loggedAlone(e.message)}`); process.exit(1); }
@@ -140,8 +143,7 @@ for (const rf of RULES.filter(f => !AT && tracked.includes(f) && !ALONE.has(f) &
   console.error(ownMend`FAIL: ${logged(said)}, so its pointers cannot be read. Mend: ${mend}`); process.exitCode = 1;
 }
 if (process.exitCode) process.exit(1);
-const files = new Set(tracked), dirs = new Set(tracked.flatMap(f => f.split('/').slice(0, -1).map((_, i, p) => p.slice(0, i + 1).join('/') + '/')));
-const plain = s => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+const files = new Set(tracked), dirs = trackedFolders(files);
 const FLOOR = tracked.filter(f => f.startsWith(`${HOME}floor/`) && f.endsWith(".md"));
 const ITEMS = tracked.filter(f => new RegExp(`^${HOME}archive/instructions/(?:items-\\d+|issue-\\d+(?:\\.\\d+)?)\\.md$`).test(f));
 
@@ -159,62 +161,47 @@ function parse(file) {
   // (a file nested deeper than the lexer can follow, thousands of quotes or lists, fails, saying so, never in silence)
   try { md = readMarkdown(whole); } catch (e) { console.error(ownMend`FAIL: ${logged(`${file} could not be read as Markdown (${e.message})`)}. Mend: nest its quotes and lists less deep`); process.exit(1); }
   const heads = md.heads.map(h => ({ level: h.level, i: h.i }));
-  const anchors = [...md.heads.map(h => ({ title: plain(h.text), level: h.level, from: h.i })), ...md.bolds.map(b => ({ title: plain(b.text.replace(/[.:,]$/u, "")), level: 9, from: b.i }))]
-    .sort((a, b) => a.from - b.from || a.level - b.level);
+  const anchors = anchorsOf(md);
   for (const a of anchors) a.to = (heads.find(h => h.i > a.from && h.level <= a.level) || { i: lines.length }).i;
   const p = { lines, anchors, heads, blocks: md.blocks };
   parsed.set(file, p);
   return p;
 }
-// "Reviews" leads to "Reviews: only a 10 passes", "Status" to "Status (3 November 2026): ...".
-const sectionIn = (file, title) => parse(file).anchors.find(a => a.title === title || /^[:,( ]/.test(a.title.slice(title.length)) && a.title.startsWith(title));
-// A file that only points: each file of the core's at a path its rules left (under modules/, and floor/topics.md) says
-// in a line which file or folder "holds these rules now", as a link whose text is the path from the core's root, and in
-// a line "Now in [`<path>`](..): **<lead>**." which rule stands elsewhere than the rest. A pointer through it leads to
-// what stands there: for a rule it names so, the file that rule went to; for any other rule, the file named or, for a
-// folder, the folder's own files; and with no rule named, each of them. No other file is followed, whatever it says, and a file that names nothing is read as itself.
-function standsIn(file, title) {
-  if (!file.startsWith(`${HOME}modules/`) && file !== `${HOME}floor/topics.md`) return [file];
-  const text = parse(file).lines.join("\n");
-  const elsewhere = [...text.matchAll(/^Now in \[`([^`\s]+)`\]\([^)\s]+\): \*\*([^*]+?)\*\*\.$/gmu)], apart = elsewhere.filter(m => plain(m[2]) === title).map(m => m[1]);
-  const held = [/^\[`([^`\s]+)`\]\([^)\s]+\) holds these rules now\b/mu.exec(text)?.[1]].filter(Boolean);
-  // (with no rule named, as for a numbered point cited by the file alone: every file this one names)
-  const to = apart.length ? apart : title === undefined ? [...held, ...elsewhere.map(m => m[1])] : held;
-  const there = to.flatMap(t => (t.endsWith("/") ? tracked.filter(f => f.startsWith(HOME + t) && f.endsWith(".md") && !f.slice((HOME + t).length).includes("/")) : tracked.filter(f => f === HOME + t)));
-  return there.length ? there : [file];
+// A path the core's rules left (moved.mjs; no file stands there since release 10, #2472), as the key of its map: one
+// in the copy, or, alone, the own name of only one such path. A pointer to one leads where the map says its rules
+// went: for a rule it names apart, the file that rule went to; for any other, the file the rest went to and those that
+// took a part of it, a folder's own files for a folder; with no rule named, each of them. It is listed with its new
+// path: in the core's own run it fails, and in a project's it is noted, so that a sync never fails a project's check
+// before its step writes the path (core/setup/sync-notes.md, 16 November 2026).
+const MOVED = movedMap();
+function leftKey(n) {
+  const p = posix.normalize(n.replace(/^(?:\.\.?\/)+/u, "")).replace(/\/$/u, "");
+  if (p.startsWith(HOME) && Object.hasOwn(MOVED, p.slice(HOME.length))) return p.slice(HOME.length);
+  const alike = p.includes("/") ? [] : Object.keys(MOVED).filter(o => posix.basename(o) === p);
+  return alike.length === 1 ? alike[0] : null;
 }
-const section = (file, title) => { for (const at of standsIn(file, title)) { const a = sectionIn(at, title); if (a) return { ...a, file: at }; } return undefined; };
+const leftTo = n => { const k = leftKey(n); return k === null ? null : leadsFrom(k, MOVED).map(f => HOME + f); };
+function standsIn(file, title) {
+  const k = leftKey(file);
+  if (k === null) return [file];
+  const e = MOVED[k], apart = e.apart.filter(a => plain(a.lead) === title).map(a => a.to);
+  const to = apart.length ? apart : title === undefined ? leadsFrom(k, MOVED) : [e.to, ...e.also];
+  return to.flatMap(t => (t.endsWith("/") ? tracked.filter(f => f.startsWith(HOME + t) && f.endsWith(".md") && !f.slice((HOME + t).length).includes("/")) : tracked.filter(f => f === HOME + t)));
+}
+const section = (file, title) => { for (const at of standsIn(file, title)) { const a = sectionIn(parse(at).anchors, title); if (a) return { ...a, file: at }; } return undefined; };
+const left = [], split = [];
+function leftFound(said, paths) {
+  const to = paths.join(", ");
+  if (paths.length > 1) {
+    const note = `${said} leads to a path the core's rules left, now split among ${to}`;
+    (CORE ? broken : split).push(ownMend`${note}. Mend: name the file holding each rule and keep every part of a whole reading`);
+    return;
+  }
+  (CORE ? broken : left).push(CORE ? ownMend`${said} leads to a path the core's rules left. Mend: point it at ${to}` : `${said} leads to a path the core's rules left, now ${to}`);
+}
 // (a floor rule is found by its bold number at a line's start, "**3.", in any of the floor's files; a list item is none)
 const hasRule = n => FLOOR.some(f => parse(f).lines.some(l => l.startsWith(`**${n}. `)));
 const hasPoint = (file, from, to, n) => parse(file).lines.slice(from, to).some(l => new RegExp(`^\\s*(\\*\\*)?${n}\\.\\s`).test(l));
-
-// The atoms of a block (a paragraph or a list item, its lines joined): files, quoted titles and numbered points.
-// (a range written backwards is kept as written, so it leads nowhere and is named)
-// (an archive item keyed by its issue, "#744" or "#733.1", and a range with one in it, are kept as written, as is a range
-// wider than WIDEST, so each leads nowhere and is named, never read as nothing or built whole)
-const WIDEST = 1000;
-const numbers = text => text.split(/, | and | or /).flatMap(s => s.includes('#') ? [s] : s.includes(' to ') ? (([a, b]) => b < a || b - a >= WIDEST ? [s] : Array.from({ length: b - a + 1 }, (_, k) => a + k))(s.split(' to ').map(Number)) : [Number(s)]);
-const pathForm = n => /^[\w.@-]*[\w-]\/|^[\w./-]+\.(md|js|json|sh|css|html|yml|txt)$|\/$/.test(n) && !/[<>*]/.test(n) && !n.startsWith('@');
-function atoms(text) {
-  const out = [];
-  const re = /\b[Ff]loor (rules?) (\d+(?:(?:, | and | to | or )\d+)*)\b|\b[Cc]ore archive ((?:#\d+(?:\.\d+)?|\d+)(?:(?:, | and | to | or )(?:#\d+(?:\.\d+)?|\d+))*)\b|`([^`\s]+)`|"([A-Z][^"]{1,60})"|“([A-Z][^”]{1,60})”|\b(rules?|points?) (\d+(?:(?:, | and | to | or )\d+)*)\b/g;
-  for (const m0 of text.matchAll(re)) {
-    const at = { start: m0.index, end: m0.index + m0[0].length };
-    if (m0[2] !== undefined) { out.push({ ...at, floor: numbers(m0[2]), word: `floor ${m0[1]}` }); continue; }
-    if (m0[3] !== undefined) { out.push({ ...at, archive: numbers(m0[3]) }); continue; }
-    const m = [m0[0], m0[4], m0[5], m0[6], m0[7], m0[8]];
-    if (m[1] !== undefined) {
-      // a package's name, such as `@types/node`, is no path
-      if (!pathForm(m[1])) continue;
-      out.push({ ...at, file: m[1] });
-    } else if (m[2] || m[3]) out.push({ ...at, title: plain(m[2] || m[3]) });
-    else {
-      out.push({ ...at, points: numbers(m[5]), word: m[4] });
-    }
-  }
-  return out;
-}
-const GLUE = /^(\s*,\s*|,?\s+and\s+|,?\s+in\s+|\s+of\s+|\s*\(\s*|\s*,\s*in\s+)$/;
 
 const broken = [], unread = [], notFound = [], quotes = [];
 // the Markdown files the rule files name, where a quote with no file named is looked for
@@ -229,7 +216,7 @@ let tool = null;
 if (LYCHEE) {
   // (the pull request's base, whose tree links.mjs reads only where lychee finds a broken link)
   const base = CORE ? "" : baseCommit();
-  tool = checkRules({ program: LYCHEE, rules: RULES, tracked: files, folders: dirs, text, base });
+  tool = checkRules({ program: LYCHEE, rules: RULES, tracked: files, folders: dirs, text, base, left: n => leftTo(n)?.join(", ") ?? null });
   if (tool.unread) console.log(`${opener("warning")}${logged(ownMend`The pointer check could not run lychee on the rule files (${tool.unread}), so their links were read by the core's own reading alone. Mend: run this job again; if it fails again, file it as a fault`)}`);
   else { for (const f of tool.read) byTool.add(f); count += tool.count; }
 } else if (!AT) console.log(opener("warning") + ownMend`The pointer check did not run lychee: it was not fetched here, which only the job's set-up step does (core/scripts/lychee.sh), so the rule files' links were read by the core's own reading alone, which reads no heading after \"#\". Mend: none in a session; the pull request's checks run it`);
@@ -241,7 +228,9 @@ for (const rf of RULES) {
     const to = l.length < 400 ? /^@([\w./-]+\.md)\s*$/u.exec(l)?.[1] : undefined;
     if (!to) return;
     count++;
-    if (!files.has(posix.normalize(posix.join(posix.dirname(rf), to)))) (CORE ? broken : unread).push(`${rf}:${i + 1}: the import line @${to} leads to no tracked file`);
+    const at = posix.normalize(posix.join(posix.dirname(rf), to)), now = files.has(at) ? null : leftTo(at);
+    if (now) leftFound(`${rf}:${i + 1}: the import line @${to}`, now);
+    else if (!files.has(at)) (CORE ? broken : unread).push(`${rf}:${i + 1}: the import line @${to} leads to no tracked file`);
   });
   // blocks: list items, paragraphs, headings and table rows, outside code and HTML (markdown.mjs)
   for (const b of parse(rf).blocks) {
@@ -251,7 +240,10 @@ for (const rf of RULES) {
       if (/^([a-z]+:|#)/i.test(to)) continue;
       count++;
       const p = posix.normalize(posix.join(posix.dirname(rf), to.split('#')[0])).replace(/\/$/, '');
-      if (!files.has(p) && !dirs.has(p + '/')) broken.push(`${rf}:${b.i + 1}: the link to ${to} leads to no tracked file or folder`);
+      if (files.has(p) || dirs.has(p + '/')) continue;
+      const now = leftTo(p);
+      if (now) leftFound(`${rf}:${b.i + 1}: the link to ${to}`, now);
+      else broken.push(`${rf}:${b.i + 1}: the link to ${to} leads to no tracked file or folder`);
     }
     const all = atoms(b.text);
     // a floor rule and an archive item stand alone: each is looked for in its own files
@@ -269,19 +261,7 @@ for (const rf of RULES) {
         else if (missing.length) (CORE ? broken : notFound).push(`${where}: core archive ${missing.join(', ')}: no such item in the archive`);
       }
     }
-    const list = all.filter(x => !x.floor && !x.archive);
-    // join atoms into pointers
-    const groups = [];
-    list.forEach((a, k) => {
-      const prev = list[k - 1], next = list[k + 1];
-      // "A" in `x` and "B" in `y`: a title followed by its own file starts a pointer of its own once the one before
-      // has a file ("A", point 4, and "B" in `x` names both in `x`)
-      const ownFile = a.title && next && next.file && /^,?\s+in\s+$/.test(b.text.slice(a.end, next.start))
-        && groups.length && groups[groups.length - 1].some(x => x.file);
-      if (prev && !ownFile && GLUE.test(b.text.slice(prev.end, a.start)) && !(a.file && groups[groups.length - 1].some(x => x.file))) groups[groups.length - 1].push(a);
-      else groups.push([a]);
-    });
-    for (const g of groups) {
+    for (const g of pointersIn(b.text, all)) {
       const where = `${rf}:${b.i + 1}`, f = g.find(a => a.file);
       const titles = g.filter(a => a.title), nums = g.filter(a => a.points);
       let file = rf;
@@ -289,21 +269,28 @@ for (const rf of RULES) {
         count++;
         let p = f.file.replace(/\/$/, '');
         if (CORE) {
-          if (/^(\.claude(\/|$)|ccr$|core-manifest\.md$)/.test(p)) continue;
+          if (/^(\.claude(\/|$)|ccr$|core-manifest\.md$|checks(\/|$))/.test(p)) continue;
           p = p.replace(/^core(\/|$)/, '');
           if (!p) continue;
           // (no project's copy holds the core's reports: .gitattributes)
           if (/^reports(\/|$)/.test(p)) { broken.push(ownMend`${where}: \`${f.file}\` is in no project's copy of the core. Mend: point to what a project's copy holds, or say it without the path`); continue; }
         }
-        if (!files.has(p) && !dirs.has(p + '/')) {
-          const same = !p.includes('/') ? tracked.filter(t => t.endsWith('/' + p)) : [];
-          if (same.length === 1) p = same[0];
-          else if (same.length > 1) { unread.push(`${where}: \`${f.file}\` (${same.length} files have that name)`); continue; }
-          else { broken.push(`${where}: \`${f.file}\` is no tracked file or folder`); continue; }
+        const same = files.has(p) || dirs.has(p + '/') || p.includes('/') ? [] : tracked.filter(t => t.endsWith('/' + p)), gone = leftKey(p);
+        // (a bare name that tracked files share is unread, as before, never taken for an old path of that name)
+        if (!files.has(p) && !dirs.has(p + '/') && !same.length && gone !== null) {
+          leftFound(`${where}: \`${f.file}\``, leftTo(p));
+          if (CORE || (!titles.length && !nums.length)) continue;
+          file = `${HOME}${gone}`;
+        } else {
+          if (!files.has(p) && !dirs.has(p + '/')) {
+            if (same.length === 1) p = same[0];
+            else if (same.length > 1) { unread.push(`${where}: \`${f.file}\` (${same.length} files have that name)`); continue; }
+            else { broken.push(`${where}: \`${f.file}\` is no tracked file or folder`); continue; }
+          }
+          if (!titles.length && !nums.length) continue;
+          if (!files.has(p) || !p.endsWith('.md')) { unread.push(`${where}: \`${f.file}\` with a section or point, but it is no Markdown file`); continue; }
+          file = p;
         }
-        if (!titles.length && !nums.length) continue;
-        if (!files.has(p) || !p.endsWith('.md')) { unread.push(`${where}: \`${f.file}\` with a section or point, but it is no Markdown file`); continue; }
-        file = p;
       }
       // each point belongs to the title next to it (before it, or after it by "of"), else to the file
       for (const t of titles) {
@@ -376,8 +363,9 @@ if (!CORE && names.found.length) {
 }
 const oldNames = [];
 for (const x of names.found) {
-  const said = `${x.file}:${x.line}: \`${x.name}\` ${x.what}`;
-  if (CORE || (namesHeld && !namesHeld.has(nameKey(x)))) broken.push(ownMend`${said}. Mend: write the name of the file or script that holds it now, or take it out where that is gone; where a run writes the file, have git ignore it`);
+  const said = `${x.file}:${x.line}: \`${x.name}\` ${x.what}`, now = leftTo(x.name);
+  if (now) leftFound(`${x.file}:${x.line}: \`${x.name}\``, now);
+  else if (CORE || (namesHeld && !namesHeld.has(nameKey(x)))) broken.push(ownMend`${said}. Mend: write the name of the file or script that holds it now, or take it out where that is gone; where a run writes the file, have git ignore it`);
   else oldNames.push(said);
 }
 if (names.unread) console.log(`note ${logged(names.unread)}, so no names in the descriptions were read`);
@@ -401,6 +389,8 @@ broken.push(...(tool?.fails ?? []));
 for (const u of new Set(unread)) console.log(`note ${logged(u)}`);
 // (in a project, a floor rule or an archive item that is not there is listed apart, read but found nowhere)
 for (const u of new Set(notFound)) console.log(`note ${logged(u)} (read, and not found: listed, not failed, in a project)`);
+for (const x of new Set(split)) console.log(`note ${logged(x)}`);
+for (const x of new Set(left)) console.log(`note ${logged(x)} (the sync's step writes it so, so it fails nothing: node ${HOME}scripts/steps.mjs --write)`);
 for (const x of new Set(old.reverse())) console.log(`note ${logged(`a broken pointer in an agent tool's file: ${x}`)} (${process.env.POINTERS_BASE ? "the pull request's base held it" : "with no base to read against"}, so it fails nothing: point it at what holds what it means, or take it out)`);
 if (quotes.length) console.log(logged(`note ${new Set(quotes).size} quotes are no section of any file the rule files name, so read as quotes: ${[...new Set(quotes)].map(q => `"${q}"`).join(', ')}`));
 for (const x of new Set(broken)) console.error(`FAIL: ${logged(`a broken pointer: ${x}`)}${x.includes(". Mend: ") ? "" : ownMend`. Mend: point it at the file, heading or numbered point that holds what it means, or take it out where that is gone`}`);

@@ -1,8 +1,8 @@
-# The record of each cap's raises
+# Raises of the caps and marks in `scripts/size.mjs`
 
-The history behind the caps of `scripts/size.mjs`: each raise of a role's cap, with its leanness check's numbers. Whoever
-raises a cap adds its entry here in the same pull request, after the last one; no check reads this file, and the check
-of a raise (`node scripts/size.mjs --raise`) reads the caps' own block in `scripts/size.mjs`, never this record.
+Record each raise of a role's cap, the `AGENTS.md` share, the queue's mark or the mark on the core's part of a
+project builder's start here, with the leanness check's numbers, in the same pull request.
+`node scripts/size.mjs --raise` compares the declarations in the script. Reviews check this record and the answer.
 
 Each role's cap, a whole number of KB: one line a role, spelled exactly so. The builder's is the one cap of before,
 which held what every session read at its start, raised one step on 16 November 2026 for the builder's own file
@@ -78,3 +78,36 @@ three things the adviser writes to the owner, and the risk it never accepts for 
 its start whole and found 45 bytes of sure room, in `roles/adviser.md` ("It does not mean it gives orders of its own" in
 "An order of the ordinary kind passes by message", which "It thinks with the owner and binds nothing by itself" says),
 made, for 647 over; it named rules of `AGENTS.md` that no adviser needs at its start, about 6 KB, not moved here.
+
+The adviser's and the stand-in's, each raised one step on 10 December 2026 for #2278's second part (the rule "Nothing
+stays unique to one account or session" in `roles/shared/inbox.md`, and a clause in `roles/shared/how-to-work.md`),
+merged after #2222's text in `inbox.md`, which had left both starts over their caps on `main` (166 and 96 bytes): a
+fresh leanness check read every file of both starts whole and found 37 bytes of sure room, in `AGENTS.md` (", nor that
+a line waits for a release", which floor rule 14 says), not made, for 816 over in the adviser's start and 759 in the
+stand-in's; its doubtful trims, at most 492 and 374 more bytes, were rules' "does not mean" parts or reasons and stay.
+`roles/shared/inbox.md` is read in projects without `AGENTS.md`, and the reviewer and the auditor read `AGENTS.md`
+without `inbox.md`, so neither can lean on the other. One step leaves the adviser's start 42 bytes under its cap and
+the stand-in's 169.
+
+The queue's mark (`QUEUE`) rose from 4 KB to 5 KB on 17 November 2026 for #534's lines (#537).
+The leanness check found at most 220 bytes of room for 273 bytes over the mark.
+
+On 30 November 2026 the queue's mark rose from 5 KB to 6 KB (#1869) for the issues of #390 and seven
+owner-agreed designs. The leanness check found at most 280 bytes of room. The proposed net growth was 846 bytes.
+After two closed rows came out the queue grew from 4,971 to 5,654 bytes.
+
+The queue's mark (`QUEUE`), raised one step on 10 December 2026, from 6 KB to 7 KB (#2489), for the lines of the owner's
+adviser's audit of that day, queued in a pull request of their own, since one that changes more than `QUEUE.md` is
+asked to close its lines' issues: checks, tests, findings and changes that keep their meaning, which join without the
+owner's word, took `QUEUE.md` 1,024 bytes past the mark. A fresh leanness check read the file whole and found 60 bytes
+of sure room (comment 7593393112): "one PR a point" twice, which the header's new sentence says once, and a row's "as
+its design check states", which `AGENTS.md`, "The queue", asks of every such change; all three go with the lines. It
+found 316 doubtful bytes, which stay: release 10's measure, tiers, reasons in cells and the tables' markup.
+
+The core's part of a project builder's start (`PROJECT`), raised one step on 11 December 2026, from 38 KB to
+39 KB (#692, points 2 to 5, its second pull request, #2560), for the skills' lines of the two files it adds,
+`tasks/rules.md` and `setup/rules/holders.md`, read on need, which took the start 169 bytes past the mark. A
+fresh leanness check read the start's files and the skills' list whole and found 107 bytes of sure room, made:
+"the trust gate" and "an order for now becomes a rule, nor" in `roles/shared/inbox.md`, "it stops mid-step, nor"
+in `roles/shared/work-flow.md` and "the merge goes unreported, nor" in `roles/builder.md`, each a second statement
+of what its reader has read. Its doubtful trims stay; one step leaves the start 62 bytes past 38 KB.

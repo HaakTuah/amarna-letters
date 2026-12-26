@@ -5,11 +5,15 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { RECORD, record } from "./core-reading.mjs";
 import { CORE } from "./core-address.mjs";
 import { coreBeside, differences, fresh, kind, report as freshReport } from "./fresh.mjs";
 import { notes as manifestNotes } from "./manifest-reads.mjs";
 import { STEPS, configs, notDone, project, report } from "./steps.mjs";
-import { moved } from "./step-checks-moved.mjs";
+import { movedMap, leadsFrom, splitMove } from "./moved.mjs";
+import { ENTRY } from "./entry-files.mjs";
+import { splitReferences } from "./leads-alone.mjs";
+import { MODULES } from "./reading.mjs";
 import { hooksAt, readCore } from "./core-path.mjs";
 import { SKILLS } from "./core-owned.mjs";
 import { skillAt } from "./kit-skills.mjs";
@@ -23,7 +27,7 @@ import { gitExec } from "./git-entry.mjs";
 guardProcess();
 
 export const PIN = "a".repeat(40);
-const modules = ["roles/shared", "tasks", "tools"].flatMap(d => fs.readdirSync(path.join(root, d)).filter(n => n.endsWith(".md")));
+const modules = MODULES.flatMap(d => fs.readdirSync(path.join(root, d)).filter(n => n.endsWith(".md")));
 
 // The kit's project in `name` under `tmp`, written with `o` (init.mjs's options), as `kit(name, o, { at, library, submodule })`
 // returns its folder.
@@ -61,7 +65,7 @@ export function kitIn(tmp) {
     fs.writeFileSync(path.join(dir, "checks/licences.json"), `${JSON.stringify(licences(o, () => false), null, 2)}\n`);
     // (the copy of the core the project holds, as far as its checks read it, its .gitignore too, which keeps the installed packages out of git as in a
     // synced project, where staging them cost a Windows runner over a minute; and the size marks the kit writes for it)
-    for (const part of ["floor", "modules", "roles", "tasks", "tools", "scripts", ".packages", "setup", ".gitignore"]) fs.cpSync(path.join(root, part), path.join(dir, at, part), { recursive: true });
+    for (const part of ["floor", "roles", "tasks", "tools", "kinds", "scripts", ".packages", "setup", ".gitignore"]) fs.cpSync(path.join(root, part), path.join(dir, at, part), { recursive: true });
     if (submodule) {
       const lib = path.join(dir, library), git = (...args) => gitExec(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args], { cwd: lib, stdio: "ignore" });
       git("init", "-q", "-b", "main");
@@ -74,13 +78,13 @@ export function kitIn(tmp) {
     marks.read = Object.fromEntries(Object.entries(marks.read).map(([f, mark]) => [readAt(f), mark]));
     fs.writeFileSync(path.join(dir, "checks/sizes.json"), `${JSON.stringify(marks, null, 2)}\n`);
     gitExec(["add", "-A"], { cwd: dir });
-    // (the copies check's first baseline as the starter kit writes it, its two entry files' shared sentence listed)
+    // (the copies check's first baseline as the starter kit writes it, the sentence its two entry files for one tool each share listed where `o.tools` has both written: #2370)
     execFileSync(process.execPath, [`${at}scripts/copies.mjs`, "checks/copies.json", "--first"], { cwd: dir, stdio: "ignore" });
     fs.writeFileSync(path.join(dir, "checks/shape-baseline.json"), `${JSON.stringify({ reads: Object.keys(READERS), listed: {} }, null, 2)}\n`);
     // (the first list of what holds the project's own rules, as the starter kit writes it: #662)
     execFileSync(process.execPath, [`${at}scripts/holders.mjs`, "--own", "--write"], { cwd: dir, stdio: "ignore" });
-    // (a reading of the project against the core, recorded as the pull request of its first reading records it: #464)
-    execFileSync(process.execPath, [`${at}scripts/core-reading.mjs`, "--recorded"], { cwd: dir, stdio: "ignore" });
+    // Empty kit fixture, as init.mjs leaves it.
+    fs.writeFileSync(path.join(dir, RECORD), record(undefined, path.join(dir, at)));
     return dir;
   }
   return kit;
@@ -141,7 +145,7 @@ export function heldKitIn(tmp, ok) {
       `${name}: its kind is read from what it holds, as the starter kit was told it (${JSON.stringify(given)})`, JSON.stringify(o));
     const found = differences(p, fresh(p));
     ok(!found.length && freshReport(found).includes("no difference"), `${name}: beside a fresh start, no difference`, found.join("\n"));
-    const moduleNotes = manifestNotes({ manifest: p.manifest, moduleTexts: { ...texts("roles/shared"), ...texts("tasks"), ...texts("tools") } });
+    const moduleNotes = manifestNotes({ manifest: p.manifest, moduleTexts: Object.assign({}, ...MODULES.map(texts)) });
     ok(!moduleNotes.length, `${name}: its manifest takes or leaves out each module, so the manifest check gives no note`, moduleNotes.join("\n"));
   }
   return (name, o, { held = true, ...where } = {}) => { const dir = writeKit(name, o, where); if (held) roundTrip(name, o, dir); return dir; };
@@ -158,7 +162,7 @@ export const NPX = ["np", "x"].join(""), CURL = ["cu", "rl"].join("");
 // The project's rule files and the files its agent tools take their instructions from, each with its text, as a step's
 // writer must leave their words (rule-files.mjs; #1091); and whether a text after the writers kept the words of a text
 // before them: the same, but for the paths into the copy (core/...), which a writer moves, and the manifest's "Paths:"
-// line and its lines of modules ("Modules:", "Not taken:", "Modules to confirm:"), which it writes as the starter kit
+// line and its lines of modules ("Kinds:", "Modules:", "Not taken:", "Modules to confirm:"), which it writes as the starter kit
 // does (#1094).
 export function ruleTexts(dir) {
   const p = project(dir);
@@ -167,13 +171,27 @@ export function ruleTexts(dir) {
 }
 export const wordsKept = (before, after) => {
   // (the module lines read past in the manifest alone, where the writers write them)
-  const modules = text => text.replace(/^(.*\bModules: ).*$/mu, "$1-").replace(/\r?\n(?:\r?\n)?(?:Not taken|Modules to confirm): [^\r\n]*/gu, "");
+  const modules = text => text.replace(/^(.*\b)(?:Kinds|Modules): .*$/mu, "$1-").replace(/\r?\n(?:\r?\n)?(?:Not taken|Modules to confirm): [^\r\n]*/gu, "");
   // (a pointer's path read as one word; and a pull-in of the core's files read once where one above pulls in the same
   // file, each old path read as the file it now is, since the rules' move makes two that lead to one file one: #1248,
   // point 5. A pull-in of another file, dropped or added, still reads as words changed)
-  const map = moved(), apart = moved.apart(), now = old => map[old] && !map[old].endsWith("/") && !(apart[old]?.length) ? map[old] : old;
-  const once = text => text.split("\n").map(l => l.replace(/^(\s*(?:@|#\[\[file:)core\/)([\w./-]+)/u, (_, lead, f) => `${lead}${now(f)}`))
+  const moves = movedMap(), cache = new Map(), copy = readCore(before["core-manifest.md"]).path ?? "core/";
+  // Compare the files actually pulled in by each tool, independently of the writer and of the
+  // wording below. A target in an example supplies none of a live import's reading.
+  const pulls = (text, f) => ENTRY.map(entry => [...new Set(entry.pulls(text).flatMap(p => {
+    const name = path.posix.join(entry === ENTRY[0] ? path.posix.dirname(f) : ".", p);
+    if (!name.startsWith(copy)) return [];
+    const key = name.slice(copy.length), paths = leadsFrom(key, moves);
+    return paths.length && !moves[key].apart.length && !paths[0].endsWith("/") ? paths : [key];
+  }))].sort());
+  const once = text => text.replace(/core\/([\w./-]+)/gu, (all, key) =>
+    Object.hasOwn(moves, key) && !splitMove(moves[key]) ? "core/" + moves[key].to : all).split("\n")
     .filter((l, i, all) => !(/^\s*(?:@|#\[\[file:)core\//u.test(l) && all.indexOf(l) < i)).join("\n");
-  const words = (text, f) => (text === null || text === undefined ? null : (f === "core-manifest.md" ? modules : t => t)(once(text).replace(/core\/[\w./-]+/gu, "core/-").replace(/^Paths: .*$/mu, "Paths: -")));
-  return Object.keys({ ...before, ...after }).every(f => words(before[f], f) === words(after[f], f));
+  const words = (text, f) => (f === "core-manifest.md" ? modules : t => t)(once(text).replace(/^Paths: .*$/mu, "Paths: -"));
+  return Object.keys({ ...before, ...after }).every(f => {
+    const a = before[f], b = after[f];
+    if (a === b) return true;
+    if (a == null || b == null || JSON.stringify(pulls(a, f)) !== JSON.stringify(pulls(b, f))) return false;
+    return words(splitReferences(f, a, copy, moves, cache)(a), f) === words(b, f);
+  });
 };

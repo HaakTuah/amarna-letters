@@ -1,9 +1,11 @@
 # Cleaning, and the audit of how code is put together
 
-Read by a builder that takes a cleaning task or cuts or joins files, by the session that takes an audit's task, a
-reading's against the core or the state report and by its auditor, by the orchestrator when it hands out lanes, and by whoever writes an issue that asks
-something of every or all of a kind, or builds what it asks (#593): the kinds `cleaning`, `audit` and `sweep`. What the
-code is held to: `tasks/code-shape.md`.
+Read by a builder that takes a cleaning task or cuts or joins files, by the session that takes an audit's task or the
+state report and by its auditor, by the orchestrator handing out lanes, and by whoever writes or builds an issue that
+asks something of every or all of a kind (#593): the kinds `cleaning`, `audit` and `sweep`. What the
+code is held to: `tasks/code-shape.md`; the reading of a project against the core: `tasks/core-reading.md`.
+
+Issue numbers refer to agent-core.
 
 - **The state of a codebase sets the dose.** By default a codebase is in one of three states, which
   `core/scripts/dose.mjs` reads from the shape check's baseline: the share of the functions and imports the check
@@ -19,8 +21,8 @@ code is held to: `tasks/code-shape.md`.
   in one line of the manifest, its *dose*, and is not asked to. The trigger is the scheduled look
   (`roles/orchestrator.md`): it keeps one issue for the cleaning the state makes due and one for each audit that is due,
   each a task an agent takes alone, and the orchestrator hands out lanes by the share, to the cleanups alone that
-  "Choose work before starting builders" (`tasks/planning.md`) chooses, the share left unspent where it chooses none
-  (#2043.1). The share is shown: the cleaning issue says what the lane got, of the changes of the last 30 days those
+  "Choose work before starting builders" (`tasks/planning.md`) chooses, the share left unspent where it chooses none.
+  The share is shown: the cleaning issue says what the lane got, of the changes of the last 30 days those
   that lowered the baseline, against its target. In debt the baseline is smaller at each audit than at the last; where
   an audit comes due by its days and it is not, the look labels the audit's issue `needs-owner`, which, where the share
   went unspent because that rule chose no cleanup, shows the owner the debt and asks no word to leave it so. It does not
@@ -35,7 +37,7 @@ code is held to: `tasks/code-shape.md`.
   is mended by a test that catches it, and taken out by `core/scripts/strength.mjs --lower <its file>`. Its builder
   picks and shapes it so:
   - **worst first,** which means where change meets tangle: a hub or a long file that is changed often, as the look's
-    issue lists them (what the baseline lists of a file, times how often it changed);
+    issue lists them (listed entries times (changes + 1), counting history for the configured source and test paths);
   - **where the work is:** ahead of those, the files the next entries of the *progress file* will touch, so that each
     task pays back at once;
   - **safe first:** before a boundary moves, the project's tests must be able to prove that nothing changed; where
@@ -67,7 +69,12 @@ code is held to: `tasks/code-shape.md`.
     6. Does any data have two owners?
     7. What ties the code to one platform, and is each tie needed? And where do the tests of the code outside the
        domain `platform` run, and what does that cost beside the cheapest place they could run (#457)?
-    8. What does a reader see that no check does?
+    8. What does a reader see that no check does? Apply "Keep it lean" to existing work,
+       including dependencies, abstractions, workflows, documentation, rules and these audits.
+       Apply "Weigh upkeep and access" (`tasks/choices.md`) to trial tools, checks and evidence.
+       Compare what each adds with execution, upkeep, changes elsewhere, coordination and delay.
+       Check actual use outside tests and whether upkeep ran and helped. Look for simpler ways
+       to keep behaviour and protection. Prioritise by cost and risk, never by a removal target.
     9. Which of the project's *descriptions* (its README, its design notes, what it tells a user, the pointers in its
        rule files) no longer say what the code does, each by its document and line and the file or behaviour it no
        longer matches? Each it finds is a task of the cleaning lane, taken at the dose (#563).
@@ -83,17 +90,16 @@ code is held to: `tasks/code-shape.md`.
        file and line ("Code is written for a person to read").
     13. Which interfaces, layers or generics have a single use outside a declared boundary, and which behaviours are
        spread over a chain of classes ("No layer without a second use", "Calls go one way through a hierarchy")?
-  - **In the core's own repository** the reader is also given what `scripts/read-total.mjs --candidates` prints: the
-    files several kinds of task open, most read first. It says of each whether a part is all most of its readers need,
-    as "A cut or a join lowers the total read" asks.
   - **A limit on its own proposals:** beyond the auditor's, it proposes one too where a finding costs work today.
-  - The tests are audited by the same reader. Where the project names a *mutation tool*, the session that takes the
-    audit's task runs it on the whole codebase, outside the suite and on a machine where the project's tests may run
+  - The same reader compares individual test cases (`tasks/tests.md`), even without mutation data.
+    The one condition that changes it is a project naming a *mutation tool*. Then the
+    session that takes the audit's task also runs that tool on the whole codebase,
+    outside the suite and on a machine where the project's tests may run
     (floor rule 18), with `core/scripts/strength.mjs --whole`, which writes the tests' strength baseline in the same
     pull request, one that changes no code or test; the reader reads its number beside the last one's
-    (`tasks/code-shape.md`, #253). That session runs `core/scripts/test-record.mjs` too, with a whole run's report
-    that names every test that caught a fault (`mutate.mjs --every`; Stryker run by `stryker.mjs` names none), and
-    puts its table in the report; the reader decides on each test it proposes (`tasks/tests.md`).
+    (`tasks/test-strength.md`, #253). That session runs `core/scripts/test-record.mjs` too, with a whole run's report
+    that names every test that caught a fault (for tests run by Node, add `--every` to `stryker.mjs`), and
+    puts its table in the report. The reader decides on each proposal.
 
   It does not mean that an audit made before these questions stood is made again: what it left unanswered is answered at the next. Nor does it mean that a dated record is brought up to date
   (`roles/shared/how-to-work.md`, "No description left untrue"), or that a job is added for the ninth. Nor does the
@@ -101,62 +107,11 @@ code is held to: `tasks/code-shape.md`.
   whose dose it is to change. Reason: what was measured was fixed and what was judged had no standard, so two audits
   could not be compared; checks piled on make code harder to change; a description a change missed stays untrue until
   someone happens to read it; and code written before "A job a maintained package does is done by it"
-  (`tasks/code-shape.md`) was asked by nothing whether something maintained does its job. Held by the
-  scheduled look, whose issue for an audit says this brief, and by the reviews of the pull request that holds the
-  report, which read that each question is answered on the scale.
-- **A project is read against the core once, then for what each release changes** (#464). By default a project is
-  read against the core whole once, from when it takes the core, and after that, at each sync that brings rules
-  changed since the last reading (a release, or `main`'s newest commit for a project that follows `main`), against
-  the rules added or changed alone. The one condition that changes it: a sync that jumps from a copy
-  older than the core's last two releases; the sync says so (`core/scripts/sync.mjs`), and the session that syncs takes
-  the record out in a pull request of its own, so that the next reading is whole. The trigger is the sync's step,
-  which the scheduled look's issue of steps not done keeps: `core/scripts/core-reading.mjs` reads the record
-  of the readings that its `--recorded` writes in the project, a mark of each rule of the copy at the last reading, those of modules not taken too, and asks a whole reading where it stands nowhere,
-  else names each rule the project takes (the floor's and its modules', `--rules`) that no reading covered. The session
-  that takes the task starts an auditor (`roles/auditor.md`) and, in one pull request, puts its answers in the
-  *audits* as an audit's report is put there, files each gap as a task the project's agents take at the dose, a step
-  only the owner can take labelled `needs-owner`, and records the reading (`--recorded`).
-  - **Its question, for each rule it is given:** met, partly, not met or not applicable, with its evidence and what
-    holds it in the project: a check, a test, the review, or nothing.
-
-  It does not mean that anything fails, blocks or waits on the owner; that a repository the starter kit takes the core
-  into while it holds nothing of its own, no file and no commit, is read, where nothing of its own stands to read (the kit records
-  the reading as made that day; #1113); that the reading runs at every sync; a second
-  audit of how the code is put together, a score that ranks projects, that a module taken after a reading is read
-  whole at its taking (its rules are read as they change, as the rest are), or that anything of the project's code or
-  findings leaves it: the core gets counts alone, where the manifest shares them. Reason: the core tells a project what
-  it lacks through checks and steps, each for one rule, and a reading of a whole project against the whole core found
-  what none had: rules met only in part, many held by review or habit alone. Held by the sync's step
-  (`core/scripts/steps.mjs`), read from the record; that a jump is said, by the sync's report alone.
-- **The reading asks what a project holds twice** (#1087). By default the reading of a project against the core
-  (above) asks too what the project holds twice or against the core, in this order of harm: a rule of its own that
-  contradicts or loosens one it takes from the core and that the manifest's "Differences" does not declare; one that
-  says what a rule of the core says, in meaning and intent, in other words; the same rule stated twice in its own files;
-  a check of its own (a workflow, a script, a hook) that does the job of one of the core's; and a file of an older
-  layout of the core left outside the copy, or documentation that restates the core's text. Nothing changes it. The
-  trigger is the reading,
-  whole or of the rules a sync changed, and every sync: first `core/scripts/twice.mjs`, which the sync runs, lists what
-  it reads without guessing (text that is a copy of the core's or of the project's own, or reads close to one; a file
-  outside the copy equal to one of the core's, at the copy or an earlier one; a call of one of the core's workflows made
-  twice; a pointer to a path the core has left), and its `--fix`, run by the session that takes the reading's task in a
-  pull request of its own that the usual reviews read, corrects only what is exact: Markdown equal byte for byte to one
-  of the core's goes where no other file of the repository holds its name in any form (its file name without the
-  extension, in any case, after percent-encoding and character references are decoded), and no pointer is moved for
-  it, else it is listed with each file that names it; the second of two calls the same in every input goes; a pointer
-  to a file the core moved unchanged moves to where it stands. Then the auditor answers, for each finding the script did
-  not settle, the same, stricter or narrower, different, contradicting, or unsure, with its evidence, by meaning and
-  intent. The session then takes out what says the same, the core's text or the one place kept for it standing; keeps
-  what is stricter, narrower or different, declared under "Differences" on its owner's word where it replaces a rule of
-  the core ("A project's own rules add to the core's", `core/roles/shared/how-to-work.md`); has a contradiction
-  declared so on its owner's word, or takes it out; takes out a check the core's covers whole and notes one that covers
-  more; and gives an unsure one to the stand-in, and to the owner where it stays unsure. It does not mean that a rule
-  goes for a likeness of words, that a script decides by meaning or takes out a rule's text, that a rule of the
-  project's that adds to the core's goes, nor that the floor's text, or a project rule its `AGENTS.md` calls a safety
-  rule, goes without its owner's word. Reason: a project that held its own rules before it took the core keeps
-  rules the core now holds, read twice by every session, and they drift apart. Held, for the script, by
-  `tests/twice-test.mjs` and `tests/twice-kept-test.mjs`, on a project holding each kind exactly and nearly; for the rest, by the reading's record and
-  its step, and by the reviews of each pull request that takes out or moves anything.
-- **A sweep's scope is read, not listed** (#593). By default an issue names what it covers. The one condition that
+  (`tasks/code-shape.md`) was asked by nothing whether something maintained does its job. Held in part by
+  `core/scripts/shape.mjs`, which checks a new audit record for its dated report and, where it can identify the
+  scores, checks each question against the scale, by the scheduled look, which gives this brief in the audit issue,
+  and by the reviewers, who read each answer and its evidence.
+- **A sweep's scope is read, not listed**. By default an issue names what it covers. The one condition that
   changes it: an issue asks something of every or all of a kind (an inventory, an audit, a sorting, a check of each
   file), a *sweep*. The trigger is such an issue written: whoever writes it names the source a script counts that kind
   from (the tracked files, a workflow's steps, the manifest's rows, `core/scripts/holders/`), and whoever builds the
@@ -165,7 +120,7 @@ code is held to: `tasks/code-shape.md`.
   saying the mend. It does not mean a sweep may leave nothing out: what it leaves out is said. Reason: a scope written
   as a list is as complete as its writer's memory, and nothing reads what a list forgot. Held by each sweep's own check,
   which reads from the source its issue names.
-- **An inventory or an audit is challenged once for what it missed** (#593). By default one session makes an inventory
+- **An inventory or an audit is challenged once for what it missed**. By default one session makes an inventory
   or an audit. The trigger is its record written: the session that took its task then starts a fresh session that wrote
   no part of it, which reads the whole once and asks what it lacks: a part not listed, a tool not weighed, a question
   not put. Its finds are written into the record, with a line that opens `Challenged` and gives the day. It does not
@@ -175,7 +130,7 @@ code is held to: `tasks/code-shape.md`.
   line is there, as the core's does of its own inventory; whether the challenge was made, no check can read, and
   `core/scripts/holders.mjs` counts it among the rules held in part.
 - **A pass is a sweep** (#593). By default a pass, a reading made once of each thing of a kind (the challenge above,
-  the first reading of a part for its whole input, `core/tasks/code-shape.md`, a reading of the open queue or of the
+  the first reading of a part for its whole input, `core/tasks/bugs.md`, a reading of the open queue or of the
   sweeps already built), is made by the session its task names, as that task says. Nothing changes it. The trigger is
   its record written: that session names there the source the pass covers (the open queued issues, the closed sweeps,
   an inventory's lines, a part's bugs) and the one command that counts it, or the check that holds the sweep, gives
@@ -183,7 +138,7 @@ code is held to: `tasks/code-shape.md`.
   beside the count of its lines, on a line that opens `Both counts:`. It does not mean a script written for one pass
   alone. Reason: a pass that skips is the fault "A sweep's scope is read, not listed" is about, one level up. Held by
   nothing yet: the record's two counts, which a review reads.
-- **The state report leads with the outcomes** (#302). By default the monthly state report names the five outcomes the
+- **The state report leads with the outcomes**. By default the monthly state report names the five outcomes the
   owner named, the product does what was asked, is fast, can be read and changed by a newcomer, can be used by a new
   user, does not break, each with its direct measure first or the words that it has none yet, every other number under
   the outcome it stands for, and what the work cost last; each count stands with the range chance alone gives it, twice
@@ -198,7 +153,7 @@ code is held to: `tasks/code-shape.md`.
   property of the code keeps a baseline that may not get worse (`tasks/code-shape.md`). It does not mean a session may
   not read them. Reason: a number made a goal stops measuring what it stood for. Held by no check: none reads a target
   set in prose without guessing; the brief's rule (`tasks/helpers.md`) and the reviews carry it.
-- **Size asks; a reader who reads less answers** (#469). By default a file past the *size marks*' split mark (about 20
+- **Size asks; a reader who reads less answers**. By default a file past the *size marks*' split mark (about 20
   KB where they name none) sets whoever changes it one question: in what ways could it be split so that someone reads
   less? That builder lists the ways found in the pull request, each with the reader who would read
   less, a role or a kind of task. Where there is one, the file is split along it, in a pull request of its own with
@@ -207,8 +162,8 @@ code is held to: `tasks/code-shape.md`.
   comes. A split leaves no reader reading more: where whoever reads one part needs the other every time, it is no
   split. A dated record (the reports) is cut by month where it is cut at all, those that stand kept as they are. It
   does not mean a file is cut to meet a number, nor that the caps on what a role reads at its start go, where size is
-  the cost itself (the core's `AGENTS.md`, on its size caps), nor that a line of `"past"` that stood is written again
-  before its file is next changed, nor that the pull request that changes it fails for it (#1413, point 6): a question
+  the cost itself (the core's `core-changes/rules.md`, on its size caps), nor that a line of `"past"` that stood is written again
+  before its file is next changed, nor that the pull request that changes it fails for it: a question
   it leaves open the scheduled look keeps as a task, as it keeps a cap the default branch stands past. Reason: a mark on
   size is a weak sign that a file holds two things, and files were cut where nothing was gained; failing a pull request
   for it sent back work whose own change was sound. Held by the reading-size check (`core/scripts/reading-size.mjs`),
@@ -217,37 +172,3 @@ code is held to: `tasks/code-shape.md`.
   that stood, and a mark a pull request raises on a line that stood, for the reviews to read that its why still holds;
   and by the look's reader (`core/scripts/look-split.mjs`), which keeps each such file the default branch changed in
   one issue until it is answered.
-- **A cut or a join lowers the total read** (#469; #2141). By default what a change to how the core's rule files are cut
-  brings down is the sum of what the core's tasks read, each file opened counted as a cost of its own, never one file's
-  size: `core/scripts/read-total.mjs` works it out from what the reading script gives each role and kind of task and
-  from the last 30 merged pull requests, each read as the kinds of task its changed paths make it. A cut or a join is
-  a file the reading script names added with text the base's files held, or taken out with its text standing in
-  another; a file of new rules, one taken out whose rules go and a rename are none. Whoever cuts or joins such files
-  runs it on the base and on the branch (`--compare`) and shows both in the pull request, which passes three
-  conditions: the sum goes down; no reader, a role, a kind of task or a merged pull request's, reads more, its extra
-  opens counted; and none loses a file it read before, unless the pull request says why it never needed it, on a line
-  `Never needed:`. Where the floor's or the review guidelines' lines move on the owner's yes to the measure's list, the
-  move named with its issue in `.github/read-total.json`, a merged pull request's reader that reads more only because
-  its case now opens the topic that agreed list names does not fail the move, nor does a kind of task whose case that
-  topic's opening names and that reads more only by opening it, by no more than the topic's opening and its pointer
-  (#2311), while every role and every other kind of task reads less and the sum falls. It goes both ways: two
-  files the same readers always open together are joined where the sum goes down by it, and a file of any size that
-  several kinds of task open is a candidate, the core's audit's reader being shown those most read first (`--candidates`).
-  It does not mean reading is cut by keeping a session from what its task calls for, nor anything in a project, whose
-  copy of the core changes only by a sync and whose own files "Size asks" holds, nor a split of a file whose lines are
-  for two places, which the core's "A file is taken or left whole" (`core-changes/rules.md`) weighs by what the core
-  and a project read together. Reason: the lowest total has an optimum, since each file opened is a call and one more
-  file a session can miss. Held by `read-total.mjs --compare` in the core's size workflow, which fails a cut or a join
-  where a condition fails, an agreed move where a role or another kind of task reads no less, and any pull request
-  whose tree's path patterns run past the total read's budget of steps, and by the state report, which gives the sum
-  beside the last one's.
-- **A role's start holds what any of its tasks can break** (#469). By default a line of a file a role reads at its
-  start, as `scripts/reading.mjs` gives it, stays there only where any task of that role can break it, the test the
-  floor's own file keeps; a line only some kinds of task can break moves to a module read when a task calls for it.
-  Whoever cuts or joins a file read at a start puts the test to each line it moves or leaves; a line of the review
-  guidelines moves so under the owner's agreement of 18 November 2026, relayed into its pull request (floor rule 3).
-  It does not mean a size to reach, nor that a line any task can break leaves the start to make room, nor a rewrite of
-  the files that stand, nor anything in a project, whose start files are the core's copy. Reason: what stands at the
-  start is paid at every task, and one study of rule files found that they raise what a task costs without raising
-  how often it succeeds. Held by no check yet: which tasks can break a line is a reading; `scripts/read-total.mjs`
-  shows what a move saves.

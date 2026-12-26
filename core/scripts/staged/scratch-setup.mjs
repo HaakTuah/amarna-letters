@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { RETRIED } from "../removal-retries.mjs";
 import { CORE } from "../core-address.mjs";
 import { hookCommands, readCore } from "../core-path.mjs";
 import { plainEnv } from "../releases.mjs";
@@ -51,7 +52,7 @@ const FILLS = [
   [/^- Reopens it: FILL IN.*$/m, "- Reopens it: a user who has no Node."],
 ];
 
-// The core carried by a library of the project's (tasks/repositories.md), for `arrange`: the kit's copy moved under
+// The core carried by a library of the project's (kinds/repositories.md), for `arrange`: the kit's copy moved under
 // lib/core/, the kit's manifest beside it as the library's own, the project's manifest naming the core carried, every
 // other file of the project's own that names core/ naming lib/core/, and its Claude Code hooks those core-path.mjs
 // writes for that path. With `submodule`, lib is instead a submodule whose commit no checkout here can fetch, so the
@@ -59,7 +60,7 @@ const FILLS = [
 export function carry(project, { submodule = false } = {}) {
   const manifest = readOwn(path.join(project, "core-manifest.md"), { root: project });
   fs.mkdirSync(path.join(project, "lib"));
-  if (submodule) fs.rmSync(path.join(project, "core"), { recursive: true });
+  if (submodule) fs.rmSync(path.join(project, "core"), { recursive: true, ...RETRIED });
   else {
     fs.renameSync(path.join(project, "core"), path.join(project, "lib", "core"));
     fs.writeFileSync(path.join(project, "lib", "core-manifest.md"), manifest);
@@ -128,8 +129,8 @@ export function build(dir, { core = CORE_ROOT, at = null, files = {}, loose = {}
 // options, and its install of the core's packages is most of what setting a case costs, on Windows above all (#715); a
 // run of one case runs the kit as it always did.
 const KITS = new Map();
-let kitsAt = null;
-export function keepKits(folder) { fs.mkdirSync(folder, { recursive: true }); kitsAt = folder; }
+let kitsAt = null, kitEnv = null;
+export function keepKits(folder, env) { fs.mkdirSync(folder, { recursive: true }); kitsAt = folder; kitEnv = env; }
 const copyBut = (from, to, but) => fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true, filter: src => path.resolve(src) !== path.resolve(from, but) });
 // A case after the first gets the kept kit's files as hard links, not copies: about a tenth of the time of creating
 // each file anew (119 ms against 1,040 ms for the 1,173 files of a kit, on 21 November 2026; the core's installed packages, never tracked, are linked in as folders, not file by file), and what a case writes
@@ -165,7 +166,7 @@ function starterKit(project, core, at, kit) {
     for (const f of fs.readdirSync(`${kept}.pack`)) fs.copyFileSync(path.join(`${kept}.pack`, f), path.join(project, ".git", "objects", "pack", f));
     return;
   }
-  const kitRun = spawnSync(process.execPath, [path.join(core, "scripts", "init.mjs"), "--owner", OWNER, "--name", REPO, ...(at ? ["--at", at] : []), ...kit], { cwd: project, encoding: "utf8", env: plainEnv() });
+  const kitRun = spawnSync(process.execPath, [path.join(core, "scripts", "init.mjs"), "--owner", OWNER, "--name", REPO, ...(at ? ["--at", at] : []), ...kit], { cwd: project, encoding: "utf8", env: kitEnv ?? plainEnv() });
   if (kitRun.status !== 0) throw new Error(`the starter kit failed: ${kitRun.stdout}${kitRun.stderr}`);
   if (!key) return;
   const to = path.join(kitsAt, `kit-${KITS.size + 1}`);
@@ -177,7 +178,7 @@ function starterKit(project, core, at, kit) {
   execFileSync("git", [`--git-dir=${bare}`, `--work-tree=${to}`, "add", "-A"], { env: plainEnv(), stdio: "ignore" });
   git(bare, "-c", "repack.writeBitmaps=false", "repack", "-q", "-a", "-d");
   fs.cpSync(path.join(bare, "objects", "pack"), `${to}.pack`, { recursive: true });
-  fs.rmSync(bare, { recursive: true });
+  fs.rmSync(bare, { recursive: true, ...RETRIED });
   KITS.set(key, to);
 }
 
@@ -191,9 +192,10 @@ function repos(dir, project, origin) {
   for (const [k, v] of [["user.name", "a builder"], ["user.email", "builder@example.invalid"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"], ["core.hooksPath", path.join(dir, "no-hooks")]]) git(project, "config", k, v);
   // (objects written and packed as they are: the project holds the core's whole copy and each case adds and pushes it, where deflating it was about half of what the add and the push of a case took; #812)
   git(project, "config", "core.compression", "0");
-  // (the origin reads as GitHub's, as the core's scripts expect, and is the bare repository beside the project)
+  // The kit and case setup read only a local origin, itself with no upstream.
+  // setCase installs the synthetic host address after setup. Its rewrite is ready then.
   git(project, "config", `url.${origin.replace(/\\/g, "/")}.insteadOf`, URL);
-  git(project, "remote", "add", "origin", URL);
+  git(project, "remote", "add", "origin", origin);
   // (pushes go to the bare repository by a push address of their own, which no setting of the machine's rewrites)
   git(project, "remote", "set-url", "--push", "origin", origin);
   if (path.resolve(git(project, "remote", "get-url", "--push", "origin")) !== path.resolve(origin)) throw new Error("the project's pushes would not reach its own bare origin");

@@ -1,11 +1,14 @@
 // The web app's smoke test: builds nothing itself; serves dist/ (after `npm run build`), opens it in Chromium at a desktop
 // and a phone size, plays script kings for a few seasons and a human seat for one, and fails on any page error.
+// Last line: yes
+// Done: Stop publication if the built page or worker fails the connect-src probe, either viewport fails its checks, or the human turn fails.
 //   node src/web/smoke.mjs [--shots <dir>]
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { beginScriptGame, browserStep } from "./script-game.mjs";
 
 // Playwright is the machine's own (cloud sessions have it installed globally), not a dependency of the project.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -84,15 +87,16 @@ const slowMotion = (p) =>
  * And markers never overlap (item 11c++): no marker shown may touch another, a city's badge its own counters included.
  */
 async function namesClear(p, name) {
-  await p.evaluate(() => document.querySelector('[aria-label="Show the whole map"], [aria-label="Back to where you were"]')?.click());
-  if (await p.$('[aria-label="Back to where you were"]')) await p.evaluate(() => document.querySelector('[aria-label="Back to where you were"]').click());
-  await p.evaluate(() => document.querySelector('[aria-label="Show the whole map"]')?.click());
+  await browserStep(`${name}, Show the whole map or Back to where you were`, () => p.evaluate(() => document.querySelector('[aria-label="Show the whole map"], [aria-label="Back to where you were"]')?.click()));
+  if (await browserStep(`${name}, find Back to where you were`, () => p.$('[aria-label="Back to where you were"]')))
+    await browserStep(`${name}, Back to where you were`, () => p.evaluate(() => document.querySelector('[aria-label="Back to where you were"]').click()));
+  await browserStep(`${name}, Show the whole map`, () => p.evaluate(() => document.querySelector('[aria-label="Show the whole map"]')?.click()));
   let first = null;
   for (let step = 0; step < 8; step++) {
-    if (step > 0) await p.evaluate(() => document.querySelector('[aria-label="Zoom in"]').click());
-    await p.waitForTimeout(300);
-    await still(p);
-    const bad = await p.evaluate(() => {
+    if (step > 0) await browserStep(`${name}, Zoom in (step ${step})`, () => p.evaluate(() => document.querySelector('[aria-label="Zoom in"]').click()));
+    await browserStep(`${name}, wait after zoom step ${step}`, () => p.waitForTimeout(300));
+    await browserStep(`${name}, wait for map transitions to finish at zoom step ${step}`, () => still(p));
+    const bad = await browserStep(`${name}, measure names and markers at zoom step ${step}`, () => p.evaluate(() => {
       const touch = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
       const names = [...document.querySelectorAll(".labels g[data-label]")]
         .map((g) => ({ id: g.dataset.label, t: g.querySelector("text") }))
@@ -132,7 +136,7 @@ async function namesClear(p, name) {
       });
       const small = document.querySelectorAll(".cities .city.small").length;
       return { zoom: document.querySelector(".mapview").dataset.zoom, shown: names.length, markers: markers.length, small, out: out.slice(0, 5), crowded: crowded.slice(0, 5), many: crowded.length };
-    });
+    }));
     if (bad.out.length > 0) failures.push(`${name}: at zoom ${bad.zoom}, names overlap: ${bad.out.join("; ")}`);
     if (bad.crowded.length > 0) failures.push(`${name}: at zoom ${bad.zoom}, ${bad.many} markers touch: ${bad.crowded.join("; ")}`);
     // Zoomed in, the badges and counters come back: fewer small seals and more markers than on the whole board.
@@ -143,23 +147,45 @@ async function namesClear(p, name) {
   }
 }
 
+// The timebar can appear while the renderer is still drawing the map in slices. Earlier name
+// placements can precede even the cities. Wait for the last measured layer, the courts and a placement.
+async function mapDrawn(p, beforeHatti = null) {
+  await p.waitForFunction((before) => {
+    const layers = performance.getEntriesByName("map:life");
+    const life = layers.at(-1);
+    const names = performance.getEntriesByName("map:names").at(-1);
+    // The remounted god view (papyrus) can finish after the snapshot. The switch to Hatti (clay)
+    // reaches the margin only after the last life slice. The courts can reuse their markup (svg-renderer.ts).
+    if (before !== null && (layers.length <= before || !document.querySelector('.mapview[data-medium="clay"]'))) return false;
+    return life && names && names.startTime >= life.startTime + life.duration && document.querySelector('[data-layer="courts"] > *') !== null;
+  }, beforeHatti, { timeout: 15000 });
+}
+
+async function playSeason(p, name) {
+  const before = await browserStep(`${name}, read the Season slider before Play one season`, () => seasons(p));
+  try {
+    await browserStep("click", () => p.click('button[aria-label="Play one season"]'));
+    await browserStep("wait for the Season slider to advance", () => p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 }));
+  } catch (e) {
+    const phase = await p.locator(".when .phase").textContent({ timeout: 1000 }).catch(() => null);
+    throw new Error(`${name}, Play one season from ${before}: ${phase ?? "phase unavailable · "}${e.message}`, { cause: e });
+  }
+}
+
 async function watch(viewport, name) {
-  const p = await page(viewport, name);
-  await p.goto(root);
-  await p.getByRole("button", { name: "Begin the age" }).click();
-  await p.waitForSelector(".game .timebar", { timeout: 60000 });
-  await shot(p, `${name}-start`);
+  const p = await browserStep(`${name}, create the game page`, () => page(viewport, name));
+  await browserStep(`${name}, load the landing page`, () => p.goto(root));
+  await beginScriptGame(p, { name });
+  await browserStep(`${name}, wait for the opening timebar`, () => p.waitForSelector(".game .timebar", { timeout: 60000 }));
+  await browserStep(`${name}, wait for the opening map's courts and name placement after map:life`, () => mapDrawn(p));
+  await browserStep(`${name}, take the opening screenshot`, () => shot(p, `${name}-start`));
   await namesClear(p, `${name}, the opening`);
   // Part D: the season's ground lies under the realms' colours, and both under the relief, so no border is drawn over by it.
-  const order = await p.evaluate(() => [...document.querySelectorAll(".mapzoom > svg.map")].map((x) => x.classList[1]).join(" "));
+  const order = await browserStep(`${name}, read map layer order`, () => p.evaluate(() => [...document.querySelectorAll(".mapzoom > svg.map")].map((x) => x.classList[1]).join(" ")));
   if (!/map-lower map-ground map-realms map-relief/.test(order)) throw new Error(`${name}: the map's drawings are out of order: ${order}`);
-  await slowMotion(p);
+  await browserStep(`${name}, slow down map transitions`, () => slowMotion(p));
   const t0 = Date.now();
-  for (let i = 0; i < 4; i++) {
-    const before = await seasons(p);
-    await p.click('button[aria-label="Play one season"]');
-    await p.waitForFunction((b) => Number(document.querySelector(".slider").max) > b, before, { timeout: 60000 });
-  }
+  for (let i = 0; i < 4; i++) await playSeason(p, name);
   report.push(`${name}: 4 script seasons in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // Item 17+++: each season played out closes with a short line of what changed.
   const closing = await p.waitForSelector(".season-close", { timeout: 20000 }).then((el) => el.textContent()).catch(() => null);
@@ -199,13 +225,12 @@ async function watch(viewport, name) {
   await p.getByRole("button", { name: "Stop following" }).click();
   await p.getByRole("button", { name: "Provinces", exact: true }).click();
   await p.locator(".prow").first().click();
-  await p.getByRole("button", { name: "Season", exact: true }).click();
-  // History: one season back, then the replay control.
-  await p.click('button[aria-label="One season back"]');
-  await p.waitForSelector(".hist");
-  await p.getByRole("button", { name: "Standings", exact: true }).click();
-  await p.waitForTimeout(300);
-  await p.click(".tb.now");
+  await browserStep(`${name}, open Season before history`, () => p.getByRole("button", { name: "Season", exact: true }).click());
+  await browserStep(`${name}, click One season back`, () => p.click('button[aria-label="One season back"]'));
+  await browserStep(`${name}, wait for the History label`, () => p.waitForSelector(".hist"));
+  await browserStep(`${name}, open Standings in History`, () => p.getByRole("button", { name: "Standings", exact: true }).click());
+  await browserStep(`${name}, wait for Standings in History`, () => p.waitForTimeout(300));
+  await browserStep(`${name}, click Back to now`, () => p.click(".tb.now"));
   // No error leaves a white page (item 17a): an error uncaught on the page shows the error screen, with the seed and the
   // season in its report, and "Back to the game" returns to the game as it was.
   await p.evaluate(() => window.dispatchEvent(new ErrorEvent("error", { error: new Error("smoke: a planted error"), message: "smoke: a planted error" })));
@@ -216,7 +241,9 @@ async function watch(viewport, name) {
   await p.waitForSelector(".game .timebar", { timeout: 5000 });
   report.push(`${name}: the error screen showed a planted error and went back to the game`);
   // Whose eyes: one king's view.
-  await p.selectOption(".viewsel", "Hatti");
+  const beforeHatti = await browserStep(`${name}, read map:life before Hatti`, () => p.evaluate(() => performance.getEntriesByName("map:life").length));
+  await browserStep(`${name}, select Hatti in Whose eyes`, () => p.selectOption(".viewsel", "Hatti"));
+  await browserStep(`${name}, wait for Hatti's courts and fresh name placement after recovery`, () => mapDrawn(p, beforeHatti));
   // A seat's view too: its news, its ghosts and its believed people drawn (item 11c++).
   await namesClear(p, `${name}, Hatti's view`);
   await p.getByRole("button", { name: "Inbox", exact: true }).click();

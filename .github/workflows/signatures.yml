@@ -15,4 +15,4 @@ permissions:
 
 jobs:
   signatures:
-    uses: HaakTuah/agent-core/.github/workflows/signatures.yml@9f135bebba75738e1d7da4310cecb56e1cef0dc4
+    uses: HaakTuah/agent-core/.github/workflows/signatures.yml@c8f22cea883045f15257fa8729b26ae45e86a4f2

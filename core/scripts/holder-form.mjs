@@ -2,7 +2,9 @@
 // core's own list, and holders-own.mjs, which reads a project's, both read a holder and its counts by.
 import fs from "node:fs";
 import path from "node:path";
-import { inProject, parseBounded } from "./guards.mjs";
+import { KEY, LAST_NUMBERED } from "./archive.mjs";
+import { inProject, parseBounded, seen } from "./guards.mjs";
+import { HELD_BY, ownTextAt } from "./rules.mjs";
 import { real } from "./reading.mjs";
 import { ownText } from "./own-read.mjs";
 import { own as ownMend } from "./own-mend.mjs";
@@ -41,11 +43,14 @@ export function readEntries(root, label, fields, shape) {
   return { entries, faults };
 }
 const FORM = /^(?:(check): (.+?)|(audit)|(describes))(, in part)?$/u;
-// The hooks a check may name: what a tool runs by itself in a session, which a session of another tool never runs.
+export const holderInForm = value => typeof value === "string" && FORM.test(value);
+// A key in the archive's form, as the schema reads it: a number up to the last numbered item, or "#N" or "#N.P".
+export const archiveKey = n => (Number.isInteger(n) && n >= 1 && n <= LAST_NUMBERED) || (typeof n === "string" && KEY.test(n));
+// Tools may share a hook script without running it for the same actions.
 export const HOOKS = new Set(["scripts/work-saved.sh", "scripts/helper-call.mjs", "scripts/merge-report.mjs", "scripts/tool-hooks.mjs", "setup/template/claude-settings.json.tmpl"]);
 export const hook = x => x.kind === "check" && HOOKS.has(x.by);
 // The names of a check that are paths, read as there or not (the core's list; a project's passes its own).
-export const PATHS = /^(?:scripts|tests|\.github|setup|floor|roles|tasks|tools)\//u;
+export const PATHS = /^(?:scripts|tests|\.github|setup|floor|roles|tasks|tools|kinds)\//u;
 // Of them, the paths of what may fail a step, a script, a test, a workflow or a setup file, for pr-form.mjs's
 // "Reading only:", where a rule file named as a check holds nothing (#1708, point 3).
 export const CHECKS = /^(?:scripts|tests|\.github|setup)\//u;
@@ -64,6 +69,13 @@ export const SETTINGS = new Set([
   "a game's own tests, which replay its seeds",
   "a game's own test, where it has one, which compares what the computer players are shown with what the game shows a person",
 ]);
+// (a reason: a string of two words of letters at least, so that a mark alone gives none)
+export const reason = v => typeof v === "string" && (v.match(/\p{L}{2,}/gu) ?? []).length >= 2;
+
+// For pr-form.mjs and holders-named.mjs, a staged case or a check named by CHECKS or SETTINGS counts.
+// Hooks alone cannot guarantee coverage (tasks/tools.md). A rule marked only "describes" binds no one.
+const checkOrCase = x => (x.kind === "check" && !hook(x) && (CHECKS.test(x.by) || SETTINGS.has(x.by))) || x.kind === "case";
+export const checkHeld = h => h.some(checkOrCase) || (h.length > 0 && h.every(x => x.kind === "describes"));
 
 // One holder as an entry names it for the rule `key`: { kind, by, part }, the line of what is wrong, with its mend,
 // or null for one that is no string or an empty one, which the schema says (a project's list, which no schema reads,
@@ -79,6 +91,107 @@ export function holderOf(key, value, root, file = FILE, paths = PATHS, show = t 
   return { kind, by: what, part: Boolean(m[5]) };
 }
 
+// Read just one Held sentence. Keep plain paths in code spans but hide examples, including
+// their punctuation, before looking for sentence boundaries.
+function heldSentence(text) {
+  const prose = seen(text).replace(/^[ \t]*>.*$/gmu, "")
+    .replace(/`[^`]*`|"[^"]*"|“[^“”]*”/gu, s => /^`[\w.@/-]+`$/u.test(s) ? s : "…")
+    // Mark the start of a list item before folding wrapped lines into the sentence.
+    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]+(?=Held[ ,])/gmu, ". ")
+    .replace(/\s+/gu, " ");
+  const held = prose.split(/(?<=[.!?]) |\*\* /u).filter(s => /^Held[ ,]/u.test(s));
+  return held.length === 1 ? held[0] : "";
+}
+
+// Only an explicit limit on the holder counts (#2183). Leave other sentences, examples and
+// qualifications of what the check reads ("it tests … in part") to the reviewer.
+function limited(sentenceText) {
+  const held = sentenceText.replace(/`[^`]*`/gu, "…");
+  // A separate whole holder can be the one the entry names.
+  if (/\b(?:in full|in whole|wholly|fully|whole by)\b/u.test(held)) return false;
+  // A scope before "by" and a citation beside a check can both contain punctuation.
+  const sentence = held.replace(/\([^()]*\)/gu, "…")
+    .replace(/^Held(?:,? in (?:the core|a project),?|, for [^,;]+,) /u, "Held ");
+  if (/^Held,? in part,? (?:by|where)\b/u.test(sentence)) return true;
+  if (!sentence.startsWith("Held by ")) return false;
+  return /^Held by [^,;]+(?:, (?:for|once) [^,;]+)?, in part[.;:,]/u.test(sentence) ||
+    /(?:^Held|[,;]|the rest) by nothing yet\b/u.test(sentence);
+}
+
+// A path directly after "by", then the other members of the list. A path mentioned in
+// what a check reads or where it runs need not hold the rule. Only a complete list excludes
+// other checks or claims the whole rule. In core rules "core/" is how a project sees the copy.
+const CORE_PATH = /^(?:scripts|tests|\.github\/workflows)\//u;
+// Commas within a description need not limit the claim. Leave qualifications and
+// other possible holders ("its test", another path after a comma) to review.
+function simpleEnd(end) {
+  if (/^(?:, in part)?\.?$/u.test(end)) return true;
+  return end.startsWith(", which ") && !/\bin part\b|, (?:and )?(?:its test\b|by |with |`)/u.test(end);
+}
+
+function claimOf(held, projectPaths) {
+  const mark = HELD_BY.exec(held);
+  if (!mark || mark.index !== 0) return null;
+  const rest = held.slice(mark[0].length + 1).replace(/\([^()]*\)/gu, "…");
+  const paths = projectPaths ?? CORE_PATH;
+  const names = [];
+  let complete = !rest.includes(";"), whole = mark[0] === "Held by";
+  // A description can end with another explicit attribution. A bare "by" inside
+  // it ("run by ... and by ...") does not start a holder list.
+  for (const clause of rest.split(/(?:, and|;(?: and)?) by (?=`)/u)) {
+    const list = /^`[^`]+`(?:(?:, |,? and )(?:by )?`[^`]+`)*/u.exec(clause)?.[0];
+    if (!list) { complete = false; continue; }
+    for (const [, raw] of list.matchAll(/`([^`]+)`/gu)) {
+      const name = projectPaths ? raw : raw.replace(/^core\//u, "");
+      if (paths.test(name)) names.push(name);
+      else complete = false;
+    }
+    const end = clause.slice(list.length);
+    if (!simpleEnd(end)) complete = false;
+    if (end.startsWith(", in part")) whole = false;
+  }
+  return names.length ? { paths, names, complete, whole } : null;
+}
+
+function disagreement(held, entry, projectPaths, limitedWhole) {
+  const checks = entry.filter(x => x.kind === "check");
+  if (!projectPaths && /^Held by nothing yet(?: \(#\d+\))?(?:[.:;]|$)/u.test(held) && checks.length) return "claims no holder but lists a check";
+  const claim = claimOf(held, projectPaths);
+  if (!claim) return "";
+  const { names, paths } = claim;
+  const listed = new Set(checks.map(x => x.by));
+  if (names.some(name => !listed.has(name))) return "names a check missing from its entry";
+  if (limitedWhole) return "limits a check the entry counts as whole";
+  if (!claim.complete) return "";
+  const claimed = new Set(names);
+  if (checks.some(x => paths.test(x.by) && !claimed.has(x.by))) return "omits a check its entry names";
+  if (claim.whole && entry.every(x => x.part)) return 'claims the whole rule but its entry says ", in part"';
+  return "";
+}
+
+// A mixed entry need not say which holder the qualification concerns. Check the entries
+// before staged cases join them: a case has its own record of how much it holds.
+export function partialWrong(all, heldBy, project) {
+  const wrong = [];
+  for (const [i, r] of all.entries()) {
+    if (!r.text.includes("Held")) continue;
+    if (project && !Object.hasOwn(project.named, r.key)) continue;
+    const entry = heldBy(r.key);
+    const held = heldSentence(ownTextAt(all, i));
+    if (!held) continue;
+    const limitedWhole = entry.some(x => x.kind === "check" && !hook(x)) && !entry.some(x => x.part) && limited(held);
+    const conflict = disagreement(held, entry, project?.paths, limitedWhole);
+    if (!project && limitedWhole && !conflict) {
+      wrong.push(ownMend`${FILE}/${entryFile(r.key)} counts "${r.key}" as held whole by a check, but its Held sentence says otherwise. Mend: append ", in part" to each check that holds only part of the rule, or remove a holder that holds none`);
+    } else if (conflict) {
+      const at = project?.file ?? `${FILE}/${entryFile(r.key)}`;
+      const key = project ? project.span(r.key) : `"${r.key}"`;
+      wrong.push(ownMend`${at}: ${key} ${conflict}. Mend: make the rule's Held by name what ${at} names, or the file what the rule names, including ", in part" where needed. The rule's words and the file are one fact`);
+    }
+  }
+  return wrong;
+}
+
 // The counts: rules held whole, in part, described only, and with no holder; and the rules with none.
 export function counts({ rules: all, by }) {
   const out = { all: all.length, check: 0, case: 0, audit: 0, part: 0, describes: 0, none: [], hooked: [] };
@@ -92,4 +205,22 @@ export function counts({ rules: all, by }) {
     out[whole.some(x => x.kind === "check") ? "check" : whole.some(x => x.kind === "case") ? "case" : "audit"]++;
   }
   return out;
+}
+
+// The commit holders.mjs is given as `--base <commit>` or `--base=<commit>` in `argv` ("" where none follows), or null
+// where it is given no --base (#2471).
+export const baseOf = argv => {
+  const at = argv.findIndex(a => /^--base(?:=|$)/u.test(a));
+  return at < 0 ? null : argv[at].startsWith("--base=") ? argv[at].slice(7) : argv[at + 1] ?? "";
+};
+
+// An entry's reason belongs to a current rule with no check or staged case, even in part.
+export function noCheckWrong(noChecks = {}, heldBy) {
+  const wrong = [];
+  for (const key of Object.keys(noChecks)) {
+    const held = heldBy(key);
+    if (!held) wrong.push(ownMend`${FILE}/${entryFile(key)} ("noCheck") names "${key}", which is no rule as they stand. Mend: write the key as the rule's file and bold lead now read, and rename the file to match, or take it out where the rule has gone`);
+    else if (held.some(checkOrCase)) wrong.push(ownMend`${FILE}/${entryFile(key)} gives "noCheck" for "${key}", held by a check or staged case. Mend: remove "noCheck" from this entry`);
+  }
+  return wrong;
 }

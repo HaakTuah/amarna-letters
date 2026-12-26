@@ -10,8 +10,9 @@ import { cycles } from "./code-shape.mjs";
 import { didNotRun, installed } from "./packages.mjs";
 import { CHANGE_MARKS } from "./shape-readers.mjs";
 import { own } from "./own-mend.mjs";
+import { SHAPE_KIT as KIT } from "./reading.mjs";
 
-export const KIT = "checks/shape.json";
+export { KIT };
 export const TEMPLATE = fileURLToPath(new URL("../setup/template/shape.json.tmpl", import.meta.url));
 // First guesses, which use tunes (the report of 14 November 2026; #246, part G).
 export const MARKS = { lines: 60, depth: 4, branches: 15 };
@@ -109,6 +110,11 @@ export function unchecked() {
 export function parseConfig(text, at = KIT) {
   let c;
   try { c = JSON.parse(text); } catch { refuse(`${at} could not be read as JSON`, KIT_FORM); }
+  return configOf(c, at);
+}
+
+// The advisory reader applies the input depth bound before sharing the shape check's interpretation.
+export function configOf(c, at = KIT) {
   if (!isObject(c)) refuse(`${at} is not a JSON object`, KIT_FORM);
   readShape(c, at);
   const systems = formed(c.systems, isObject, {});

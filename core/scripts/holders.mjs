@@ -8,15 +8,16 @@
 // its issue); "number": "<findings | check fires | correction: <kind>>; outcome: <asked | fast | readable | usable |
 // robust>", the count it is meant to lower and the outcome it stands for, which pruning.mjs reads; "moment": when the
 // rule reaches a session, one of MOMENTS (core-changes/holders.md, "A rule reaches a session at the latest moment early
-// enough"; #692, point 8)}, each but "rule" only where the rule has one. A holder is "check: <the script, test, workflow or hook that fails a pull request or a
+// enough"; #692, point 8); "noCheck": why no check can read its breach (#2471)}, each but "rule" only where the rule has one. A holder is "check: <the script, test, workflow or hook that fails a pull request or a
 // step where the rule is broken, or opens an issue by itself; or GitHub's setting that refuses it>", "audit" (the
 // scheduled audit reads it) or "describes" (it only points elsewhere or says what is protected, and binds no one), each
 // with ", in part" where it holds some of the rule and the rest has none.
 // A rule a trial's setup moved to the hidden place (hidden.mjs) keeps its key and its entry, as rules.mjs reads it.
 // A rule with no entry has no holder. Each staged case names the rules it holds in its own file. A rule with none is listed, in the core's monthly state report
-// (state-report.mjs), until it gains one or goes on the owner's word. A hook (HOOKS) holds no rule alone: one whose
+// (state-report.mjs), until it gains one or a pruning takes it out (pruning.mjs; #2407). A hook (HOOKS) holds no rule alone: one whose
 // only holders are hooks is listed with them (tasks/tools.md, "Hooks save time; checks are the guarantee"). It fails where an entry names a rule that no
-// longer stands, a check whose file is not there, or a holder in no form it reads; a rule with no holder fails nothing.
+// longer stands, a missing check file, an invalid holder or disagreement with a direct Held claim (holder-form.mjs).
+// An unheld rule need not name a check.
 // It reads too the archive's items behind each rule ("behind" in an entry; #252): it fails a key that is no rule nor
 // rule file, an item's key that names no issue (#744), an item that is not in the archive, a pointer to the archive ("core archive N") written in a rule file
 // itself, and the archive's two forms out of step (archive.mjs, beside this file). And the number each rule names
@@ -27,19 +28,19 @@
 // The list's form, read as the one list the entries make (each part an object, a holder a string or a list of them, a list behind a rule of keys in the
 // archive's form, a number and a moment a string) is its schema's, scripts/schemas/holders.json, read by ajv (schemas.mjs; #530);
 // where ajv is not installed the form goes unchecked, said as a warning, and what holds its form is read as ever.
-// The core's own repository alone; its tests workflow runs it on every pull request here, after the core's install.
-// In a project, --own reads the project's own rules the same way (#662); that reader is holders-own.mjs, beside this
-// file (#888), which this one hands --own to and whose names it exports; what both read a holder and the counts by is in
-// holder-form.mjs.
+// In projects --own delegates to holders-own.mjs (#662). Both readers use holder-form.mjs.
+// Last line: yes
+// Done: Reject invalid holder entries, including overstated coverage and noCheck beside a check or case, and with --base reject changed rules naming none of the three alternatives.
 //
 //   node scripts/holders.mjs                     the counts, and each wrong entry with its mend
 //   node scripts/holders.mjs --list              the counts, and each rule with no holder
+//   node scripts/holders.mjs --base <commit>     and each rule added or changed since it that names no holder (holders-named.mjs)
 //   node core/scripts/holders.mjs --own          from a project's root: its own rules' counts, and each with no holder
 //   node core/scripts/holders.mjs --own --write  the same, after writing OWN: each rule it does not name added as "none"
 import fs from "node:fs";
 import path from "node:path";
-import { inStep, items, KEY, LAST_NUMBERED } from "./archive.mjs";
-import { FILE, HOOKS, counts, entryFile, hook, holderOf, own, readEntries } from "./holder-form.mjs";
+import { inStep, items } from "./archive.mjs";
+import { FILE, HOOKS, archiveKey, baseOf, counts, entryFile, hook, holderOf, noCheckWrong, own, partialWrong, readEntries } from "./holder-form.mjs";
 import { OWN, ownHolders, ownMain, ownReport, writeOwn } from "./holders-own.mjs";
 import { NUMBER } from "./outcomes.mjs";
 import { didNotRun, installed } from "./packages.mjs";
@@ -54,16 +55,16 @@ import { own as ownMend } from "./own-mend.mjs";
 
 // (what a project's own list reads, and the shared pieces, stay importable from here, as they were before the split)
 export { FILE, HOOKS, OWN, counts, entryFile, ownHolders, ownReport, writeOwn };
-const ENTRY_FIELDS = ["rule", "holder", "behind", "number", "moment"];
-// What the entries of FILE/ name, merged as the one list they make ({ holders, behind, numbers, moments }, each keyed by the rule),
+const ENTRY_FIELDS = ["rule", "holder", "behind", "number", "moment", "noCheck"];
+// What the entries of FILE/ name, merged as the one list they make ({ holders, behind, numbers, moments, noChecks }, each keyed by the rule),
 // and the items behind each rule, or the line of why they cannot be read (reasons.mjs, beside this file, reads it too).
 // `faults`: each entry that is no file of its form, with its mend.
 export function named(root) {
-  const json = { holders: {}, behind: {}, numbers: {}, moments: {} };
-  const { entries, faults, error } = readEntries(root, FILE, ENTRY_FIELDS, `{"rule": "<the rule's file and lead>", "holder": ..., "behind": [...], "number": "...", "moment": "..."}, each but "rule" only where the rule has one`);
-  if (error) return { named: {}, behind: {}, numbers: {}, moments: {}, faults, wrong: ownMend`${FILE}/ cannot be read (${error.message}). Mend: write one file for each rule in it, as the ones that stand there are written` };
-  for (const entry of entries) for (const [from, to] of [["holder", "holders"], ["behind", "behind"], ["number", "numbers"], ["moment", "moments"]]) if (from in entry) json[to][entry.rule] = entry[from];
-  return { json, named: json.holders, behind: json.behind, numbers: json.numbers, moments: json.moments, faults };
+  const json = { holders: {}, behind: {}, numbers: {}, moments: {}, noChecks: {} };
+  const { entries, faults, error } = readEntries(root, FILE, ENTRY_FIELDS, `{"rule": "<the rule's file and lead>", "holder": ..., "behind": [...], "number": "...", "moment": "...", "noCheck": "..."}, each but "rule" only where the rule has one`);
+  if (error) return { named: {}, behind: {}, numbers: {}, moments: {}, noChecks: {}, faults, wrong: ownMend`${FILE}/ cannot be read (${error.message}). Mend: write one file for each rule in it, as the ones that stand there are written` };
+  for (const entry of entries) for (const [from, to] of [["holder", "holders"], ["behind", "behind"], ["number", "numbers"], ["moment", "moments"], ["noCheck", "noChecks"]]) if (from in entry) json[to][entry.rule] = entry[from];
+  return { json, named: json.holders, behind: json.behind, numbers: json.numbers, moments: json.moments, noChecks: json.noChecks, faults };
 }
 
 // (a part of the file as it holds its form, an object, else none: the schema says what it is)
@@ -80,9 +81,6 @@ export function ruleFilesOf(root) {
   return out;
 }
 
-// A key in the archive's form, as the schema reads it: a number up to the last numbered item, or "#N" or "#N.P".
-const inForm = n => (Number.isInteger(n) && n >= 1 && n <= LAST_NUMBERED) || (typeof n === "string" && KEY.test(n));
-
 // What is wrong with the items behind the rules, each a line with its mend.
 function behindWrong(root, behind) {
   const wrong = [], files = ruleFilesOf(root), keys = new Set([...rules(root, { agents: true }).map(r => r.key), ...files]);
@@ -90,7 +88,7 @@ function behindWrong(root, behind) {
   for (const [key, list] of Object.entries(behind)) {
     if (!keys.has(key)) { wrong.push(ownMend`${FILE}/${entryFile(key)} ("behind") names "${key}", which is no rule, nor rule file, as they stand. Mend: write the key as the rule's file and bold lead now read, or the file alone for its text outside any rule, or take it out where the rule has gone`); continue; }
     if (!Array.isArray(list)) continue; // (the schema says it is no list, and a key in no form)
-    for (const n of list.filter(n => inForm(n) && !reasons.has(n))) wrong.push(ownMend`${FILE}/${entryFile(key)} ("behind"): core archive ${n} is no item of the archive. Mend: name an item that stands in archive/instructions/, or add the item first, keyed by its issue (archive/instructions.md)`);
+    for (const n of list.filter(n => archiveKey(n) && !reasons.has(n))) wrong.push(ownMend`${FILE}/${entryFile(key)} ("behind"): core archive ${n} is no item of the archive. Mend: name an item that stands in archive/instructions/, or add the item first, keyed by its issue (archive/instructions.md)`);
   }
   // (each file's own path and its hidden part's, wherever anything stands there, a link among them)
   const stands = p => { try { return Boolean(fs.lstatSync(path.join(root, p))); } catch { return false; } };
@@ -156,7 +154,7 @@ function sharedFiles(all) {
 
 // Each rule of the floor and the modules with its holders ([{ kind, by, part }]), and what is wrong with the entries,
 // each a line with its mend; `own`, the core's own rules, those of its AGENTS.md and of HERE (#1202), the same way
-// ({ rules, by }), counted apart (#925).
+// ({ rules, by }), counted apart (#925); `named`, `numbers`, `noChecks` as named() gives them.
 export function holders(root = ROOT, cases = CASES) {
   const every = rules(root, { agents: true }), all = every.filter(r => !ownFile(r.file)), mine = every.filter(r => ownFile(r.file));
   const read = named(root), wrong = read.wrong ? [read.wrong] : [...read.faults];
@@ -168,19 +166,20 @@ export function holders(root = ROOT, cases = CASES) {
       if (typeof h === "string") wrong.push(h); else if (h) mapOf(key).push(h);
     }
   }
+  wrong.push(...partialWrong(every, mapOf));
   for (const c of cases) for (const key of c.holds) mapOf(key)?.push({ kind: "case", by: c.name, part: c.inPart.includes(key) });
   wrong.push(...sharedFiles(every));
-  if (!read.wrong) wrong.push(...behindWrong(root, read.behind), ...numbersWrong(root, read.numbers), ...stillNumbers(read.numbers, mapOf), ...momentsWrong(root, read.moments, mapOf));
-  return { rules: all, by, wrong, own: { rules: mine, by: ownBy } };
+  if (!read.wrong) wrong.push(...behindWrong(root, read.behind), ...numbersWrong(root, read.numbers), ...stillNumbers(read.numbers, mapOf), ...momentsWrong(root, read.moments, mapOf), ...noCheckWrong(read.noChecks, mapOf));
+  return { rules: all, by, wrong, own: { rules: mine, by: ownBy }, named: read.named, numbers: read.numbers, noChecks: read.noChecks };
 }
 
 // The lines the state report carries.
 export function report(root = ROOT) {
   const h = holders(root), c = counts(h);
   return [
-    `- Of ${c.all} rules of the floor and the modules: ${c.check} held whole by a check, ${c.case} by a staged case, ${c.audit} by the audit, ${c.part} in part; ${c.describes} describe and bind no one; ${c.none.length} have no holder${c.hooked.length ? `, ${c.hooked.length} of them held by a hook alone, which a session of another tool never runs` : ""} (\`scripts/holders.mjs\`).`,
+    `- Of ${c.all} rules of the floor and the modules: ${c.check} held whole by a check, ${c.case} by a staged case, ${c.audit} by the audit, ${c.part} in part; ${c.describes} describe and bind no one; ${c.none.length} have no holder${c.hooked.length ? `, including ${c.hooked.length} that rely on hooks alone` : ""} (\`scripts/holders.mjs\`).`,
     coreShare(c, counts(h.own)),
-    ...(c.none.length ? [`- No holder, each until it gains one or goes on the owner's word: ${c.none.join("; ")}.`] : []),
+    ...(c.none.length ? [`- No holder, each until it gains one or a pruning takes it out: ${c.none.join("; ")}.`] : []),
   ];
 }
 
@@ -193,7 +192,7 @@ const coreShare = (c, own) => `- rules held by a check: the floor's and the modu
 // file's name), how many a check holds whole there, by the core's own list: { held, all }, none counted whose every
 // check read nothing there (`nothing`, the scripts read-nothing.mjs names, by their path in the core, scripts/shape.mjs;
 // #459, point 3). A check the core's list names that a project may not have set up (a ruleset of the host's) counts as
-// the list names it: the count is the core's map less what read nothing, as core-changes/holders.md's "The share a check
+// the list names it: the count is the core's map less what read nothing, as setup/rules/holders.md's "The share a check
 // holds is reported" says.
 export function heldThere(root, nothing, out = new Set()) {
   const h = holders(root), gone = new Set(nothing);
@@ -215,7 +214,8 @@ if (guard(import.meta.url) && process.argv.includes("--own")) {
   ownMain();
 } else if (guard(import.meta.url)) {
   unchecked();
-  const h = holders();
+  const h = holders(), base = baseOf(process.argv);
+  if (base !== null) h.wrong.push(...(await import("./holders-named.mjs")).unnamedAt(ROOT, base, h, true));
   const lines = report().map(l => l.slice(2));
   console.log((process.argv.includes("--list") ? lines : lines.slice(0, 1)).map(asText).join("\n"));
   for (const w of h.wrong) console.error(asText(`FAIL ${w}`));

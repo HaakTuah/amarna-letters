@@ -1,9 +1,9 @@
-// The screen checks' baseline (tasks/screens.md, "What holds it"; core archive 230; #284): a project that turns on a
+// The screen checks' baseline (kinds/screens.md, "What holds it"; core archive 230; #284): a project that turns on a
 // check of a screen names it in its config, and its own tool, which the core leaves to it, writes what it found; this
 // script holds that against the check's baseline, in the shape check's form (shape.mjs, beside this file; its
 // `unclaimed`), so nothing gets worse. A finding no listed entry covers is new: one of a check the config marks
-// "binds" fails, saying its mend, and one of a check that "reports" is said and fails nothing ("Nothing locks a
-// project" in the core's AGENTS.md), each with its check's own mend (MENDS). A listed entry may shrink and may not
+// "binds" fails, saying its mend, and one of a check that "reports" is said and fails nothing (core-changes/projects.md
+// of the core, "Nothing locks a project"), each with its check's own mend (MENDS). A listed entry may shrink and may not
 // grow, and one of a binding check that a run of its screen no longer finds fails until --write lowers the baseline;
 // a run covers only the screens a pull request changes, so an entry of a screen not run is never read as gone.
 // Against the pull request's base (SCREENS_BASE, set by the project's workflow) an entry may join the baseline only
@@ -36,8 +36,8 @@ import { notLinked, parseBaseline, unclaimed } from "./shape.mjs";
 import { started } from "./started.mjs";
 import { parseBounded } from "./guards.mjs";
 import { MIB, ownText, readOwn } from "./own-read.mjs";
-import { guardProcess, REVISION, SAFE } from "./revision.mjs";
-import { gitExec } from "./git-entry.mjs";
+import { guardProcess, REVISION } from "./revision.mjs";
+import { git } from "./shape-files.mjs";
 import { saysMend } from "./mend.mjs";
 import { own as ownMend } from "./own-mend.mjs";
 guardProcess();
@@ -73,7 +73,7 @@ export const where = manifest => /`([\w./-]+\.json)`/u.exec(/^.*\*screen checks\
 
 // The config's text as the check reads it: { baseline, checks: Map of check to mode }; it throws where it cannot.
 export function parseConfig(text, at) {
-  const form = `write it as {"baseline": "<path>", "checks": {"<check>": "reports" or "binds"}}, each check one of ${CHECKS.join(", ")} (core/tasks/screens.md, "What holds it")`;
+  const form = `write it as {"baseline": "<path>", "checks": {"<check>": "reports" or "binds"}}, each check one of ${CHECKS.join(", ")} (core/kinds/screens.md, "What holds it")`;
   const c = json(text, at, form);
   if (!isObject(c) || typeof c.baseline !== "string" || !/^[\w.-][\w./-]*$/u.test(c.baseline) || c.baseline.includes("..") || !isObject(c.checks)) refuse(`${at} is not in the form the check reads`, form);
   const unknown = Object.keys(c).filter(k => !["baseline", "checks"].includes(k));
@@ -179,7 +179,6 @@ function baseOf() {
   const name = process.env.SCREENS_BASE || "";
   if (!name) return null;
   if (!REVISION.test(name)) refuse(`SCREENS_BASE (${JSON.stringify(name).slice(0, 80)}) is no plain name of a commit or branch`, "set it to the pull request's base, such as origin/main");
-  const git = args => gitExec([...SAFE, ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"] });
   try { git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]); } catch { refuse(`${name} is not a commit here`, `fetch it (git fetch origin ${name.replace(/^origin\//u, "")}), or set SCREENS_BASE to the pull request's base`); }
   // a file the base does not hold is null; one it holds and that cannot be read refuses, never reading as none
   const show = file => {
@@ -241,7 +240,7 @@ function run(config, at, self, found, command) {
 
 // Where no config stands: every check is off, unless the base held one, which no pull request takes out.
 function off(at, named) {
-  if (named) refuse(`there is no config at ${at}`, `write it as core/tasks/screens.md, "What holds it", says, or run with no config named`);
+  if (named) refuse(`there is no config at ${at}`, `write it as core/kinds/screens.md, "What holds it", says, or run with no config named`);
   const held = baseOf()?.config(at);
   if (held) refuse(`${held} is gone, and ${process.env.SCREENS_BASE} holds it: no pull request takes the screen checks' config out`, `take it back as ${process.env.SCREENS_BASE} holds it (git checkout ${process.env.SCREENS_BASE} -- ${held}), with its row in core-manifest.md where the base had one`);
   console.log(`ok   no screen check is on here (${at} does not stand): each is off until the project names it`);

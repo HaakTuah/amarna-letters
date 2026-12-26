@@ -38,7 +38,7 @@ import { guardProcess } from "./revision.mjs";
 guardProcess();
 
 // (the openers the core's scripts write on purpose, each with no parameters: size.mjs, install.mjs and others
-// "::warning::" and "::error::", daily-try.mjs "::add-mask::", which only hides a value)
+// "::warning::" and "::error::")
 const OWN = /^::(?:error|warning|notice|add-mask)::/u;
 
 /** One line as a step's log is to read it: text alone, but one of the core's own openers (OWN) at its start behind
@@ -46,7 +46,8 @@ const OWN = /^::(?:error|warning|notice|add-mask)::/u;
  *  a failure's line with more than one mend's marker as defused() writes it. A check's own mend, between two of `mark`
  *  (own-mend.mjs), is passed on between two of `out`, where there is one (a printer below another), and else shown as
  *  "Mend: " and the mend, which is given to `field` where it stands as one (mend.mjs, asField), so it stands apart from the words. By default the mark is this
- *  process's own (markOf), as a script that prints what a script of the core below it said passes it on. */
+ *  process's own (markOf), as a script that prints what a script of the core below it said passes it on.
+ *  @param {(mend: string, shown: string) => void} [field] */
 export const asLogLine = (line, mark = markOf(), out = mark, field = () => {}) => {
   // (a line that is a check's own mend alone opens with the mark that opens its field, which stays for fields() below)
   const rest = mark && line.startsWith(mark) && !line.startsWith(`${mark}Mend: `) ? line.slice(mark.length) : line;
@@ -93,26 +94,42 @@ export function printedSync(cmd, args, { cwd, env, input = "ignore", outside = f
   return { ...r, status: null, error: Object.assign(new Error(`spawnSync ${said.path} ${said.code}`), { code: said.code, path: said.path, syscall: `spawnSync ${said.path}` }) };
 }
 
+// Only the wrapper knows whether it actually ran the command after "--".
+const SUITE_FAILED = Symbol("suite failed");
+
 // (each line of a stream written as it comes, the last one too where no line end follows it; the stream paused while
 // the log is behind; each line that says a mend counted in `mended`, the first kept)
 function lines(from, to, mark, out, mended) {
   let held = "";
-  const field = mendField();
+  const field = mendField(), prefix = mark + "::rules::", suite = mark + "::suite-failed::";
   // (a line as the log reads it, and after it, at the printer that writes the log, its mend's notice where there is one)
   const count = shown => { mended.count++; mended.first ||= shown; };
-  const log = l => {
-    const text = l.replace(/\r$/u, "");
+  const log = (l, end = "") => {
+    let text = l.replace(/\r$/u, "");
+    // The command may have left stderr without a final newline. Keep its last line as it stood.
+    if (mark && to === process.stderr && text.endsWith(suite)) {
+      mended.rules = mended.rules === undefined ? SUITE_FAILED : null;
+      text = text.slice(0, -suite.length).replace(/\r$/u, "");
+      if (!text) return "";
+      end = "";
+    }
+    // Only the check can send this record. One complete list, including an explicit empty
+    // one for a check that could not run. No record or conflicting records keep the fallback.
+    if (mark && to === process.stderr && text.startsWith(prefix)) {
+      mended.rules = mended.rules === undefined ? text.slice(prefix.length) : null;
+      return "";
+    }
     let notice = "";
     const line = asLogLine(text, mark, out, (mend, shown) => { notice = field(mend, shown); count(shown); });
     // (below another printer a mend is passed on, never shown here: counted as the line would show it, with no mark)
     if (out) asLogLine(text, mark, "", (mend, shown) => count(shown));
-    return notice ? `${line}\n${notice}` : line;
+    return (notice ? `${line}\n${notice}` : line) + end;
   };
   from.setEncoding("utf8");
   from.on("data", chunk => {
     const parts = (held + chunk).split("\n");
     held = parts.pop();
-    if (parts.length && !to.write(parts.map(l => `${log(l)}\n`).join(""))) { from.pause(); to.once("drain", () => from.resume()); }
+    if (parts.length && !to.write(parts.map(l => log(l, "\n")).join(""))) { from.pause(); to.once("drain", () => from.resume()); }
   });
   from.on("end", () => { if (held) to.write(log(held)); });
 }
@@ -129,7 +146,9 @@ function main(argv) {
   // (a mark of its own for the program, never one it could be told; the one this printer was given, if any, for what it
   // passes on; for a program that runs code the core did not write, none at all, so every opener it writes is text)
   const mark = outside ? "" : randomBytes(16).toString("hex"), given = markOf();
-  const child = spawn(cmd, args, { env: outside ? withoutMark() : { ...process.env, [MARK]: mark }, stdio: ["inherit", out, err, "ignore"], shell: false });
+  // This printer alone decides whether to give rules, even below an unmarked program.
+  const env = outside ? withoutMark() : { ...process.env, [MARK]: mark };
+  const child = spawn(cmd, args, { env: { ...env, CORE_LOCAL_RULES: "off" }, stdio: ["inherit", out, err, "ignore"], shell: false });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
   let unstarted = false;
   child.on("error", e => {
@@ -138,7 +157,7 @@ function main(argv) {
     else console.error(asLogLine(`${cmd} could not be started (${e.message}).`, ""));
     process.exitCode = e.code === "ENOENT" ? 127 : 126;
   });
-  const mended = { count: 0, first: "" };
+  const mended = { count: 0, first: "", rules: undefined };
   if (child.stdout) lines(child.stdout, process.stdout, mark, given, mended);
   if (child.stderr) lines(child.stderr, process.stderr, mark, given, mended);
   child.on("close", (code, signal) => {
@@ -151,7 +170,7 @@ function main(argv) {
       // them, unless the step reads its status itself)
       if (!code || outside || readStatus || isFile(2)) return;
       process.stderr.on("error", e => { if (e.code !== "EPIPE") throw e; });
-      const rule = await ruleOf(cmd, args);
+      const rule = await ruleOf(cmd, args, process.cwd(), mended.rules ?? null);
       if (rule) process.stderr.write(`${rule}\n${asLogLine(failedAbove(mended), "")}\n`);
     }));
   });
@@ -164,19 +183,20 @@ function main(argv) {
  *  log reads text alone (asLogLine, with no mark), since a slot a project's manifest fills is the project's text; else
  *  "". A lookup that fails says so on a line of its own and fails nothing more: the program's status still stands. A
  *  workflow's own step that runs no script, and a project's own check, give none. Where the script is the one wrapper,
- *  shape.mjs with --suite, the program after its "--" is read in its place: a test or a project's command it runs
- *  gives none, and the wrapper's own failure gives none either, since the status does not say which failed. A check
- *  that takes "--" of its own keeps its rules. The printer ends it with failedAbove. */
-export async function ruleOf(cmd, args, cwd = process.cwd()) {
+ *  shape.mjs with --suite, a lookup of the command alone (undefined) reads the program after "--" in its place.
+ *  A live run requests that lookup only on a marked suite failure. A test or project command gives none. A check
+ *  that takes "--" of its own keeps its rules. A check can send a marked list of the rules its failed parts hold.
+ *  The printer ends it with failedAbove. */
+export async function ruleOf(cmd, args, cwd = process.cwd(), rules) {
   const all = [cmd, ...args].map(String), script = all.find(a => /\.(?:mjs|cjs|js|sh)$/u.test(a));
   if (!script) return "";
-  // (what follows "--" is the program the wrapper runs, `shape.mjs <config> --suite <name> -- <command>`, whose status
-  // is the step's: its rule, never the wrapper's)
+  // A missing or conflicting report (null) belongs to the wrapper. Let fired keep its full set.
   const at = all.indexOf("--", all.indexOf(script));
-  if (at >= 0 && /(?:^|[\\/])shape\.mjs$/u.test(script) && all.slice(0, at).includes("--suite"))
-    return at + 1 < all.length ? ruleOf(all[at + 1], all.slice(at + 2), cwd) : "";
+  if ((rules === undefined || rules === SUITE_FAILED) && at >= 0 && /(?:^|[\\/])shape\.mjs$/u.test(script) && all.slice(0, at).includes("--suite"))
+    // The mark proves only this command ran. A nested wrapper receives no mark to say which part failed.
+    return at + 1 < all.length ? ruleOf(all[at + 1], all.slice(at + 2), cwd, rules === SUITE_FAILED ? null : undefined) : "";
   let text;
-  try { text = (await import("./rule.mjs")).fired(script, cwd); } catch (e) { text = `The rule this check holds could not be given (${e instanceof Error ? e.message : e}); rule.mjs beside the printer, run with --check and the check's path, gives it.`; }
+  try { text = (await import("./rule.mjs")).fired(script, cwd, rules); } catch (e) { text = `The rule this check holds could not be given (${e instanceof Error ? e.message : e}); rule.mjs beside the printer, run with --check and the check's path, gives it.`; }
   return text && text.split("\n").map(l => asLogLine(l, "")).join("\n");
 }
 
