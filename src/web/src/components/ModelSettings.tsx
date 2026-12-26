@@ -72,8 +72,8 @@ export function AnthropicKeyField(props: {
     <div className="setup-key">
       <h3 id="anthropic-key-title">Your Anthropic API key</h3>
       <p id="anthropic-key-help" className="muted">
-        Model calls go straight from this page to Anthropic. The game keeps your key only in memory. Enter it again if you reload or reopen the
-        page. Use a dedicated key with a spend limit set in the Anthropic Console.
+        Your browser sends this key directly to Anthropic for Claude requests, live or in batches. The game keeps your key only in memory.
+        Enter it again if you reload or reopen the page. Use a dedicated key with a spend limit set in the Anthropic Console.
       </p>
       <input
         ref={props.inputRef}
