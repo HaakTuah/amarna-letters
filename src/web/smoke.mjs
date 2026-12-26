@@ -147,14 +147,18 @@ async function namesClear(p, name) {
   }
 }
 
-// The timebar can appear while the renderer is still drawing the opening map in slices. Earlier name
+// The timebar can appear while the renderer is still drawing the map in slices. Earlier name
 // placements can precede even the cities. Wait for the last measured layer, the courts and a placement.
-async function openingDrawn(p) {
-  await p.waitForFunction(() => {
-    const life = performance.getEntriesByName("map:life").at(-1);
+async function mapDrawn(p, beforeHatti = null) {
+  await p.waitForFunction((before) => {
+    const layers = performance.getEntriesByName("map:life");
+    const life = layers.at(-1);
     const names = performance.getEntriesByName("map:names").at(-1);
+    // The remounted god view (papyrus) can finish after the snapshot. The switch to Hatti (clay)
+    // reaches the margin only after the last life slice. The courts can reuse their markup (svg-renderer.ts).
+    if (before !== null && (layers.length <= before || !document.querySelector('.mapview[data-medium="clay"]'))) return false;
     return life && names && names.startTime >= life.startTime + life.duration && document.querySelector('[data-layer="courts"] > *') !== null;
-  }, null, { timeout: 15000 });
+  }, beforeHatti, { timeout: 15000 });
 }
 
 async function playSeason(p, name) {
@@ -173,7 +177,7 @@ async function watch(viewport, name) {
   await browserStep(`${name}, load the landing page`, () => p.goto(root));
   await beginScriptGame(p, { name });
   await browserStep(`${name}, wait for the opening timebar`, () => p.waitForSelector(".game .timebar", { timeout: 60000 }));
-  await browserStep(`${name}, wait for the opening map's courts and name placement after map:life`, () => openingDrawn(p));
+  await browserStep(`${name}, wait for the opening map's courts and name placement after map:life`, () => mapDrawn(p));
   await browserStep(`${name}, take the opening screenshot`, () => shot(p, `${name}-start`));
   await namesClear(p, `${name}, the opening`);
   // Part D: the season's ground lies under the realms' colours, and both under the relief, so no border is drawn over by it.
@@ -237,7 +241,9 @@ async function watch(viewport, name) {
   await p.waitForSelector(".game .timebar", { timeout: 5000 });
   report.push(`${name}: the error screen showed a planted error and went back to the game`);
   // Whose eyes: one king's view.
-  await p.selectOption(".viewsel", "Hatti");
+  const beforeHatti = await browserStep(`${name}, read map:life before Hatti`, () => p.evaluate(() => performance.getEntriesByName("map:life").length));
+  await browserStep(`${name}, select Hatti in Whose eyes`, () => p.selectOption(".viewsel", "Hatti"));
+  await browserStep(`${name}, wait for Hatti's courts and fresh name placement after recovery`, () => mapDrawn(p, beforeHatti));
   // A seat's view too: its news, its ghosts and its believed people drawn (item 11c++).
   await namesClear(p, `${name}, Hatti's view`);
   await p.getByRole("button", { name: "Inbox", exact: true }).click();
