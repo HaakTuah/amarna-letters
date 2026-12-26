@@ -18,6 +18,7 @@ import { leadsOut, parseBounded } from "./guards.mjs";
 import { MIB, readOwn } from "./own-read.mjs";
 import { own } from "./own-mend.mjs";
 import { lockFaults, npmrcOthers } from "./packages.mjs";
+import { addWorktree, recordScratch, removeOwnedScratch, removeWorktree } from "./remove-worktree.mjs";
 import { guardProcess } from "./revision.mjs";
 guardProcess();
 
@@ -28,7 +29,9 @@ export const KEPT = ["PATH", "LANG", "LC_ALL", "TZ", "SYSTEMROOT", "COMSPEC", "P
 /** A command given to the reading: one line, no control character, bounded. */
 export const COMMAND = /^[^\p{Cc}]{1,1000}$/u;
 
-const git = (dir, args) => gitExec(args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
+// Use the same objects as the reader for the base command, detached checkout and Git inside the check.
+const originalObjects = env => ({ ...env, GIT_NO_REPLACE_OBJECTS: "1" });
+const git = (dir, args) => gitExec(args, { cwd: dir, env: originalObjects(process.env), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28 });
 
 /** The quick check an AGENTS.md names (the text in backticks after "the *quick check*:"), or null. */
 export const quickCheckOf = text => /the \*quick check\*: `([^`]+)`/u.exec(String(text ?? ""))?.[1] ?? null;
@@ -57,7 +60,7 @@ const LOCK_MAX = 64 * MIB;
 /** One install, at most. */
 export const INSTALL_LIMIT = 10 * 60 * 1000;
 
-/** Thrown where a commit's packages cannot be installed: the replay is not read, since its checks would fail for that. */
+/** Installation or safe cleanup failed. The replay is unread, so neither failure counts as a failed check. */
 export class Unprepared extends Error {}
 
 /** What keeps the install of the package folder `folder` of the worktree at `at` from running, as install.mjs holds
@@ -108,19 +111,31 @@ export function installIn(at, home, from = process.env) {
   }
 }
 
-/** One run of `command` on commit `sha` of the clone at `dir`, in a detached worktree of its own that is removed after,
- *  its packages installed first (installIn, which throws Unprepared): [{ conclusion }], "success" where it ended with
+/** One run of `command` on commit `sha` of the clone at `dir`, in a temporary detached worktree,
+ *  its packages installed first. Unprepared leaves the replay unread on installation failure or if cleanup cannot
+ *  safely remove its worktree, which is left for recovery. Returns [{ conclusion }], "success" where it ended with
  *  0, else "failure", as checksOn reads a commit's check runs. */
 export function checkRun(dir, sha, command) {
-  const at = fs.mkdtempSync(path.join(os.tmpdir(), "replay-run-")), home = fs.mkdtempSync(path.join(os.tmpdir(), "replay-home-"));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "replay-run-"));
+  const at = path.join(scratch, "tree"), home = path.join(scratch, "home");
+  const copies = [], made = new Map();
+  let problem, unprepared;
+  let conclusion = "failure";
   try {
-    git(dir, ["worktree", "add", "--detach", "--quiet", at, sha]);
+    addWorktree(copies, dir, at, sha, originalObjects(process.env));
+    fs.mkdirSync(home);
+    recordScratch(made, home);
     installIn(at, home);
-    const r = spawnSync(command, { cwd: at, shell: true, stdio: "ignore", timeout: RUN_LIMIT, env: runEnv(home) });
-    return [{ conclusion: !r.error && r.status === 0 ? "success" : "failure" }];
-  } catch (e) { if (e instanceof Unprepared) throw e; return [{ conclusion: "failure" }]; } finally {
-    try { git(dir, ["worktree", "remove", "--force", at]); } catch { /* (removed below, and pruned) */ }
-    for (const made of [at, home]) fs.rmSync(made, { recursive: true, force: true });
-    try { git(dir, ["worktree", "prune"]); } catch { /* (nothing to prune) */ }
+    const r = spawnSync(command, { cwd: at, shell: true, stdio: "ignore", timeout: RUN_LIMIT, env: originalObjects(runEnv(home)) });
+    if (!r.error && r.status === 0) conclusion = "success";
+  } catch (e) { if (e instanceof Unprepared) unprepared = e; } finally {
+    if (copies.length) problem = removeWorktree(copies[0]);
+    problem ??= removeOwnedScratch(scratch, copies[0], { made });
   }
+  if (unprepared) {
+    if (problem) console.error(`FAIL ${problem}`);
+    throw unprepared;
+  }
+  if (problem) throw new Unprepared(problem);
+  return [{ conclusion }];
 }

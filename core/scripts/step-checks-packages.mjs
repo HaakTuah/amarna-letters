@@ -4,9 +4,10 @@
 // step names the ones it needs, none runs by itself. It reads only. Node's own modules and git only.
 import { copyAt } from "./workflow-calls.mjs";
 import { licenceConfig } from "./check-configs.mjs";
-import { releaseAge, WAIT } from "./licences.mjs";
-import { addressFaults, audits, codeOf, covers, pinFault, pinRead, servedIn, unauditedIn } from "./licence-scan.mjs";
+import { releaseAge, scanPathsFault, WAIT } from "./licences.mjs";
+import { addressFaults, audits, codeOf, covers, pinFault, pinRead, servedIn, trackedDigests, unauditedIn } from "./licence-scan.mjs";
 import { MODEL, WEIGHTS, coversWeights, modelFaults } from "./licence-models.mjs";
+import { trackedIn } from "./licence-locks.mjs";
 import { npmPackages, offRegistry } from "./lookup.mjs";
 import { shown } from "./step-checks.mjs";
 
@@ -75,17 +76,28 @@ export function fetchesHeld(p) {
 // Each address of a model's weights a file the scan reads writes out that the scan would fail or report, as its own
 // reader says (licence-scan.mjs's addressFaults; #485).
 function addressAsks(p, config, read) {
-  return read.files.flatMap(f => addressFaults(read.entries, config.audit, f, textOf(p, f), servedIn(config.scan, f)).map(a => shown(a.said)));
+  return read.files.flatMap(f => addressFaults(read.entries, config.audit, f, p.read(f), servedIn(config.scan, f)).map(a => shown(a.said)));
 }
 
 // The files of a model's weights the scan reads that no entry of kind "model", nor the owner's own, covers, each such
 // entry that lacks what licence-models.mjs asks of it (its version, publisher and digest), and each address
 // addressAsks reads (#485): the licence check reports what a pull request's base held so, and fails the rest.
 export function weightsHeld(p) {
-  const config = jsonAt(p, licenceConfig(p)), read = config && scanOf(p, config);
+  const configPath = licenceConfig(p), config = jsonAt(p, configPath);
+  const fault = scanPathsFault(config?.scan);
+  if (fault) return `In \`${shown(configPath)}\`, ${fault}`;
+  const read = config && scanOf(p, config);
   if (!read) return null;
   const models = read.entries.filter(coversWeights);
-  const asks = [...read.files.filter(f => WEIGHTS.test(f) && !read.entries.some(e => coversWeights(e) && covers(e, f))).map(f => `\`${shown(f)}\` holds a model's weights that no entry of "kind": "${MODEL}", nor the owner's own, covers`),
+  // project() lists untracked files too. Only tracked files have an index blob to compare.
+  let tracked;
+  const asks = [...read.files.filter(f => WEIGHTS.test(f)).flatMap(f => {
+    const covering = models.filter(e => covers(e, f));
+    if (!covering.length) return [`\`${shown(f)}\` holds a model's weights that no entry of "kind": "${MODEL}", nor the owner's own, covers`];
+    tracked ??= new Set(trackedIn(p.root) ?? read.files);
+    if (!tracked.has(f)) return [];
+    return trackedDigests(p.root, config.audit, f, covering).map(fault => shown(fault.message));
+  }),
     ...models.flatMap(e => modelFaults(config.audit, e).map(m => shown(m))), ...addressAsks(p, config, read)];
   return asks.length ? `Each of a model's weights is named in \`${shown(config.audit)}\` by an entry of "kind": "${MODEL}" with its "version", "publisher" and "digest" (the weights' SHA-256), in "files" where the project tracks them, "fetched": true where the product fetches them when it runs ("fetched": false where only a tool, a test or a benchmark does), with the "address" a file writes out for them, at the publisher's revision, or, for weights the owner made, by the owner's own entry, "kind": "own", with the "address" and "digest" of those fetched; write or mend each in a pull request of its own: ${asks.slice(0, 20).join("; ")}${asks.length > 20 ? `; and ${asks.length - 20} more, which the licence check prints` : ""}.` : null;
 }

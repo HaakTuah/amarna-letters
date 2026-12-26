@@ -2,12 +2,11 @@
 
 Read at the start of every task.
 
-1. Once the work is done, its reviews and its merge: `tasks/reviews.md`, "Review in the background"; the line ready
-   pull requests merge in: `tasks/hosts.md`.
+1. For reviews and merge see `tasks/reviews.md`, "Review in the background". Ready PR order follows `tasks/hosts.md`.
 2. **The next task** goes on while this one is reviewed, save under an orchestrator; no lane is stacked on another's.
-3. **Lanes beside the main lane:** independent work in different files from every open lane, with no shared
-   measurement and no waiting on another's result; save *one at a time*, merged in order (`tasks/planning.md`).
-   - Claim a lane with a draft PR from a fresh branch off `main`, after checking the open PRs.
+3. **Lanes beside the main lane:** Check open PRs, then claim each by draft PR from a fresh branch
+   off `main`. Keep *one at a time* merge order (`tasks/planning.md`). Nothing changes it.
+   Reason: shared edits collide. Held in part by `scripts/look.mjs`.
 4. **The polish lane,** where people use the project through a screen: what makes it feel finished without changing
    what it does (glitches, layout, tap targets, contrast, reduced motion, wording, console errors, slow spots), beside
    the main lane and never ahead of it.
@@ -25,7 +24,7 @@ device to stop its agents and deletes to let them go on.
 - Started task by task, stop when your task is merged, saying in your last message what merged and what is next (with
   no orchestrator, also that it can be archived); otherwise carry on with the next task.
 - Before that message, on a machine that outlives the session, clean up what you made: push what later work needs,
-  stop what you started, and remove your own worktree or clone, scratch files and local branches, save what holds
+  stop what you started, and remove your worktree or clone, scratch files and local branches, save what holds
   anything uncommitted or unpushed, which you push or leave and name in the message.
 - A session runs the *quick check* before its first change, save where the manifest's row *test system* names a system
   other than its own (`tasks/tests.md`, "Tests are asked only where they can run"); any failure there is a bug outside
@@ -36,18 +35,18 @@ device to stop its agents and deletes to let them go on.
   builder its PR's description and newest `Next:`. The one condition that changes it: where
   `core/scripts/session-cost.mjs --context` says to hand over, or one that condensed several times cannot pick up from
   its hand-off, it stops at its next passed gate (a builder's: checks green, a review answered; an orchestrator's: a
-  wake's end), its hand-off current, for a fresh one. It does not mean it stops mid-step, nor that a builder no
-  orchestrator started stops. Reason: each fresh start costs more than condensing. Held, in part, by the kit's
+  wake's end), its hand-off current, for a fresh one. It does not mean that a builder no orchestrator started
+  stops. Reason: each fresh start costs more than condensing. Held, in part, by the kit's
   settings and `session-cost.mjs`.
 - A builder no orchestrator started, and the orchestrator on every wake, first syncs the core where it has moved
   (`core/scripts/core-moved.mjs --dry`, then `core/scripts/sync.mjs` and each step and difference it reports), between
-  tasks, a floor change at once (`tasks/planning.md`); where checks cost money, not on a day a sync PR was already
+  tasks, a floor change at once (`tasks/planning.md`); where checks cost money, not on a day a sync PR was
   opened. Then both read what reviews left after a merge (`tasks/reviews.md`, point 2), and take up a check failed on
-  `main`'s newest commit that no running session owns (`tasks/tests.md`).
+  `main`'s newest commit that no running session owns (`tasks/test-runs.md`).
 
 ## Git and GitHub
 
-The calls from a cloud session: `tasks/github-calls.md`.
+For cloud calls and builder writes see `tasks/github-calls.md`.
 
 - **Work from `main`:** each task on a branch of its own with a PR into `main` (floor rule 12).
 - A PR's headings, the line `scripts/session-cost.mjs` prints that ends it above its attribution line, and the mark an

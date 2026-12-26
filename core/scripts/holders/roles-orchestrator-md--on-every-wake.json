@@ -9,6 +9,10 @@
     "#1106",
     "#1180",
     "#2322",
-    "#2356"
-  ]
+    "#2356",
+    "#2682",
+    "#3063"
+  ],
+  "moment": "start",
+  "noCheck": "a public check cannot inspect private notes or tell which of them a session treated as work"
 }

@@ -1,3 +1,6 @@
+// Last line: yes. No later check compares the description's archive keys or placeholders with these lists.
+// Done: report an archive key absent from the head's archive or a placeholder left in the forms read below.
+//
 // What a description names that its head does not hold ("No description left untrue" in roles/shared/how-to-work.md;
 // #1136), the part of that rule's breach a script reads exactly: an archive key the head's archive does not hold, and a
 // placeholder left in. pr-description.mjs, beside this file, says what the check asks as a whole, runs this one and
@@ -20,6 +23,7 @@
 //
 //   import { headMends, headOf, keysAt } from "./pr-head.mjs";
 import { items } from "./archive.mjs";
+import { codeSpans } from "./guards.mjs";
 import { realFiles, regular, shown } from "./reading.mjs";
 import { own as ownMend } from "./own-mend.mjs";
 
@@ -37,24 +41,72 @@ const CAPS = new RegExp(PLACEHOLDERS.filter(p => p === p.toUpperCase()).map(p =>
 // (the blanks before a list mark and those after it never overlap, so a long line of blanks is read in one pass)
 const ADDED = /(?:^\s*(?:(?:[-*+]|\d+[.)])\s+)?|[([<:]\s*)(to\s+be\s+added)\b/giu;
 
+// One opening mark of each kind at a time, outside code marks.
+export const DOUBLE_QUOTE = /"[^"]*"|“[^“”]*”|«[^«»]*»|„[^„“”]*[“”]/gu;
+
+function column(gap, start = 0) {
+  for (const c of gap) start += c === "\t" ? 4 - start % 4 : 1;
+  return start;
+}
+
+// Code indentation is relative to the containing item. Remember each content column until
+// indentation returns to its parent. Each marker is pushed and popped at most once.
+function listLine(text, state) {
+  const { margins } = state;
+  if (!text.trim()) return null;
+  const indent = column(/^[ \t]*/u.exec(text)[0]);
+  while (indent < margins.at(-1)) { margins.pop(); state.fence = null; }
+  if (indent >= margins.at(-1) + 4) return null;
+  const line = text.trimStart();
+  if (state.fence) return { line };
+  const item = /^([-*+]|\d{1,9}[.)])([ \t]+)/u.exec(line);
+  if (!item) return { line };
+  const marker = indent + item[1].length, content = column(item[2], marker);
+  if (content > marker + 4) { margins.push(marker + 1); return null; }
+  margins.push(content);
+  return { line: line.slice(item[0].length), item: true };
+}
+
+// A fence in a list ends at its closing mark or the end of the item. The line readers
+// that take no wrapped text still recognise fences at the description margin alone.
+function block(raw, state) {
+  const part = state.margins && !state.comment ? listLine(raw, state) : { line: raw };
+  if (!part) return null;
+  const open = /^ {0,3}(`{3,}|~{3,})/u.exec(part.line);
+  if (state.fence) {
+    if (open && open[1][0] === state.fence[0] && open[1].length >= state.fence.length && !part.line.slice(open[0].length).trim()) state.fence = null;
+    return null;
+  }
+  if (!open || state.comment) return part;
+  state.fence = open[1];
+  return null;
+}
+
 // The description's lines, each with its number and its text, with what is not read taken out (`text`) and, besides,
 // what stands in code marks (`prose`): a fenced block's lines have no prose. A quoted line is left out whole. Each line
-// is read in one pass, so no text makes the check slow.
-function linesOf(body) {
-  const out = [], state = { comment: false }, lines = (typeof body === "string" ? body : "").split(/\r\n|\r|\n/u), closes = [];
+// is read in one pass, so no text makes the check slow. Given a test for code spans, leave in text only spans it
+// accepts (the file names and command pr-figures.mjs reads), marking each other one so its neighbours stay apart.
+// In wrapped text, read indentation relative to the list item and leave quotes for matching across soft wraps.
+export function linesOf(body, keep = null, { wrapped = false } = {}) {
+  const state = { comment: false, fence: null, margins: wrapped ? [0] : null };
+  const out = [], lines = (typeof body === "string" ? body : "").split(/\r\n|\r|\n/u), closes = [];
   // (whether a "-->" stands on a later line of the same paragraph, before the next blank line)
   for (let i = lines.length - 1, next = false; i >= 0; i--) { closes[i] = next; next = lines[i].trim() !== "" && (next || lines[i].includes("-->")); }
-  let fence = null;
   for (const [i, raw] of lines.entries()) {
-    const open = /^ {0,3}(`{3,}|~{3,})/u.exec(raw);
-    if (fence) { if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !raw.slice(open[0].length).trim()) fence = null; out.push({ at: i + 1, text: raw, prose: "" }); continue; }
-    if (open && !state.comment) { fence = open[1]; out.push({ at: i + 1, text: raw, prose: "" }); continue; }
-    const { line, bare, code } = marked(raw, state, closes[i]);
+    const part = block(raw, state);
+    if (!part) { out.push({ at: i + 1, text: raw, prose: "" }); continue; }
+    const { line, bare, code } = marked(part.line, state, closes[i]);
     if (/^\s*>/u.test(line)) continue;
-    // (what stands in double quotes, "…", “…”, «…» or „…“, outside code marks, so that a description in another language
-    // quotes as its own does; one opening mark of each kind is read at a time)
-    const quotes = [...bare.matchAll(/"[^"]*"|“[^“”]*”|«[^«»]*»|„[^„“”]*[“”]/gu)].map(m => [m.index, m.index + m[0].length]);
-    out.push({ at: i + 1, text: cut(line, quotes), prose: cut(line, [...quotes, ...code]) });
+    const quotes = [...bare.matchAll(DOUBLE_QUOTE)].map(m => [m.index, m.index + m[0].length]);
+    const prose = cut(line, [...quotes, ...code]);
+    if (wrapped) {
+      // Keep the original indent and list marker for the heading check alone.
+      const prefix = raw.slice(0, raw.length - part.line.length);
+      out.push({ at: i + 1, item: part.item, text: cut(line, code, "|"), prose: prefix + prose });
+    } else {
+      const hidden = keep ? [...quotes, ...code.filter(([a, b]) => !keep(line.slice(a, b)))] : quotes;
+      out.push({ at: i + 1, text: cut(line, hidden, keep ? "|" : " "), prose });
+    }
   }
   return out;
 }
@@ -65,7 +117,7 @@ function linesOf(body) {
 // length or is only text. A "<!--" opens a comment where it opens the line, or where a "-->" closes it on this line or
 // a later one of its paragraph (`closes`); elsewhere it is only text, which shows.
 function marked(raw, state, closes) {
-  const runs = spans(raw), code = [], lead = /^ {0,3}(?=<!--)/u.exec(raw)?.[0].length ?? -1, last = raw.lastIndexOf("-->");
+  const runs = codeSpans(raw), code = [], lead = /^ {0,3}(?=<!--)/u.exec(raw)?.[0].length ?? -1, last = raw.lastIndexOf("-->");
   let line = "", bare = "", r = 0, at = 0, opener = -1;
   while (at < raw.length) {
     if (state.comment) { const end = raw.indexOf("-->", at); if (end < 0) break; state.comment = false; line += " "; bare += " "; at = end + 3; continue; }
@@ -85,18 +137,10 @@ function marked(raw, state, closes) {
   return { line, bare, code };
 }
 
-// The runs of backticks of a line, each { at, n, end }: where a code span it opens ends, after the next run of the same
-// length, or, where none follows, the end of the run itself, which is then only text. Read once, from the line's end.
-function spans(raw) {
-  const runs = [...raw.matchAll(/`+/gu)].map(m => ({ at: m.index, n: m[0].length })), after = new Map();
-  for (const run of runs.toReversed()) { run.end = (after.get(run.n) ?? run.at) + run.n; after.set(run.n, run.at); }
-  return runs;
-}
-
-// A line with each range of it ([from, to]) put as one blank; a range inside another goes with it.
-function cut(line, ranges) {
+// A line with each range of it ([from, to]) put as one blank or the given mark. A range inside another goes with it.
+function cut(line, ranges, mark = " ") {
   let out = "", at = 0;
-  for (const [from, to] of ranges.toSorted((x, y) => x[0] - y[0])) if (from >= at) { out += `${line.slice(at, from)} `; at = to; }
+  for (const [from, to] of ranges.toSorted((x, y) => x[0] - y[0])) if (from >= at) { out += `${line.slice(at, from)}${mark}`; at = to; }
   return out + line.slice(at);
 }
 

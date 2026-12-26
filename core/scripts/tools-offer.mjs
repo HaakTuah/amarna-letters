@@ -1,4 +1,4 @@
-// What the core offers one agent tool, it offers each (tasks/tools.md, "What the core offers one tool, it offers each";
+// What the core offers one agent tool, it offers each (core-changes/tools.md, "What the core offers one tool, it offers each";
 // #467): the table, in whichever file of tasks/ or core-changes/ holds it and one alone (PLACE; #692, point 5), has a
 // row for each thing the core offers and a column for each tool of the list
 // (staged-tools.json, beside this file), and each cell says one of three: "carried: " and the file that carries it,
@@ -11,12 +11,16 @@
 // hook script (holders.mjs's HOOKS), and each file the core holds in a tool's folder, named by itself or by the template
 // that writes it, a skill of a module (core-owned.mjs, SKILLS) by kit-skills.mjs; and a part a column's heading names that does not say how the tool is asked for a review by each way,
 // in the order of tasks/reviews.md, point 1 (WAYS; #397); and a part of tasks/ways.md, a way of running sessions, out
-// of the form ways.mjs reads (tasks/ways.md, "A way of running sessions has a part of its own"). With --open it asks gh, as the account it answers for,
-// whether each issue a "not yet" names is open, and fails one that is not; where gh cannot answer, it says so and fails nothing for it. The table's
-// file and each tool's part are read with what a trial's setup moved of them to the hidden place (hidden.mjs). The core's own repository
-// alone, run by its tests workflow. Git, gh and Node's own modules.
+// of the form ways.mjs reads (tasks/ways.md, "A way of running sessions has a part of its own").
+// Last line: yes
+// Done: reject a missing or duplicate table, missing tool columns, empty or malformed cells, "not yet" without
+// an issue, missing named files, unlisted tool files, missing required dates, missing or misordered review labels
+// and an unreadable or malformed ways module. With --open, reject "not yet" issues gh confirms closed
+// and report unreadable issue states without failing for them.
+// The table's file and each tool's part are read with what a trial's setup moved of them to the hidden place
+// (hidden.mjs). The core's own repository alone, run by its tests workflow. Git, gh and Node's own modules.
 //
-//   node scripts/tools-offer.mjs [--open]
+//   node scripts/tools-offer.mjs [--open] [--gaps]  (--gaps lists unfinished offers and dated limits for review)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +30,7 @@ import { HOOKS } from "./holders.mjs";
 import { FILES, TEMPLATES } from "./kit-files.mjs";
 import { ENTRY_FILES } from "./rule-files.mjs";
 import { MODULE as WAYS_MODULE, readWays } from "./ways.mjs";
-import { asText, parseBounded } from "./guards.mjs";
+import { asText, parseBounded, reportRules } from "./guards.mjs";
 import { guard } from "./mend.mjs";
 import { HIDDEN, filesWithHidden, mirrored, readWithHidden } from "./hidden.mjs";
 import { coreText } from "./own-read.mjs";
@@ -58,13 +62,15 @@ const DAY = String.raw`\d{1,2}\s+(?:January|February|March|April|May|June|July|A
 const FORMS = [/^carried: \S.*$/u, new RegExp(String.raw`^cannot: \S.*, read ${DAY}$`, "u"), /^not yet(?:: #\d+)?$/u];
 const ISSUES = /^Its issue for what is not yet carried$/u;
 const MAP = /^The map of the tiers/u;
-// The rows whose carried cell names a file that holds a dated line: a session of its own (tasks/tools.md, "Each tool's
-// part says whether it starts a session of its own"; #492) and the point a session condenses at (#2147, point 3;
-// #2155). The line, its label as a list item's lead or at a paragraph's start, says, before the next item, paragraph or
-// heading, the day its documentation was read; `says`, what the mend asks it to say.
+// The rows whose carried cell names a file that holds a dated line: a session of its own (core-changes/tools.md, "Each tool's
+// part says whether it starts a session of its own"; #492), the point a session condenses at (#2147, point 3; #2155)
+// and the helper its adviser starts to read a page for a session whose network refused it (tasks/ways.md; #2306). The
+// line, its label as a list item's lead or at a paragraph's start, says, before the next item, paragraph or heading,
+// the day its documentation was read; `says`, what the mend asks it to say.
 const DATED = [
   { row: /^Starts a session of its own/u, label: "Starts a session:", says: "whether and how a session of the tool starts a session of its own and whether that one goes on once its starter is archived" },
   { row: /^The point a session condenses at/u, label: "Condenses at:", says: "whether a project can set the point a session of the tool condenses at, and how, and whether the session is given its hand-off again after each condense" },
+  { row: /^The helper its adviser starts to read a page/u, label: "Reads a page for another session:", says: "which helper of the tool holds no tool but a read of the web, how the adviser starts it and how a session tells that it holds no other tool" },
 ];
 const dated = (text, label) => {
   const lead = String.raw`\*${label}\*`, leads = [new RegExp(String.raw`^[ \t]*- ${lead}`, "mu"), new RegExp(String.raw`(?:^|\n[ \t]*\n)[ \t]*${lead}`, "u")];
@@ -139,8 +145,8 @@ function carriedWrong({ root, what, cell, where, read }) {
 export function wrong({ root = ROOT, tools, tracked, isOpen = () => null, read = f => readWithHidden(root, f), files = tableFiles(shown(tracked), read), file = files[0] ?? null, text = file === null ? "" : read(file) }) {
   const home = file ?? "tasks/ or core-changes/";
   const t = table(text);
-  if (!t) return { wrong: [ownMend`${file === null ? "No file of tasks/ or core-changes/ holds a" : `${file} holds no`} table whose first heading is "What the core offers". Mend: put back the table of "What the core offers one tool, it offers each", a row for each thing the core offers and a column for each tool of scripts/staged-tools.json, in the file of tasks/ or core-changes/ that holds that rule, a file git tracks (\`git add\` a new one)`], unread: [] };
-  const out = [], unread = [], named = new Set();
+  if (!t) return { wrong: [ownMend`${file === null ? "No file of tasks/ or core-changes/ holds a" : `${file} holds no`} table whose first heading is "What the core offers". Mend: put back the table of "What the core offers one tool, it offers each", a row for each thing the core offers and a column for each tool of scripts/staged-tools.json, in the file of tasks/ or core-changes/ that holds that rule, a file git tracks (\`git add\` a new one)`], unread: [], gaps: [] };
+  const out = [], unread = [], gaps = [], named = new Set();
   if (files.length > 1) out.push(ownMend`The table "What the core offers" stands in ${files.join(" and ")}, and this check reads the first alone. Mend: keep the table in one file, the one that holds the rule "What the core offers one tool, it offers each", and take it out of the others`);
   for (const name of tools.filter(n => !t.tools.some(x => x.name === n))) out.push(ownMend`${home}: the tool ${name}, of scripts/staged-tools.json, has no column in the table. Mend: add its column, its part in the heading ("${name} (\`tools/<its part>.md\`)"), and fill each cell as carried, cannot or not yet`);
   for (const x of t.tools) if (x.part) {
@@ -148,24 +154,26 @@ export function wrong({ root = ROOT, tools, tracked, isOpen = () => null, read =
     if (!stands(root, x.part, true)) out.push(ownMend`${home}: the column ${x.name} names its part ${x.part}, which is no file in the repository. Mend: name in the heading the tool's part as it stands under tools/`);
     else out.push(...ways(x.part, read(x.part)));
   }
+  let malformed = 0;
   for (const r of t.rows) r.cells.forEach((cell, i) => {
     const where = `${home}, the row "${r.what}", the column ${t.tools[i].name}`;
     for (const m of cell.matchAll(/`([^`]+)`/gu)) named.add(m[1]);
-    if (!cell) { out.push(ownMend`${where} is empty. Mend: write "carried: " and the file that carries it, "cannot: <the page of its documentation>, read <the day>", or "not yet: #<an open issue>"`); return; }
-    if (!FORMS.some(f => f.test(cell))) { out.push(ownMend`${where} says "${cell}", in none of the three forms. Mend: write "carried: " and the file that carries it, "cannot: <the page of its documentation>, read <the day, as 18 November 2026>", or "not yet: #<an open issue>"`); return; }
+    if (!cell) { malformed++; out.push(ownMend`${where} is empty. Mend: write "carried: " and the file that carries it, "cannot: <the page of its documentation>, read <the day>", or "not yet: #<an open issue>"`); return; }
+    if (!FORMS.some(f => f.test(cell))) { malformed++; out.push(ownMend`${where} says "${cell}", in none of the three forms. Mend: write "carried: " and the file that carries it, "cannot: <the page of its documentation>, read <the day, as 18 November 2026>", or "not yet: #<an open issue>"`); return; }
     if (cell.startsWith("carried")) out.push(...carriedWrong({ root, what: r.what, cell, where, read }));
     let n = /^not yet: #(\d+)$/u.exec(cell)?.[1];
     if (cell === "not yet") {
       n = /^#(\d+)$/u.exec(t.tools[i].issue)?.[1];
       if (!n) { out.push(ownMend`${where} says "not yet", and the column's cell in the row "Its issue for what is not yet carried" names no issue. Mend: write there "#<the open issue that carries what this column has not yet>", filing one where none does, or name one in the cell as "not yet: #<n>"`); return; }
     }
+    if (!cell.startsWith("carried")) gaps.push(`${t.tools[i].name}: ${r.what} — ${n ? "not yet: #" + n : cell}`);
     if (n) { const open = isOpen(Number(n)); if (open === false) out.push(ownMend`${where} names #${n}, which is not open. Mend: carry it or write the tool cannot, or name the open issue that takes it, filing one where none does`); else if (open === null) unread.push(n); }
   });
   let waysText = null;
   try { waysText = read(WAYS_MODULE); } catch { out.push(ownMend`${WAYS_MODULE} cannot be read. Mend: put back the module of the ways of running sessions, a part for each way`); }
   if (waysText !== null) out.push(...readWays(waysText).problems);
   for (const f of toolFiles(root, tracked).filter(f => !f.by.some(b => named.has(b)))) out.push(ownMend`${f.file} is a file of a tool's own that no cell of the table in ${home} names. Mend: name it in the cell of the row it carries, or add the row for what it offers and fill that row for each tool`);
-  return { wrong: out, unread: [...new Set(unread)] };
+  return { wrong: out, malformed, unread: [...new Set(unread)], gaps };
 }
 
 const gitFiles = root => gitExec(["-C", root, "ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
@@ -176,8 +184,16 @@ const ghOpen = n => { try { return openFrom(execFileSync("gh", ["api", `repos/{o
 
 if (guard(import.meta.url)) {
   const tools = parseBounded(coreText("scripts/staged-tools.json")).tools;
-  const r = wrong({ tools, tracked: gitFiles(ROOT), isOpen: process.argv.includes("--open") ? ghOpen : () => null });
-  console.log(`The table of what the core offers each tool: ${tools.length} tools, ${r.wrong.length} wrong${r.unread.length && process.argv.includes("--open") ? `; gh could not say whether ${r.unread.map(n => `#${n}`).join(", ")} ${r.unread.length > 1 ? "are" : "is"} open, so nothing fails for ${r.unread.length > 1 ? "them" : "it"}` : ""}.`);
+  const open = process.argv.includes("--open");
+  const r = wrong({ tools, tracked: gitFiles(ROOT), isOpen: open ? ghOpen : () => null });
+  console.log(`The table of what the core offers each tool: ${tools.length} tools, ${r.wrong.length} wrong${r.unread.length && open ? `; gh could not say whether ${r.unread.map(n => `#${n}`).join(", ")} ${r.unread.length > 1 ? "are" : "is"} open, so nothing fails for ${r.unread.length > 1 ? "them" : "it"}` : ""}.`);
+  if (process.argv.includes("--gaps")) for (const line of r.gaps) console.log(asText(line));
   for (const w of r.wrong) console.log(asText(`FAIL ${w}`)); // (as text alone: a file's name in it is the pull request's; #1348)
-  if (r.wrong.length) process.exitCode = 1;
+  if (r.wrong.length) {
+    process.exitCode = 1;
+    // Only the table rule sets the cell forms. Keep every rule for mixed or incomplete checks.
+    if (r.malformed === r.wrong.length && !(open && r.unread.length)) {
+      reportRules(["core-changes/tools.md: What the core offers one tool, it offers each"]);
+    }
+  }
 }

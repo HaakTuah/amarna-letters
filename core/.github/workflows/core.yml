@@ -1,5 +1,5 @@
 # The copy of the core ("How a project takes the core" in README.md, points 1 and 5), for every project that takes it:
-# fails a change whose copy (core/, or the path its core-manifest.md's "Core:" line names: tasks/repositories.md) is not
+# fails a change whose copy (core/, or the path its core-manifest.md's "Core:" line names: kinds/repositories.md) is not
 # this repository, whole and unchanged, at the commit its core-manifest.md pins (a folder, compared as scripts/copy-tree.mjs compares: core archive 201), whose pin, or the pin of a call to one of its
 # workflows, is not a commit of this repository's main (so what a project takes passed the core's reviews; floor rule 8;
 # the call to this workflow itself: scripts/pure-sync.mjs), or whose calls to the core's workflows are pinned to a
@@ -28,6 +28,9 @@
 # after all, on a checkout from which it first takes every file git does not know.
 # One job bills one runner's minutes where four or five did (#377); with no such input it runs its own check alone, as
 # before.
+# Last line: yes. Later steps run the copy's scripts on the strength of this check.
+# Done: stop those steps unless the copy matches the pinned tree and the manifest, workflow calls and any
+# library and floor copy pass the checks above.
 name: core
 
 on:
@@ -157,7 +160,7 @@ jobs:
           fi
           case "/$at" in */.git/*|*/node_modules/*) echo "FAIL core-manifest.md names the core under $at, where no checkout holds the files. Mend: name a folder of the repository's own files (core/ as a rule)."; exit 1 ;; esac
           if [ -n "$library" ]; then
-            # (a carried core: tasks/repositories.md. Its files are in the checkout, the library's folder committed or a
+            # (a carried core: kinds/repositories.md. Its files are in the checkout, the library's folder committed or a
             # submodule; never ones an install writes)
             [[ "$at" == "$library"?* ]] || { echo "FAIL core-manifest.md: the core is carried by $library, and $at is no folder inside it. Mend: name the folder of the library that holds the core, as the library's own manifest names it."; exit 1; }
             lib=${library%/} kind=$(git ls-tree HEAD -- "$lib" | cut -d ' ' -f 1-2)
@@ -231,27 +234,34 @@ jobs:
           LIBRARY: ${{ steps.pin.outputs.library }}
           SRC: ${{ steps.pin.outputs.src }}
           COPY: ${{ steps.pin.outputs.copy }}
+          # Compare paths literally and with case, as the archive and copy-tree.mjs read them.
+          GIT_LITERAL_PATHSPECS: "1"
+          GIT_GLOB_PATHSPECS: "0"
+          GIT_NOGLOB_PATHSPECS: "0"
+          GIT_ICASE_PATHSPECS: "0"
         run: |
           set -euo pipefail
           bad=0 core=${CORE//./\\.} # (in a pattern, a dot of the address is a dot)
           # (how the copy is mended: written again by the sync, or, carried, taken again as the library holds it)
           again="write it whole at the pin again, from a clone of the core (node <the clone>/scripts/sync.mjs $PIN); a change to the core is made in the core's own repository."
           [ -z "$LIBRARY" ] || again="take the library's files under $LIBRARY again as its own repository holds them, whose sync writes its copy; a change to the core is made in the core's own repository."
-          # (what the core keeps to itself is no part of a copy: its own .gitattributes says which folder)
+          # (what the core keeps to itself is no part of a copy: its own .gitattributes says which folder or file)
           # (the copy a folder, and entry by entry as the core's scripts/copy-tree.mjs compares, which says why; each path
           # quoted as git quotes it, so none prints raw or passes for two entries)
           entries() { git -C "$1" -c core.quotePath=true ls-tree -r --full-tree "$2" | sed 's/^100755 blob /100644 blob /'; }
-          # (the pin's tree without each top-level entry its .gitattributes keeps in the core, reports, words and tests,
-          # built as scripts/copy-tree.mjs builds it, from the same list, so that no name inside such a folder, however
-          # git quotes it, is taken for part of the copy)
-          tree=$PIN
-          for kept in reports words tests; do
-            if grep -q -s -x "/$kept export-ignore" .core-at-pin/.gitattributes; then
-              # (the whole entry matched, its name after the first tab exactly that folder's; grep's "none left" is no
-              # fault, any other failure is)
-              tree=$(git -C .core-at-pin ls-tree -z "$tree" | { grep -z -v -x -e "[^"$'\t'"]*"$'\t'"$kept" || [ $? -eq 1 ]; } | git -C .core-at-pin mktree -z)
+          # Remove the exact paths in the pin's own checkout index, never in the project's, as copy-tree.mjs does.
+          ignored=()
+          for kept in reports words tests AGENTS.md CLAUDE.md core-changes .claude/skills; do
+            if grep -q -s -x -F "/$kept export-ignore" .core-at-pin/.gitattributes; then
+              ignored+=("$kept")
             fi
           done
+          tree=$PIN
+          if [ "${#ignored[@]}" -gt 0 ]; then
+            git -C .core-at-pin read-tree "$PIN"
+            git -C .core-at-pin rm --cached -qrf --ignore-unmatch -- "${ignored[@]}"
+            tree=$(git -C .core-at-pin write-tree)
+          fi
           rev=${COPY%%:*} dir=${COPY#*:} want=$(entries .core-at-pin "$tree") id=$(git -C "$SRC" rev-parse -q --verify "$COPY" || true)
           if [ -n "$id" ] && [ "$(git -C "$SRC" ls-tree "$rev" -- "$dir")" = "040000 tree $id"$'\t'"$dir" ]; then have=$(entries "$SRC" "$COPY")
           else echo "FAIL $AT is no folder of this commit (a submodule, a file, a link or nothing). Mend: $again"; have=""; bad=1; fi
@@ -288,7 +298,7 @@ jobs:
           FLOOR: ${{ steps.pin.outputs.floor }}
         run: |
           set -euo pipefail
-          # (tasks/repositories.md, "Proven tool by tool". The core's main's record of the staged cases and its list of
+          # (kinds/repositories.md, "Proven tool by tool". The core's main's record of the staged cases and its list of
           # the agent tools they run in, read as data: each tool named there, and its last verdict of each of the two; a
           # tool that has never run them has not passed)
           record='{"runs":[]}' tools='{"tools":[]}'
@@ -331,7 +341,7 @@ jobs:
       # The core's other checks that need no secret, where the caller's inputs name them (#376): each step runs the copy's
       # scripts/checks.mjs, which holds their steps, only once this check has proved the copy the core, and then even
       # where one of them before it failed, so every failure is said. The package checks run last, the NuGet check after all: it runs the pull request's build files.
-      - name: Where the core's copy stands, for the checks of its scripts (core-manifest.md's "Core:" line; the core's tasks/repositories.md)
+      - name: Where the core's copy stands, for the checks of its scripts (core-manifest.md's "Core:" line; the core's kinds/repositories.md)
         id: core-at
         # (only where every step of this check passed: a copy not proved the core runs nothing here)
         if: ${{ success() && (inputs.copies != '' || inputs.description || inputs.signatures != '' || inputs.nuget != '') }}
@@ -341,7 +351,7 @@ jobs:
           rm -rf .core-at-pin .lib-at-pin # (this check's own fetches, which no check after it reads as the project's)
           at=$(sed -n -E 's#^Core: [^ ]+( at [0-9a-f]{40}, copied whole|, carried by (([A-Za-z0-9_][A-Za-z0-9._-]*/)+)) under (([A-Za-z0-9_][A-Za-z0-9._-]*/)+)( .*)?$#\4 \2#p' core-manifest.md 2>/dev/null | head -n 1)
           set -- ${at:-core/}; [ -z "${2:-}" ] || [ -e "$1scripts" ] || git submodule update --init --depth 1 -- "${2%/}" || { echo "FAIL the library ${2%/}, a submodule that carries the core, could not be fetched here. Mend: commit the library's files in this repository, or make the submodule one this workflow can fetch with no token."; exit 1; }; echo "CORE_AT=$1" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !cancelled() && steps.core-at.outcome == 'success' }}
         with:
           node-version-file: ${{ env.CORE_AT }}.node-version # the one exact Node ("Node" in the core's tasks/updates.md)
@@ -388,6 +398,7 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_CREATED: ${{ github.event.pull_request.created_at }}
+          PR_HARDENING: ${{ contains(github.event.pull_request.labels.*.name, 'hardening') }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }} # (read through GitHub's API alone, never from the checkout: #1231)
           GH_TOKEN: ${{ github.token }} # (read only: the base's commits and copy, and the issues a pull request queues or closes)
           PARTS: ${{ inputs.parts }}

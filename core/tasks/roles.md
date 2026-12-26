@@ -1,69 +1,81 @@
 # Who does what
 
-Read at its start by the orchestrator, and when a task needs one (who takes a role, who builds a line, who reviews a
-change): the kind `role`.
+Read at its start by the orchestrator, and to assign roles, builders or reviewers: the kind `role`.
+
+Issue numbers refer to agent-core.
 
 **The roles, by what they do:** the orchestrator starts builder sessions and hands out lines
 (`roles/orchestrator.md`); a builder builds one line to its merge; the session that syncs the core moves the copy
-(`roles/shared/work-flow.md`, "Sessions"); the revision's, code and security reviewers review a PR (`tasks/reviews.md`);
-the fallback reviewer takes a review no other gives; the design check, the stand-in and planning design judge or plan
-against the design and the owner's words; the auditor reads what stands, changing nothing (`roles/auditor.md`).
+(`roles/shared/work-flow.md`, "Sessions"); a reviewer checks the change and its protections (`tasks/reviews.md`);
+the fallback reviewer fills a gap. Design can be part of the same reading. The stand-in and planning design
+judge or plan against the owner's words. The auditor reads what stands, changing nothing (`roles/auditor.md`).
 
-**A file for each role** (#304). By default what a role reads at its start is the floor's `security.md`, its own file
-under `roles/` and the shared files that file names on its line "Reads at its start:". Whoever writes or changes a rule
-puts one that a single role needs in that role's file, and one that several roles share in one shared file their files
-name, so that no rule stands in two files; a role's file says in a line each what the role hands each neighbouring role
-and gets back, and nothing of how the neighbour works. It does not mean a module read by task belongs to a role (a
-builder that mends a bug and one that builds a feature have one role and read different modules), nor that a session
-with no file here (a helper, planning design, escalation) reads more than its brief names. Reason: every role read every
-other role's rules at each start. Held by `scripts/size.mjs`, a cap for each role's start, and
-`scripts/reading.mjs --check`, which fails a role's file that names no start; where a rule stands, by nothing yet.
+**A file for each role** (#304). Each role starts with the floor's `security.md`, its file
+in `roles/` and shared files listed there under "Reads at its start:". Nothing changes it.
+Rule writers put rules for one role in its file, shared rules in one file those roles name.
+For each neighbour, give only what passes both ways in one line in the role's file.
+Task modules stay separate (builders read different ones for bugs and features).
+Sessions without a file here (helper, planning design, escalation) read only what their brief names.
+Reason: roles read each other's rules at every start. Held by `scripts/size.mjs` (start caps)
+and `scripts/reading.mjs --check` (missing starts). Nothing checks placement yet.
 
-**Tools are preferences** (#249). By default each role goes to the tool this table prefers, and,
-where that tool is not at hand, to the next it names:
+**Tools are preferences** (#249). Follow owner choices and manifest "Tools" preferences among
+eligible sessions. Otherwise assign each duty at full quality for least expected total cost.
+"Builder" breaks cost ties only, else most past builds (`scripts/tools-read.mjs`, #481).
+Combined reviews including design use the revision row (`tasks/reviews.md`, point 1).
 
-| Role | Preferred | When it is not at hand |
-| --- | --- | --- |
-| Adviser, orchestrator, the session that syncs the core | Claude | any tool the owner has |
-| Builder | as "The builders" says (`roles/orchestrator.md`) | the next tool there |
-| Code reviewer | a tool that cannot build here (Codex's app, then Copilot's), then a builder of a tool other than the builder's | the fallback reviewer |
-| Security reviewer | Codex's app, which starts by itself (floor rule 8) | the fallback reviewer |
-| Revision's and fallback reviewers | Claude | a fresh session of any tool at hand |
-| Design check, stand-in, auditor, planning design | Claude | the strongest tool at hand |
-
-- Where a project's manifest has a table under "Tools", each row it holds replaces the default's for that role; a row
-  it lacks keeps the default's, save what the record is read for (#481): with no "Builder" row, the tools that built
-  the last merged PRs come first, most first, and a tool the record shows reviewing is at hand, both as
-  `scripts/tools-read.mjs` prints them.
-- A tool is not at hand where it is not installed or set up for the project, its usage window is spent, or it gives no
-  sign as `tasks/reviews.md`, point 2, says. Whoever hands out the role (the orchestrator, or the session that needs
-  the review) takes the next.
-- It does not mean that any tool is refused a role: a preference orders and never refuses, and a project with one tool
-  runs every role with it.
-- Reason: where only one tool might take a role, the work stopped when that provider's usage ran out, and an owner
-  with another tool alone could fill none.
-- Held by nothing yet: which tool took a role leaves no mark a check reads.
+- Check current capability, access, authority, usage and qualifications. One provider can cover
+  all duties. Keep one accountable orchestrator. Compare providers for orchestration,
+  architecture, implementation and review, reversing roles where results justify it.
+- For builders use "The builders" (`roles/orchestrator.md`). Keep required code, design and
+  security reviews by fresh independent readers and fallbacks (`tasks/reviews.md`,
+  points 1–3 and 7). Apps serve hosted reviews only. Wait for and read automatic reviews
+  that start (floor rule 8). Never request or await disabled reviews.
+- Apply equal risk criteria to incumbents and alternatives. On upgrade reassess affected
+  rejections including owner decisions under "Each tool's part" (`tasks/tools.md`).
+  Only owners reverse their bans. A use ban alone allows reassessment.
+- The one condition that changes it is unavailability (missing, unset, disabled, exhausted
+  or silent per review point 2). Reassign affected duties to the next eligible session.
+  At every hand-off check live ownership. Before resuming verify authority, revision,
+  decisions, holds, proof and next step from branch, PR and any lease. Hold only uncovered steps.
+- Reason: past use proves neither access nor fitness. Held by nothing yet.
 
 **No session reviews its own work:** the session that reviews a change is never the session that wrote it. It does not
 mean a second tool is needed: a fresh session of the same tool serves. Reason: a reviewer that wrote the change reads
 its own intent instead of the diff. Held by nothing yet: builder and reviewer post under one login (#187).
 
-**The rules name tiers, never a model** (#467). By default a rule names the tier a job takes, with its effort:
+**The rules name tiers, never a model** (#467). Assign by duty and risk.
+Support inherits no tier from a parent, path, queue label or review stance.
 
 | Tier | Its jobs | Effort |
 | --- | --- | --- |
-| Strongest | the main lane, design readings and the *hard work*, the orchestrator, the adviser, the revision's and fallback reviewers, the design and leanness checks, the stand-in, the auditor, a choice's challenger, blind picker and judge, escalation's first step, a helper that needs design judgement | high |
-| Middle | routine lanes (polish, docs, splits, tests) and parallel helpers (`tasks/helpers.md`) | high for a builder; a helper medium, high for the hard work |
+| Strongest | main lane, design readings, *hard work*, orchestrator, adviser, revision's and fallback reviewers, design and leanness checks, stand-in, auditor, choice's challenger, blind picker and judge, first escalation, helpers needing design judgement | high |
+| Middle | routine lanes (polish, docs, splits, tests) and parallel helpers (`tasks/helpers.md`) | builders high, helpers medium (hard work high) |
 | Light | search | low |
-| Scarce top | planning design, escalation's last step, work the owner gives it by name | high |
+| Scarce top | planning design, final escalation, work the owner assigns by name | high |
 
-Each tool's part maps the tiers to its models, with the day its documentation was read; where it offers several
-providers', the owner's preference decides, else the models that passed the staged cases. With no map, or a mapped
-model gone, whoever starts the session picks by the jobs, or takes the tool's automatic choice, and the PR says which
-tool, model and effort built it. It does not mean the models are equal, that one provider is preferred by rule, or that
-a session picks its own. Reason: a running session can seldom change its model, and one left to choose takes the
-strongest, which the owner's usage pays for. Held by `scripts/general.mjs` and `scripts/tools-offer.mjs`; what built
-a PR, by nothing yet.
+Keep qualifications, pins, project overrides and dated tool maps.
+Across providers use owner preference, else models passing staged cases.
+Match offered IDs and efforts exactly. Prefer suitable native family aliases and current
+family models, never by version alone. The one condition that changes it: no match,
+discovery or control. Use permitted qualified fallbacks by duty, even automatic.
+
+Compare demonstrated quality, reliability, time and effective subscription use on matched
+ordinary work by duty. Count quota multipliers, parallel attempts, supervision, coordination,
+retries and rework even after checks pass. Weigh work displaced, such as orchestration
+only one launcher can sustain.
+Keep quality and efficiency criteria at every quota level. Never downgrade by quota alone.
+Before escalating weigh more effort on a cheaper model. Require proportionate evidence
+of benefit for routine costlier use.
+
+Reassess on material capability, result, model, mode, effort, price or limit changes.
+PRs and comparisons keep tool and exact IDs. Separate requested, inherited and verified
+settings (else unknown). Reuse evidence. Vary provider, model, effort, specialist mode or
+observations singly if possible. Compare quality even without costs. Check which errors
+different perspectives catch or share.
+Reason: defaults age. Price, recency and rank prove no advantage.
+Held in part by `scripts/general.mjs`, `scripts/tools-offer.mjs`
+and `tests/tools-offer-test.mjs`.
 
 **Planning design** is asked at most once per task (its PR says when it was), when it needs a new or better plan.
 

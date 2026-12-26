@@ -25,9 +25,15 @@ merges, not the building").
 **Hands over, gets back:** to the orchestrator, word when its PR is ready, merges or is handed over, getting its line
 and brief; to a reviewer, the ready PR, getting findings, each blocking or not; to the stand-in, a point left open,
 getting the owner's likely answer, sure or unsure; to the design session, a rule the owner's words leave open, getting
-the rule.
+the rule; to the adviser, through the orchestrator where one started it, each host its network refused and any read
+it needs (`tasks/ways.md`), getting the answers.
 
 **A builder reports its merge when it happens,** where an orchestrator started it, as its brief asks
-(`roles/orchestrator.md`, "Hands over, gets back"), never by a wait on the owner's computer (floor rule 8); one no
-orchestrator started stops as now. Reason: the lines behind
-it wait for the word. Held by Claude's Stop hook, `scripts/merge-report.mjs`; elsewhere, by nothing yet.
+(`roles/orchestrator.md`, "Hands over, gets back"). One no orchestrator started stops as now. By default rely on
+the pull request's events. The one condition that changes it is a wait they cannot end.
+While subscribed, a builder waiting on another pull request's merge or a silent reviewer, for example, may set a
+single one-shot check-in after verifying none stands. Never poll, even by renewing it. Without a subscription,
+set one check-in at least 20 minutes out, reassessing until merge or close.
+Either way, schedule only when "The work never waits" (`roles/shared/how-to-work.md`) warrants it, never on the
+owner's computer (floor rule 8). Reason: other lines need word of the merge and each wake rereads the whole
+session. Held in part by Claude's `scripts/merge-report.mjs` and `scripts/tool-hooks.mjs`, elsewhere by nothing yet.

@@ -1,7 +1,41 @@
-# Choices that are hard to undo
+# Choices and what they cost
 
 Read before a session makes a choice that is hard to undo or advises the owner on one, and by the reader of a pass
-over the recorded choices: the kind `choice`. A move off what a project stands on: `tasks/moves.md`.
+over the recorded choices: the kind `choice`. For other choices apply the first rule alone.
+A move off what a project stands on: `tasks/moves.md`.
+
+Issue numbers refer to agent-core.
+
+- **Weigh upkeep and access.** In development, review and maintenance, compare options
+  before adopting, keeping or replacing an implementation or dependency. Weigh work and
+  access to develop, validate, maintain, troubleshoot and replace it, including accounts,
+  eligibility, subscriptions, hardware, skills, changes to external formats and what needs
+  live verification. Judge the effect of losing access or a feature by user needs and
+  commitments. Parity alone settles nothing.
+  - Prefer maintained upstream solutions, documented interfaces and independently reproducible
+    checks with representative synthetic fixtures that run offline. Where live compatibility
+    is uncertain, distinguish what passed from assumptions. Claim only what was verified,
+    state limits, keep unaffected functions usable and preserve safeguards.
+  - For experiments and checks, seek the shortest path to a valid result. Tackle what
+    prevents the run first. Compare what more tooling would settle with its delay and
+    upkeep. Reuse, combine or retire temporary tools as gains dwindle. Judge progress by
+    results. Keep controls, protections and release objectives.
+  - Keep routine evidence temporary. Check that lasting decisions stand without chat,
+    temporary workspaces or expiring files. Preserve or link enough in the existing
+    record for others to understand and reproduce significant findings, including
+    source revision, inputs, method, conditions, measurements, provenance and conclusions.
+    Keep small reusable examples and scripts in the repository where worthwhile.
+    Prefer regeneration for repeatable results. Preserve irreplaceable originals.
+    For significant recordings, audio, traces or other large evidence, link from that
+    record to durable storage with a digest or equivalent integrity check. Respect
+    confidentiality, licences, storage costs and permissions to store and publish.
+    Flag gaps and limit claims accordingly.
+    Retire superseded material where justified without losing required proof.
+  - Respect project choices and manifest differences. No new record, audit or gate follows.
+    Nothing changes it. Reason: even free tools can need ongoing access while evidence expires.
+    Held in part by the project reading test. Reviews judge the trade-offs.
+
+## Choices that are hard to undo
 
 A choice is hard to undo where one pull request cannot reverse it: a language, an engine or framework, where data is
 kept, how the code is put together, a system run as a process or a service of its own (`tasks/code-shape.md`, "One
@@ -17,7 +51,7 @@ written in a measure, and checks the records a pull request adds ("Held by", bel
   that makes it, or that advises the owner on it, alike. It holds, in this order:
   - **criteria first:** before any option is named, what the project needs of the choice, drawn from its aims, with a
     number wherever one can be had: its *speed budget*, how long its tests may take, what tools can check in it
-    (types, boundaries, lints), what it costs to leave, its licence and upkeep, and how well agents work in it;
+    (types, boundaries, lints), its licence, upkeep, access and exit costs above, and how well agents work in it;
   - **a long list before the options** (#515): once the criteria stand, its writer searches, on the web too, and lists
     every candidate it finds, each kept or dropped in one line against a criterion it names; the options are those
     kept, three at the least, one of them the plain or the less common one, each with what would make it the wrong
@@ -87,7 +121,7 @@ written in a measure, and checks the records a pull request adds ("Held by", bel
   as the step its sync asks: `setup/sync-notes.md`), a project's auditing session records each standing choice that is
   hard to undo, a stated feature of its design that works as one included ("no build step"), each with what it was
   chosen for, a line that opens `Stood before:` saying when, and its `Reopens it:` line; such a record is argued only by
-  "What the project would be built on today" (`tasks/moves.md`). Which platforms the code builds and tests on is such a choice: a
+  "What the project would be built on today" (`setup/rules/moves.md`). Which platforms the code builds and tests on is such a choice: a
   project is bound to one only with the reason in its first record, and "bound to one platform" is recorded with the
   sign that reopens it ("its tests cannot run where its sessions work"). It does not mean that a rewrite is asked or
   that anything changes in the code: it is a record of what stands. Reason: a choice never written down cannot show when
@@ -150,7 +184,9 @@ written in a measure, and checks the records a pull request adds ("Held by", bel
   waiting on the owner.
 
 Held by: the records' check (`core/scripts/choices.mjs`, a step of the copies check), which fails a record a pull
-request adds without its lines `Looked for:`, `The blind pick:` and `The judgment:`, and a stack's without its line
+request adds without a `(found)` mark in the long list or its lines `Looked for:`, `The blind pick:` and `The judgment:`
+(the check excludes drops it recognises, and review judges the wording, which options were kept and what the
+search turned up that the writer had not named), and a stack's without its line
 `The core cannot read:`, and one of a choice already made without its line `Reopens it:`, and lists, never fails, one
 that stood before; the starter kit, whose *choice records* ask for
 a new project's stack before its first code; the scheduled look, which keeps the pass's issue and that of a sign written

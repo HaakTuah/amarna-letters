@@ -1,4 +1,7 @@
 {
   "rule": "tasks/tests.md: A test keeps its place by one of three",
-  "holder": "audit"
+  "holder": ["audit, in part", "check: tests/test-record-test.mjs, in part"],
+  "behind": [238, "#534.18"],
+  "moment": "task",
+  "number": "findings; outcome: robust"
 }

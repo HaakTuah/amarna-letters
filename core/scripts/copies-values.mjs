@@ -12,7 +12,7 @@
 // words/, at the root and in the core's copy), the licence audit's config, by the kit's file name (its "version" of a tool fetched by checksum is the pin a file writes), what the config's ":!" specs leave out, and the files its "tests" lists,
 // whose copies of the code are copies-tests.mjs's (#460, point 3); a value the config's "twice" names, with why both files
 // must hold it, is taken as said.
-// Nothing locks a project (AGENTS.md of the core): what stood is the baseline, listed and allowed only to shrink. The list
+// Nothing locks a project (core-changes/projects.md of the core): what stood is the baseline, listed and allowed only to shrink. The list
 // is the "values" of the check's baseline, each value by its key (keyOf: no pin stands whole there) to how many files of
 // the project's own hold it (outside the core's copy, and no file of the core's that carries its mark: core-owned.mjs);
 // copies.mjs's --first writes it and --write lowers it, each value two such files hold or more. Where it stands, a value
@@ -41,12 +41,10 @@ export const keyOf = v => crypto.createHash("sha256").update(v).digest("hex").sl
 // (a list's form: an object of keys, each to a whole count of one or more)
 export const listForm = l => !!l && typeof l === "object" && !Array.isArray(l) && Object.entries(l).every(([h, n]) => /^[0-9a-f]{12}$/u.test(h) && Number.isInteger(n) && n >= 1);
 const PIN = /(?<![0-9A-Za-z_])(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{40})(?![0-9A-Za-z_])/gu;
-// (whether a line's text before a pin ends in "uses:", a run of what names an action or image, then "@" or "@sha256:",
-// spaces or a quote between: read backwards from the pin's own index, never past the "@" or space that ends the run
-// before it, so a line of many pins is read once, not once a pin)
+// (read backwards from the pin through any "sha256:", the "@", the action or image name, any quote and spaces, to "uses:")
 const USES = /(?<=uses:[ \t]*["']?[^\s"'@]+@(?:sha256:)?)/uy;
 const usesAt = (line, at) => { USES.lastIndex = at; return USES.test(line); };
-const CORE_PIN = /^Core: \S+ at $/u;
+const CORE_PREFIX = /^Core: \S+ at /u;
 const LOCKS = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "packages.lock.json", "Cargo.lock", "poetry.lock", "Pipfile.lock", "uv.lock", "Gemfile.lock", "composer.lock", "go.sum"];
 // (the licence audit's config, by the kit's file name: the "version" of a tool fetched by its checksum is that pin,
 // written there and in the file that fetches it, so it stands in both by design)
@@ -59,8 +57,9 @@ const READ_MOST = 1 << 20;
 export function pinsIn(text) {
   const found = new Map();
   String(text).split("\n").forEach((line, i) => {
+    const corePinAt = CORE_PREFIX.exec(line)?.[0].length;
     for (const m of line.matchAll(PIN)) {
-      if (/^\d+$/u.test(m[0]) || usesAt(line, m.index) || CORE_PIN.test(line.slice(0, m.index))) continue;
+      if (/^\d+$/u.test(m[0]) || usesAt(line, m.index) || m.index === corePinAt) continue;
       const v = m[0].toLowerCase();
       if (!found.has(v)) found.set(v, i + 1);
     }
@@ -164,7 +163,8 @@ function freshOf(asked, { read, ls, base, core }) {
 
 // The part, run by copies.mjs from the project's root: `core`, the copy's path from the root ("" in the core's own
 // repository); `config`, the check's config, `configPath` its path as given and `configAt` from the root, the config
-// itself never read for values, since its "twice" names them; `base`, the pull request's base or ""; `ls(specs)`, the
+// itself never read for values, since its "twice" names them; `base`, the verified base commit or "", and `baseRef`,
+// the original name shown in mends; `ls(specs)`, the
 // files pathspecs read, as copies.mjs lists them; `listed`, the baseline's "values", or undefined where it holds none
 // yet, and `listedBase`, the base's, the same; `baseline` and `self`, the baseline's path and how a session runs the
 // check, for the mends. It prints its notes and failures and returns whether anything failed.
@@ -221,7 +221,7 @@ function values(run) {
   return fresh.length > 0 || raised > 0 || shrunk > 0;
 }
 
-function report({ asked, fresh, kept, stale, base, configPath, listed, raised = 0, shrunk = 0, baseline, self }) {
+function report({ asked, fresh, kept, stale, base, baseRef = base, configPath, listed, raised = 0, shrunk = 0, baseline, self }) {
   // (a pin by its first 12 characters, so a secret written twice never stands whole in a log: its file and line find it)
   const shown = v => {
     if (pinsIn(v).has(v)) return `${v.slice(0, 12)}...`;
@@ -241,7 +241,7 @@ function report({ asked, fresh, kept, stale, base, configPath, listed, raised = 
     const first = was[0] ?? [...places.keys()][0];
     console.error(ownMend`FAIL: ${logged(`a value written twice: ${shown(v)} stands in ${where(places)}`)}. Mend: read the value from ${logged(first)} (import it, or read the file), or say in ${logged(configPath)}'s "twice" why both must hold it`);
   }
-  listFailed({ raised, shrunk, base, baseline, self, configPath });
+  listFailed({ raised, shrunk, base: baseRef, baseline, self, configPath });
   if (!fresh.length && !raised && !shrunk) console.log(`ok   no value newly written twice (a pin or a pattern${kept.length ? `; ${kept.length} said in ${logged(configPath)}'s "twice"` : ""})`);
 }
 

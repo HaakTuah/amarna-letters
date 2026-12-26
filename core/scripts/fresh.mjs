@@ -16,8 +16,9 @@
 // declaration of those files stopping the sync writing the part, and the part of one declared that has gone stale is
 // listed, to take the declaration out (mendOf). The kind is read from the project: owner and name from the manifest and AGENTS.md, npm and NuGet from its calls
 // to the core's signature and NuGet checks and a lock or project file of its own, a private repository from its host
-// (host-private.mjs; #1095, point 1), never from which workflows stand, a game from "Modules: all", its previews and the
-// versions check from its calls to preview.yml and versions.yml. Where the host cannot say whether it is private,
+// (host-private.mjs; #1095, point 1), never from which workflows stand, a game from "Kinds:" or the old "Modules: all", its previews and the
+// versions check from its calls to preview.yml and versions.yml, the tools it uses from its own files in their folders
+// and its manifest's "Tools" table (manifest-reads.mjs, `toolsUsed`; #2370). Where the host cannot say whether it is private,
 // nothing is compared, and the report says so with the mend. Given earlier kits (the sync gives those of each pin the
 // manifest named and of every release), it lists too what the project still holds of theirs that the kit no longer
 // writes, and where that is a paragraph or line the kit reworded, one line showing the words that differ (#1265, point
@@ -31,8 +32,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KIT as CHOICES, where } from "./choices-records.mjs";
 import { BUILD, FILES, TEMPLATES, VERSIONS, files, licences, sizes } from "./kit-files.mjs";
-import { MANIFEST, corePath, hooksAt, readCore } from "./core-path.mjs";
-import { MODULES, leftOut } from "./reading.mjs";
+import { MANIFEST, hooksAt, readCore } from "./core-path.mjs";
+import { MODULES, leftOut, projectKinds } from "./reading.mjs";
+import { toolsUsed } from "./manifest-reads.mjs";
 import { ownerOf } from "./releases.mjs";
 import { KIT as SHAPE, where as shapeAt } from "./shape.mjs";
 import { READERS } from "./shape-readers.mjs";
@@ -44,7 +46,9 @@ import { privateOf } from "./host-private.mjs";
 import { OWN as OWN_HOLDERS } from "./holders-own.mjs";
 import { call as callOf, configs, plain, project } from "./steps.mjs";
 import { ownPaths, shapeBaseline } from "./kit-paths.mjs";
-import { BLOCKS, SKILLS, partIn, partOf, whole } from "./core-owned.mjs";
+import { issueForms } from "./issue-forms.mjs";
+import { BLOCKS, SKILLS, locatePart, partOf, stubOf, whole } from "./core-owned.mjs";
+import { leadsFrom, movedMap } from "./moved.mjs";
 import { coreFiles, skillAt } from "./kit-skills.mjs";
 import { readOwn } from "./own-read.mjs";
 import { own as ownMend } from "./own-mend.mjs";
@@ -76,7 +80,7 @@ const nugetCalled = p => { try { return !!call(p, "nuget.yml") || folded(p, "nug
 const SKIPPED = new Set(["docs/PROGRESS.md"]); // (the progress file: the project's own from its first task)
 
 // The project's own files: neither the core's copy, at the path its manifest names (core-path.mjs), nor an install's.
-const ownFiles = p => { const at = corePath(p.root) || "core/"; return p.files.filter(f => !f.startsWith(at) && !f.split("/").includes("node_modules")); };
+const ownFiles = p => { const at = copyAt(p); return p.files.filter(f => !f.startsWith(at) && !f.split("/").includes("node_modules")); };
 
 // The folder of the signature check: as its calls pass it; where none calls it, or that cannot be read, the lock
 // file's, `lock` (the differences say why it was not read: configs, in check-configs.mjs).
@@ -106,11 +110,17 @@ export function kind(p, host = privateOf(p.root)) {
   const named = /package-ecosystem:\s*"?nuget"?[^\S\n]*\n\s*directory:\s*"?\/?([^"\n]*)"?/.exec(p.read(".github/dependabot.yml") ?? "");
   if (nugetCalled(p) || built) o.nuget = nugetFolder(named, built);
   if (host.private === true) o.private = true;
-  if (/^Floor: whole\. Modules: all\.$/m.test(p.manifest)) o.game = true;
+  const kinds = projectKinds(p.manifest);
+  if (kinds) {
+    o.kinds = kinds;
+    if (kinds.has("game")) o.game = true;
+  } else if (/^Floor: whole\. Modules: all\.$/m.test(p.manifest)) o.game = true;
   // (a game's previews and the versions check, from its calls to the core's preview.yml and versions.yml: what only
   // the project knows, the build its previews run after and where its versions are listed, is read from them; #1095,
   // point 6)
   Object.assign(o, calledKind(p));
+  // (the tools it uses, of those the kit has own parts for, as its own files and its manifest's "Tools" table say: #2370)
+  o.tools = toolsUsed({ manifest: p.manifest, files: p.files });
   return host.unread ? { o, pin, unread: host.unread } : { o, pin };
 }
 
@@ -173,18 +183,27 @@ function changed(want, had) {
 const POINTERS = { "AGENTS.md": "roles/shared/review-guidelines.md", "SECURITY.md": "floor/security.md" };
 
 // What converge.mjs leaves as it is, and fresh.mjs says so: a rule file whose core's part cannot be told apart.
-const APART = "the core's part cannot be told apart (its marks stand more than once or apart, or more than one run of import lines is the kit's)";
+const APART = "the core's part cannot be told apart (its marks stand more than once or apart, more than one run of imports matches, or an example or comment boundary is unclear)";
+
+// Both entry files live at the root. The pure-sync proof supplies its own lookups from the pinned tree.
+export function entryPaths(p, exists = f => fs.existsSync(path.join(p.root, f)), leads = null) {
+  const copy = copyAt(p), stubs = new Map();
+  let map;
+  const local = g => g.startsWith(copy) ? leadsFrom(g.slice(copy.length), map ??= movedMap()).map(t => copy + t) : [];
+  return { there: f => exists(path.posix.normalize(f)), stub: f => stubOf(leads ?? local, ".", f, stubs) };
+}
 
 // The differences of one file the kit writes, `want`, from the project's text of it, `text`, in the core's part of a rule
 // file or the whole: what it lacks of the kit's, and, of what an earlier kit wrote (`older`), what it still holds.
-function ofFile(to, want, text, older) {
+function ofFile(to, want, text, older, { there, stub }) {
   const block = BLOCKS.includes(to), part = t => block ? partOf(t) : t;
-  if (block && partIn(text, new Set(part(want).split("\n").filter(l => /^@\S+$/u.test(l)))) === "many") return [`${to}: ${APART}`];
+  const earlier = older.flatMap(k => k.filter(([f]) => f === to).map(([, then]) => then));
+  if (block && locatePart(text, want, earlier, there, stub).at === "many") return [`${to}: ${APART}`];
   const have = readAs(to, part(text)), now = readAs(to, part(want));
   if (have.unread) return [`${to}: its content cannot be read as JSON`];
   const lacking = now.units.filter(u => !have.has(u));
   const seen = new Set();
-  const held = older.flatMap(k => k.filter(([f]) => f === to).flatMap(([, then]) => readAs(to, part(then)).units))
+  const held = earlier.flatMap(then => readAs(to, part(then)).units)
     .filter(u => !now.has(u) && have.has(u) && !seen.has(named(u)) && seen.add(named(u)));
   const { pairs, lacks, left } = reworded(lacking, held);
   return [...(lacks.length ? [`${to}: lacks ${lacks.map(named).join("; ")}`] : []),
@@ -199,8 +218,8 @@ function ofFile(to, want, text, older) {
 export function differences(p, kit, older = []) {
   // (a check's config that a workflow names only when it runs is compared nowhere: said, so no comparison goes missing
   // unsaid)
-  const out = configs(p).unread.map(why => plain(why, p.root));
-  for (const [to, want] of kit) {
+  const out = configs(p).unread.map(why => plain(why, p.root)), paths = entryPaths(p);
+  for (const [to, want] of issueForms(p, kit, older).compare) {
     const declared = p.differences.some(l => l.includes(`"${to}"`));
     if (SKIPPED.has(to) || (declared && !BLOCKS.includes(to))) continue;
     const text = p.read(to);
@@ -208,7 +227,7 @@ export function differences(p, kit, older = []) {
     const pointer = `${copyAt(p)}${POINTERS[to]}`;
     if (POINTERS[to] && !declared && !text.includes(pointer)) out.push(`${to}: lacks its pointer to ${pointer} (a line of the project's own words, outside the core's part)`);
     if (!BLOCKS.includes(to) && !whole(to) && /\.md$/u.test(to)) continue;
-    const found = ofFile(to, want, text, older);
+    const found = ofFile(to, want, text, older, paths);
     if (!declared) out.push(...found);
     else if (found.length) out.push(`${to}: declared in the manifest's "Differences", so the sync does not write the core's part of it, which differs from the kit's (${found.map(f => f.slice(to.length + 2)).join("; ")})`);
   }
@@ -224,7 +243,7 @@ export function mendOf(d) {
   if (!BLOCKS.includes(file)) return null;
   const declared = d.includes(": declared in the manifest's \"Differences\""), apart = d.includes("the core's part cannot be told apart");
   const run = `run the copy's \`scripts/converge.mjs --write\` from the project's root, which writes ${/: missing /.test(d) ? "the file as the starter kit writes it" : "the core's part between its marks as the starter kit writes it and keeps every line outside them"} (${WRITES}); never declare the file in ${MANIFEST}'s "Differences" for it, which stops the sync writing that part`;
-  return [apart && "keep one pair of the core's marks, the opening mark first and the closing mark after it, and no more than one run of the kit's import lines, which converge.mjs needs to find the part (it leaves a file as it is otherwise)",
+  return [apart && "keep one pair of the core's marks, the opening mark first and the closing mark after it, both on their own lines outside examples, or one run of the kit's imports where unmarked (including moved imports). Close any open fence or comment, repair malformed comments and start multiline comments on their own lines. Check raw HTML blocks, including wrappers. Use unindented fences outside lists for HTML examples or uncertain list continuations",
     declared && `take the declaration of ${file} out of ${MANIFEST}'s "Differences", the project's own words outside the core's part staying its own`, run].filter(Boolean).join(", then ");
 }
 

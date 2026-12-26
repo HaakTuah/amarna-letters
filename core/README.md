@@ -1,500 +1,234 @@
 # Agent Core
 
-*Hammurabi's Agentic Code: one floor, many laws.*
+*Hammurabi's Agentic Code — One floor, many laws.*
 
-The rules shared by the owner's agent-built projects, written once so a change is made once and every project takes it
-alike (core archive 68). The reasoning behind each rule: `archive/instructions.md`, in the core's words; the record of
-the owner's word, cut to reasoning, stays in this repository alone (`words/`; #252; #778). A project of another owner
-takes the core the same way, its *owner's account* its own (read, or filled in: "Slots"), and in its copy "the owner" is
-its own (core archive 148), save in `archive/`, whose reasoning stays the core's owner's: its stand-in weighs it after
-its own owner's words, and marks an answer that rests on it alone unsure (`roles/shared/inbox.md`; core archive 166).
+## The idea
+
+Agent Core is a seed. Your project is the soil.
+
+Two projects growing from the same seed may develop into vastly different things. Their purpose, environment,
+constraints and ambitions determine how they grow. What they share is the underlying machinery that enables
+that growth.
+
+Agent Core seeks to capture an ideal way of developing software with artificial intelligence, independent
+of any particular model, provider, technology or generation of intelligence.
+
+Its central bet is that a sufficiently well-designed combination of tools, principles, checks and balances
+can scale alongside intelligence itself.
+
+Where an agent falls short, the core intervenes. Where an agent already understands what good work requires,
+the core should impose as little overhead as possible.
+
+As models improve, they should encounter fewer corrections, require less guidance and exercise greater
+autonomy within the same framework. The cost of compensating for yesterday's limitations should not be
+inherited by tomorrow's intelligence.
+
+The core will continue to evolve as we discover better ways of working. But its ambition is to discover
+principles sufficiently enduring that increasingly capable agents follow them intuitively.
+
+**The better the intelligence becomes, the less it should notice the core is there.**
 
 ## What the core is for
 
-agent-core rests on one bet: that agents working by themselves can produce work their owner would approve if shown it
-blind, and that the right checks and balances are what gets them there. Everything here is judged by that. A rule or a
-check stays while it raises that share and goes when it does not. It will never be finished; it is refined toward the
-best point within reach, and refined again as the tools change (core archive #594).
+Agent Core is a set of instructions, scripts and checks for people who give coding agents work to finish.
+You keep a copy in your Git repository. The work travels with the project, from the first issue through
+review and merge, even when the people, sessions or tools change. Projects can share an improvement to how
+they work without having to share their code.
 
-This README is the core's settling reference, so this is also the purpose a session follows where a rule's letter
-would defeat it (`roles/shared/how-to-work.md`, "Principles over rules"). Each month a blind sample measures it: with
-the state report, the scheduled look draws ten of the month before's merged changes at random, Dependabot's left out,
-and lays each out by its diff alone, with no word of who built it, why, or what its reviews found, in one issue
-labelled `needs-owner` (`scripts/blind-sample.mjs`). The owner answers each "yes" or "no" with a correction's kind, and
-the next report gives the share approved beside the other outcomes. Nothing waits on it: a month not answered is said
-as not read, and each "no" is a correction, built as any is.
+**When the instructions leave room for doubt**, this section is the core's settling reference. In your
+project, “the owner” means you. Agents look to your project's references and your past decisions. Where
+the answer is unclear, a fresh session acts as your stand-in. It gives your likely answer and says how
+sure it is. Taste is always uncertain. The reasoning in the core's archive belongs to its own owner.
+It comes after your words and, for another owner, an answer based on it alone is always uncertain.
 
-A person who owns a project that takes the core reads `setup/owner-guide.md` first: one plain page on what it does for
-the project, the yeses it asks, the stop switch, what it costs and the settings that are theirs.
+If following a rule to the letter would defeat its purpose, the agent follows the purpose, says so under
+“Readings taken” in the pull request and flags the rule for repair. This never overrides the core's
+safety rules (the **floor**) or rules your project marks as safety rules. A guess can guide a reversible
+choice. It can't supply a yes that only you can give.
+
+One way to check the quality of the work is a monthly blind sample. A script draws ten changes at random
+from last month's merges, leaving Dependabot's out. In one issue you see the diffs alone. You give each
+a yes or a no and say what kind of correction a no needs. Each no gets work of its own. The next report
+shows the share you approved, or that the sample went unread. Nothing waits on your answer.
+
+## One fix, from report to merge
+
+Suppose you report that a calendar export drops the last day of a trip.
+
+1. **Divide the work.** The session organising the queue (the orchestrator) gives the bug to a builder.
+   Another builder can fix a search bug at the same time. Even a second change to the exporter
+   can start if it doesn't need the fix. The two changes to the exporter merge in order.
+2. **Make the mistake visible.** The builder reproduces the failure with a trip from Friday to Sunday.
+   Your examples count Sunday as a day away. The builder records that reading, fixes the export on a
+   branch and opens a pull request with the test and a way for you to try it.
+3. **Challenge the fix.** An independent reviewer asks what happens to a trip that lasts one day.
+   The test passes for the weekend but a trip starting and ending on Friday disappears. The reviewer
+   blocks the change. The builder adds the missed case and fixes it. Security review also considers
+   what can go wrong when the calendar reads the exported file.
+4. **Pick up where work stopped.** If the builder hits a usage limit, another session takes the pushed
+   branch and reads the hand-off in the pull request. Even after a sudden stop, the latest work commit
+   has a `Next:` line. The new builder checks which results still apply to the current revision and
+   picks up the outstanding findings. With access to the review, “Retest the one-day case in
+   review 2” can suffice. Without it, “Check that a Friday-only trip exports as one day.
+   The weekend test passed before the last edit.” See [Recovering work](tasks/hosts.md) for
+   what to verify and where confidential hand-offs belong. If the organiser can still renew
+   its lease but can no longer get work done, it limits retries, protects unfinished work
+   and hands over once it has accounted for the workers and cancelled its own wakes.
+   Only a pull request that passes its checks, reviews and
+   required approvals can change `main`.
+
+A paragraph in an agent's instructions could ask for all that. The difference shows up when the agent
+forgets. A repository check can flag a missing section in the pull request.
+It can't tell whether Sunday belongs on your trip. That's why the issue, an independent reading and
+your ability to correct the result matter alongside the tests.
+
+## What you take on
+
+You choose what to build, which tools to use, how much to spend and how much work can run at once.
+Agents handle ordinary decisions and leave a record. A step that can't be undone or would exceed your
+budget waits for you. To stop agents in one repository, create the branch `agents-stop` there. Sessions
+look for it at the start and before committing, so the stop takes effect at those points. The
+[owner's guide](setup/owner-guide.md) covers decisions, costs and settings. Read it first.
+[What the floor protects](floor/owner-guide.md) explains each protection and your part in it.
+
+The aim in every project, whatever tools you use, is to run independent work in parallel whenever it
+can finish sooner at the same or better quality without raising the expected total cost. That includes
+time spent coordinating the work or redoing it. Two sessions can use up your allowance sooner even
+when they cost the same in total. Reviews, checks and upgrades also take time, and GitHub may bill for
+the jobs. For a one-off script you intend to inspect yourself, a short instruction file can be enough.
+The core has more to offer where work repeatedly passes between sessions or projects.
+
+To compare CI time on a pull request, collect the GitHub Actions runs the host associates with it.
+
+```bash
+node core/scripts/ci-observations.mjs "$repo" "$pr" --pr
+```
+
+Set `repo` to `owner/name` and `pr` to the pull request number. In the core's own checkout, use
+`node scripts/ci-observations.mjs`. The command uses `gh` to find `pull_request` workflow runs on
+the PR's head branch. It requires one explicit association with the target PR and matching head
+and base repository IDs. GitHub can return empty associations, including for a merged PR. Runs
+with empty associations and matching event, branch and repository IDs appear in
+`discovery.unassignedRuns` with their run IDs and available historical head SHAs. These could also
+come from a reused branch, so check them before passing them to `--runs`. The report attributes
+job observations only to runs with verified PR associations. The `discovery` counts also show
+excluded runs, unreadable or inconsistent pages, and collection limits reached. Each selected run
+reports its own head SHA, status, conclusion and latest attempt as returned by the host. This
+retains earlier revisions when the PR's current head has changed.
+
+To choose the runs yourself, include earlier failed or skipped runs alongside the corrected runs.
+
+```bash
+node core/scripts/ci-observations.mjs "$repo" "$pr" --runs "$failed_run_id" "$corrected_run_id"
+```
+
+Both modes read all available attempts for each selected run with `filter=all`. The automatic
+selection reads up to five pages of 100 workflow runs and keeps up to 100 verified runs in descending
+run ID order. `--runs` accepts up to 20 run IDs. Repeated IDs are read once. Both modes share a
+30-second budget across their requests and read up to five pages of 100 jobs per run. Unavailable
+or inconsistent pages leave a partial snapshot and the report retains usable observations.
+
+For an offline comparison, pipe in a saved GitHub Actions jobs response or an array of pages from
+one or several selected runs using only the two positional arguments. To create an export for one
+run with `gh`, use its workflow run ID as `run_id`.
+
+```bash
+(
+  set -o pipefail
+  gh api --paginate --slurp "repos/$repo/actions/runs/$run_id/jobs?filter=all&per_page=100" |
+    node core/scripts/ci-observations.mjs "$repo" "$pr"
+)
+```
+
+With older `gh`, omit `--slurp` and pipe the pages through `jq -s` with `pipefail` enabled. The script
+reports summed job seconds, wall spans including idle gaps, and gaps in the evidence. For explicit
+run IDs and saved exports the PR number labels the caller's selection, and the script reports each
+run's head SHA when the supplied valid hashes agree. `snapshotCoverage` checks the available jobs
+against their reported counts, attempt numbers and timestamps. A complete snapshot can still miss
+later attempts or runs outside the selection. PR coverage stays partial and billing is outside the
+measurement.
+
+## Which tools work together
+
+The roles belong to the project. You can run them with one provider, using fresh sessions for independent
+reviews, or mix tools. For example, Claude Code can organise work and Codex can build a change. If
+your project enables hosted reviews, the Codex app on GitHub can review a pull request. Direct
+assignments use the work's required tier and effort and the model families available in the launcher.
+See [roles and tool choices](tasks/roles.md) for how assignments are made and recorded.
+When [testing an agent](tasks/planning.md), vary models and effort where useful. A lower-effort
+helper can expose a missed safeguard. Testing a specific integration requires that integration.
+
+The kit supplies files for Claude Code and Codex, and shared skills for tools including Copilot.
+It adds Kiro and Antigravity files where it detects their use. Coverage varies by tool. GitHub is the
+host used here. Other hosts can run checks from plain Git but need their own protections and integration.
+The [staged results by tool](EVIDENCE.md#the-staged-cases-by-agent-tool) show which tools ran, when
+they ran and how they did on trial tasks in throwaway projects. Those results apply to the tasks
+that were tried.
+
+## Try it in a project
+
+Start on a branch in a small repository. You'll need Git, Node.js with npm, tar and a separate clone of
+this repository. If you're taking the core from another owner, check out the newest release tag in
+that clone. From your project's root, with the clone beside it named `agent-core`, substitute your
+GitHub login and run the [starter kit](setup/starter-kit.md). Check its options first, particularly
+for a private repository or a game.
+
+```sh
+node ../agent-core/scripts/init.mjs --owner YOUR_LOGIN
+```
+
+Inspect what it stages. It commits and pushes nothing. Look for `attached: yes` or follow the named
+remedies. Fill in what belongs to your project and review the first pull request. Then give an agent
+one small bug you can reproduce. Can a second session tell what remains to be done?
+
+## Further reading
+
+- **Adopting or upgrading?** [Installation, migration and updates](setup/reference-adoption.md)
+  cover existing repositories too.
+- **Curious how it works?** [Architecture](setup/reference-architecture.md) explains how a session
+  finds the rules it needs and how the core tests them.
+- **Looking up a setting or check?** Use the [technical reference](#technical-reference).
+  [Report a problem](#reporting-to-the-core) without disclosing anything private.
+
+## Reporting to the core
+
+For a bug, idea or question, follow the [reporting instructions](setup/reference-project.md#reporting-to-the-core).
+See how the [adviser](roles/adviser.md) reports findings from projects for the core to verify.
+Issues here are public. Keep secrets, project details and personal information out. For a weakness use
+the Security tab’s “Report a vulnerability” in this repository, never a public issue.
+
+## Licence
+
+[Apache License 2.0](LICENSE) with [NOTICE](NOTICE). The archive, the owner’s words and reports are
+reserved. See [licensing and redistribution](setup/reference-project.md#licence).
+
+## Technical reference
+
+<details>
+<summary>Project files, workflow calls, settings, the manifest and the checks on the copy</summary>
 
 ## Two layers
 
-- **The floor** (`floor/`): what keeps the owner from harm and loss, taken whole by every project. If a project dropped
-  a rule, could the owner be harmed or something be lost for good? Then it is floor. Its three files:
-  `security.md`, whose opening says what it and the folder `topics/` hold and when each is read, and `threat-model.md`, the
-  shared threat model.
-- **The modules** (`roles/shared/`, `tasks/`, `tools/`): everything else the projects share, one file per thing a reader
-  looks up, in a folder whose name says who reads it or when, each saying in its opening line when it is read, in words
-  a script matches: a kind of task, a path, a tool. `roles/shared/` holds what more than one role reads at its start
-  (`how-to-work.md`, `inbox.md`, `work-flow.md`, which holds the rules on git since the two were always read together,
-  `review-guidelines.md` and, read in a team's project, `teams.md`); `tools/` each agent tool's part, read when that
-  tool is asked (`claude.md`, `codex.md`, `copilot.md`, `kiro.md`, `antigravity.md`, and `other-builders.md` for every
-  tool but Claude); `tasks/` what a task calls for (`roles.md`, `helpers.md`, `reviews.md`, `tools.md`, `ways.md`,
-  `github-calls.md`, `hosts.md`, `repositories.md`, `updates.md`, `choices.md`, `moves.md`, `code-shape.md`, `tests.md`,
-  `cleaning.md`; for a bug mended, `bugs.md`; for a queue planned, `planning.md`; for a change its users will notice,
-  `done-when.md`; for what is released, saved, done with an error or made faster, `keeps-working.md`; for what a
-  product does with its users' data, `users-data.md`; for a project people use through a screen, `screens.md`; and,
-  for games only, `game-design.md`). A manifest takes or leaves out a module by its file's name, which stands once
-  across the three folders. Until the second release after 16 November 2026 a file at each path the rules left
-  (`modules/`, `floor/topics.md`) points to where they stand.
-- **Where a file stands says whom it is for** (#692, point 2): `floor/`, `roles/`, `tasks/` and `tools/` hold what
-  every project and the core read, `setup/` what a project reads and the core does not, its rule files in
-  `setup/rules/`, which the reading script reads in a project alone, and `core-changes/` what the core alone reads, which the copy leaves out once no file there holds a line a project reads (#692, point 5; the
-  core's `core-changes/rules.md`, "Where a file stands says whom it is for").
-- **The roles** (`roles/`; core archive 234): one file for each role (the builder, the orchestrator, a reviewer, the
-  stand-in, the auditor, the design session), read at that role's start with the shared files it names: `tasks/roles.md`, "A file
-  for each role".
-- **Reading by role and by task:** `scripts/reading.mjs` (under `core/` in a project) prints the files a session of a
-  given role reads for a given task, for any agent tool that can run a command, and names what a pull request's changed
-  paths called for: `tasks/tools.md`, "One script says what to read". A project gives its own folders a kind of task
-  in a config of its own, `checks/reading.json` (`{ "paths": { "src/screens/": "screen" } }`; the kinds:
-  `node core/scripts/reading.mjs --kinds`), so that a changed screen calls its module; the starter kit writes none. A module the manifest leaves out is never
-  named.
-- **The caps:** what a role reads at its start stays within that role's cap, which `scripts/size.mjs` sets (core archive
-  164, 169, 171, 179, 181, 182, 187, 191, 201 and 234), checked on every PR here, so a new rule there replaces text
-  rather than adding to it (core archive 134); the core's part of a project builder's start (the core's files its entry
-  files import, the skills' descriptions and the start hook's line) stays within its own mark there (#2265, point 1); a file read only when a task calls for it is held by the reviews'
-  "content put where its readers must read past it" (`roles/shared/review-guidelines.md`). What a cap decides, and when one
-  may rise: `core-changes/rules.md`, "The size caps keep the rules lean and decide nothing else".
-- **What holds each rule:** a check that fails where it is broken, a staged case, or the scheduled audit
-  (`scripts/holders/`, an entry for each rule, which names too the archive's items behind it and the moment it reaches a session); the rules with none are listed in the core's monthly state report (`scripts/holders.mjs`).
-  A project's own rules are read the same way, against its list `checks/holders.json`, and those with none listed in
-  its own monthly state report, failing nothing (`node core/scripts/holders.mjs --own`; `core-changes/holders.md`'s "A project's own
-  rules name what holds them"), where the session that takes that report also answers whom each rule is about, in the
-  list's "about", and files those about a kind or every project here. A check of the core's that read no file, or no package, of a
-  project's says so in the sync's report (`scripts/read-nothing.mjs`; `core-changes/projects.md`, "A check that read nothing says
-  so"), and a project's state report gives how many of its own rules, and of the core's it takes, a check holds there
-  (`core-changes/holders.md`, "The share a check holds is reported").
-  A staged case (`scripts/staged/`, run by `scripts/staged.mjs`) gives a fresh session, in a scratch project, a task
-  in which one rule is easy to break, and reads what the session did. The cases run in the core alone, once a month and
-  when a rule they hold changes; their record is `reports/staged-cases.json` (`core-changes/holders.md`, "Staged cases hold what no
-  check reads").
-- **The number each rule names, and the pruning:** each rule names the count it is meant to lower and the outcome it
-  stands for (`scripts/holders/`, the entry's "number"); every second month, and with a newer generation of model,
-  `scripts/pruning.mjs` lists the rules whose number did not move, whose check never fired or whose staged case passed
-  without them, for the owner to decide which go; its record is `reports/pruning.json` (`core-changes/holders.md`, "Rules are pruned
-  by their numbers").
+[The floor, modules and reading limits](setup/reference-architecture.md#two-layers).
 
 ## How a project takes the core
 
-1. **An exact copy under `core/`** (or the folder the manifest's `Core:` line names, or carried by a library of the
-   project's: point 8), pinned to one commit of this repository and never edited by hand: everything but
-   `reports/`, the dated reports of this repository's own changes, `words/`, the record of the owner's word behind the
-   archive, and `tests/`, the tests of the core's own scripts, which stay here alone (`.gitattributes`; core archive
-   165; #252; #527). The packages of other publishers its scripts run are never in the copy: its
-   `.packages/package-lock.json` names each, at one exact version, and `core/scripts/install.mjs` installs them from
-   npm's registry into `core/.packages/node_modules/`, which the copy's `.gitignore` keeps out of git (a dot folder, so
-   that no workspace pattern of the project's own package list takes the copy's package list in): the sync runs it after
-   it writes the copy, a session's start runs npm's own install where what is installed is not what the lock file names
-   and the copy's npm files are `main`'s own (the work-saved hook), and each of the core's workflows a project calls
-   runs it before its checks; run from the copy in a project's own job, a check installs what it needs itself first,
-   and where that cannot be made says, as a warning, that it did not run and why, failing nothing (#654, #1093). The
-   parser's packages, whose grammars carry far more than a reader runs, have a lock file of their own in
-   `.packages/parser/`, installed only where a job names it (`install.mjs parser`, or `all`, as the sync runs it and
-   the copies check's job, which runs the shape check; #719): a session's start installs the first alone, and a check
-   that needs the parser installs it itself in a copy, as above; in the core it says so, with its mend. The type
-   check's compiler with Node's types, and Pyright, have one of their own too, in `.packages/types/`, installed only
-   where a job names it (`install.mjs types`, never by `all`: the core's own job, and the copies check's job in a
-   project that holds a config of the type check, `.github/types.json` or Python's `.github/types-python.json`, which
-   a sync's steps write; `scripts/types.mjs`, #1110). The first's
-   devDependencies, which only the core's own tests run, a copy never installs. A change reaches a project only through a sync PR there, made by `core/scripts/sync.mjs`, which, once the copy
-   is written, writes what the core owns by the one process a new project's starter kit uses too (`scripts/converge.mjs`;
-   `core-changes/projects.md`, "One process takes the core in"). A pure sync (only the copy, its pins and what that process writes or takes out, its head on a branch of the
-   project's own repository, as `scripts/pure-sync.mjs` proves, run from a checkout of this repository's `main` and never from
-   the PR's own copy) gets no review of its own, since the core's PR reviewed what it carries (floor rule 8), and is
-   merged by hand at the head that script names, never by auto-merge; one that also fixes the project's pointers into
-   core files the sync moved or removed is reviewed like any PR. Where a change to the core asks something of the
-   project itself (a row of its manifest, a line of a rule file, a workflow), an entry of the sync notes says so
-   (`setup/sync-notes.md`, each entry a file of `setup/sync-notes/`, read whole by `scripts/sync-notes.mjs`), and its
-   step of the same name in `scripts/steps/` tells it done or not (`scripts/steps.mjs`); the sync script prints the entries a sync brings, then every
-   step not done, what the steps' writers wrote where a script does a step exactly, set aside in a git stash to commit
-   in a PR of its own once the sync is merged (`scripts/steps.mjs --write --aside`; #1091), or, where a file a writer
-   writes holds what the sync changed, put back with the command to run once it merges (#1259), every difference from what
-   the starter kit writes today, save the words of the project's own that the one process keeps (`scripts/fresh.mjs`), where the owner's
-   inbox is (`scripts/inbox.mjs`), what its labels and openers lack (`scripts/labels.mjs`), the settings only the owner
-   gives where the sync brings one the old copy's list did not hold (`scripts/owner-settings.mjs`; "Setting up (the
-   owner's part)"), what the project holds twice or against the core (`scripts/twice.mjs`), once, where the check of a commit's address is new to the project, how many commits its main already holds under another address (`scripts/history-addresses.mjs`; a number alone), the line `Read for it:`
-   (`scripts/reading.mjs`) and, last, one line that says whether the project then holds the core whole and wired,
-   `attached: yes` or `attached: no` with how many things stand in the way (`scripts/attached.mjs`, which lists each with
-   its mend when a session runs it), for the sync PR's description, and each is done in a PR of its own once the sync is merged, nothing waiting on it (`core-changes/projects.md`'s "A
-   release says what it asks, step by step"). The core's
-   `core.yml`, which the project calls on every PR as a required check, fails one whose `core/` differs from the core at
-   its pin, entry by entry by git's object ids and types, as `pure-sync.mjs` compares too: a file's content, a link or a
-   submodule, but not the executable bit, which a copy made on Windows by an older sync records for no file; from #1093
-   the sync records the bits the core marks, and `pure-sync.mjs` refuses one the core does not mark. The
-   first copy is the sync script's too, run from a clone of this repository once the manifest is written (the script's
-   header says how); the copy's own `.gitattributes` keeps every line ending as it is.
+[The eight parts](setup/reference-adoption.md#how-a-project-takes-the-core) cover the copy and releases
+(point 1), manifest and project files (2–4), checks (5), local rules and differences (6–7) and libraries (8).
 
-   **What a project follows:** the core's `main`, or its releases (core archive 195). A release is a tag `release-N` on
-   a commit of `main`, cut by this repository's `release` workflow by itself as its trial's record merges, or in its
-   daily run where one was held, on the criteria the owner set, only where that commit's checks have passed and its
-   trial on a real project, with the draft of its sync in each of the owner's own projects, found no check it broke
-   (`core-changes/releases.md`'s "A release is cut on the owner's word"; `scripts/release.mjs`). A project whose *owner's
-   account* is not the account the core is under follows the releases, unless its manifest's *follows* row says `main`;
-   the projects of the core's own owner follow `main`, unless theirs says `releases` (`scripts/releases.mjs`). Following
-   `main`, the sync script and the core-moved check take its newest commit whose checks all passed, never one ahead of
-   them, since a pull request merges here without being brought up to date (floor rule 12; `greenMain` in
-   `scripts/releases.mjs`; #733). Following the releases, the sync script takes the newest release past the project's pin and nothing in between, and wherever
-   this README or a script says the core has moved, it has moved only when such a release is cut and asks a sync of the
-   project (below); a full SHA still takes any commit of `main`, but such a sync is no pure sync there: it is reviewed
-   like any PR (core archive 201). Why: a pure sync brings scripts, hooks and workflows that no review in the project
-   reads (floor rule 8), so what another owner's project runs was reviewed in the core alone, and its owner takes only
-   what the core's owner chose to hand on. So that nothing of the core's newer than a release runs in such a project's
-   sessions either, its merger runs `scripts/pure-sync.mjs` from a checkout of the release the sync moves to, itself a
-   commit of `main` (floor rule 8; a sync to a commit that is no release is no pure sync, and any check of it is run
-   from the core's `main`), and its first copy is made from a clone at a release.
-   A copy older than release-1 holds a sync script that knows no release and, run with no SHA, takes the core's
-   newest `main`: such a project syncs once with the release's full SHA (`node core/scripts/sync.mjs <its SHA>`), which
-   the core's owner names when handing the release on and `scripts/release.mjs` prints with each release, and from then
-   on its new script takes the releases by itself (#365).
+For point 5, choose the part you need.
 
-   **A release that brings nothing a project takes asks no sync of it** (#242 and #342; core archive 224 and 245). By
-   default every release past a project's pin is synced. Where the pin is the release just before the newest and nothing
-   the project takes changed between the two, the project stays at its pin: `scripts/sync.mjs` says so and changes
-   nothing, and `scripts/core-moved.mjs` opens no issue (`staysAt` in `scripts/releases.mjs`). What it takes is every
-   file of the core but what never matters to it, a list exact and short: a module its manifest's "Modules:" line does
-   not name and its "Not taken:" line does, the tests of the core's own scripts (`tests/`, which the copy leaves out,
-   and `scripts/*-test.mjs`, where releases before #527 held them), the core's own issue forms (`.github/ISSUE_TEMPLATE/`), and the core's own files that no project
-   reads, each named (#342): its queue, `QUEUE.md`, and the workflows no project can call, `own-description.yml`,
-   `own-look.yml`, `own-model-checks.yml`, `own-security-review.yml`, `own-security-review-start.yml`, `release.yml`, `size.yml` and `tests.yml` under `.github/workflows/`
-   (`OWN_FILES` in `scripts/releases.mjs`). In doubt it syncs: a change that cannot be read is a change, and a module is
-   taken where the list forgot it or the line says "all" or cannot be read. One release at most is passed over, since
-   the upgrade test proves a sync from each of the last two (`tests/upgrade-test.mjs`): at the next release the
-   project syncs, whatever that one changes. It does not mean the copy is ever partial (it stays whole and exact at its
-   pin, which `core.yml` checks as before), nor that a project following `main` waits, nor that a full SHA is refused.
-   Reason: every release moved every pin, and a sync pull request's checks are paid minutes in a private repository, for
-   a release that may bring it nothing. Held by `tests/releases-test.mjs`, `tests/core-moved-test.mjs` and
-   `tests/upgrade-test.mjs`.
-2. **A manifest,** `core-manifest.md` at its root (format below): the pin, the modules it takes, its names for the
-   core's words, and a row for each slot it fills otherwise than the core reads it or leaves it ("Slots"). Every
-   session reads it at the start. A list of modules does not grow by itself: when the core gains a module, a note says
-   so (`setup/sync-notes.md`), and `scripts/manifest-reads.mjs`, a step of the copies workflow, reads the list against
-   the core's modules on every pull request: a module the list neither takes nor leaves out with a reason is reported
-   with the line to add, and never fails.
-3. **Pointer lines:** its `AGENTS.md` names the manifest and every file a builder reads at the start of every task, each
-   on a line of its own, and the reading script for any other role and for the modules a task calls for
-   (`core/scripts/reading.mjs`; Claude Code imports the lines through `CLAUDE.md`, Kiro and Antigravity through the entry files the starter
-   kit writes, each held to that list by `core/scripts/entry-files.mjs`; any other tool reads them because `AGENTS.md`
-   says to: `core/tasks/tools.md`),
-   and keeps a "Review guidelines" section pointing to `core/roles/shared/review-guidelines.md` and its own.
-4. **Its own security files:** its `SECURITY.md` says the floor holds whole and adds, under the same numbers, what only
-   it has, listing under rule 3 after `**the rule files:**` its rule files besides `AGENTS.md`, `CLAUDE.md`,
-   `SECURITY.md` and `core-manifest.md` (its threat model among them), each path in backticks, the list ended by `;` (a
-   file a tool takes its instructions from, such as an `AGENTS.md` in a subfolder, is a rule file without being listed,
-   and a project keeps none it does not mean to have: floor rule 3), as `core/scripts/rule-files.mjs` reads them, and
-   among the checks on the work the configs of its copies, shape, licence and reading-size checks. Its threat model
-   adds to the floor's.
-5. **The shared scripts and workflows,** run from its `core/` copy. A new project gets its part of all this from the
-   starter kit (`setup/starter-kit.md`; core archive 195); what each part is:
-   - **The hooks:** `work-saved.sh` as its work-saved hook, `helper-call.mjs` as its hook on the Agent tool (it
-     refuses a call that names no model or no effort, until the call is made again with the same prompt, and the
-     effort max on every call but a fork's; a helper of a type the project defines, a file `.claude/agents/<name>.md`
-     holding its model and effort, goes on without the two, and so does a helper of a plug-in's own type), and
-     `merge-report.mjs` as a second Stop hook (it refuses once the end of a builder's turn where its record shows its
-     pull request on auto-merge and no check-in set since: `roles/builder.md`, "A builder reports its merge when it
-     happens"), and before a shell command, for `tasks/reviews.md`, point 5, "Cleared reviews end the edits". And `tool-hooks.mjs` in Claude Code's, Codex's and Kiro's hook files, before an edit,
-     before a commit and at a stop (`tasks/tools.md`, #1115), the personal terms read from the owner's own file outside
-     every repository (`~/.config/agent-core/personal-terms`, one a line, as the secret `PERSONAL_TERMS` holds them).
-   - **The copies and licence checks:** `copies.mjs` and `licences.mjs` as its copies and licence checks with configs
-     of its own (the *copies check*; the licence check's with its audit of what no lockfile holds, which
-     `licence-scan.mjs` holds whole, every action, fetched package, asset and copied-in code it uses, and each entry
-     that ships with its notice, and each model's weights it ships or fetches with its version, publisher and digest
-     (`licence-models.mjs`: floor rules 7 and 10); beside it `exact-versions.mjs`, which reads the same config's lockfiles and fails a
-     dependency that is not, letter for letter, the one version its lockfile installs: floor rule 7; `lookup.mjs`,
-     which asks npm's registry of each package new to the lockfiles (and PyPI of each new to a requirements file the
-     config names under "pypi"), as floor topic 15's "A new one is looked up in
-     its registry" says, and fails a lock entry a pull request brings from anywhere but npm's registry or with no
-     integrity value: floor rule 7; the licence check also holds each `.npmrc` of "ignoreScriptsIn" to the week's wait
-     (`min-release-age=7`), and a program a file downloads by address to a version and a checksum (a package of the
-     machine's distribution that the file installs, of kind "distribution", asked no version), failing only what
-     a pull request adds and reporting what its base held: floor rule 7; and
-     `agent-tools.mjs`, which fails a plug-in, tool server, skill or hook the project configures for its agents, in
-     Claude Code's, Kiro's, Codex's, Copilot's or Antigravity's files, whatever their letter case or git stores at them, that the config's
-     "agentTools" does not list, with its publisher and version, a plug-in or tool server at the version its
-     configuration pins where it pins one: floor topic 15; and a hook, or a command a tool runs by itself from its
-     settings or a skill's, subagent's or command's frontmatter, or a Codex model provider, not in the starter kit's form, which alone shows it runs its copy on `main`, or a variable a tool's settings set but those it keeps, any other of
-     which may change how the programs a hook runs start: floor rule 3). A package or
-     an audit entry off its list that the owner wants anyway is named in the config's "accepted" with the owner's
-     words (`licence-yes.mjs`; floor rule 10), and passes only as it was accepted: that version, that licence, a
-     tool or what ships.
-   - **With the copies check,** `manifest-reads.mjs`, the manifest check, which reports and never fails, `pointers.mjs`
-     and `reading-size.mjs`, the pointer check and the reading-size check, the first reading Markdown's own links in the
-     rule files, and the heading each names, with lychee, a maintained tool the job fetches at its pin in its set-up
-     (`lychee.sh`; `links.mjs`), a finding the base held noted (#582),
-     the second with marks of its own (the *size marks*), whose total counts the project's own files alone (the core's
-     copy is held to the core's own cap), and `workflows.mjs`, which needs no config and fails a workflow that names
-     `pull_request_target` (floor rule 2) or calls one of the core's checks that a draft skips while its trigger leaves
-     out `ready_for_review`, and what zizmor and actionlint find in a workflow or an action, a key given twice in one
-     mapping, which GitHub refuses, among it, and ShellCheck's errors in a step's script, which actionlint runs: the tools the job fetches at their pins in its set-up
-     (`workflow-tools.sh`; ShellCheck for the systems with a pin), with the core's policy as their configs (`zizmor.yml`, `actionlint.yml`), a finding the
-     base held noted (#580).
-   - **The shape check,** in the same job: `shape.mjs`, with a config of the project's own (the *shape check*: its
-     systems, its marks and its suites' time marks) and a baseline of what stood before it, which only shrinks
-     (`tasks/code-shape.md`, which says too how the check holds a project before its config is written). From its
-     baseline `dose.mjs` reads the state the codebase is in, and the scheduled look keeps the cleaning and the audits
-     that state makes due (`tasks/cleaning.md`).
-   - **The screen checks,** where a project with a screen turns one on: `screens.mjs`, run by the project's own
-     workflow after its own tool, which holds what that tool found against a baseline in the shape check's form, which
-     only shrinks (the *screen checks*; `tasks/screens.md`, "What holds it"). The core runs it nowhere by itself.
-   - **The tests' strength:** `strength.mjs`, a step of the project's own job that runs its tests, with
-     `STRENGTH_BASE` the pull request's base: it runs the project's mutation tool (the *mutation tool*, its own or
-     one of the core's list, writing the report `strength-report.mjs` sets out for any tool) on the lines the pull
-     request changes and shows how many faults put in on purpose a test caught; once a whole run at an audit has
-     written its baseline, beside the shape check's, a fault that survives there unlisted fails; where the row names
-     no tool, it says that it reads no report and measures nothing (`tasks/code-shape.md`). For code run by Node with tests that are files run by `node`, or by the project's own
-     vitest (`--runner vitest`), `stryker.mjs` runs Stryker as such a tool, installed from a lock file of the project's
-     (the core's own, in `tests/mutation/`), and `mutate.mjs` is a tool the core wrote, with fewer kinds of fault, which
-     with `--every` names each test that catches one.
-   - **What the tests cost** (`tasks/tests.md`): `select.mjs`, a step of the same job before the tests, with
-     `SELECT_BASE` the pull request's base, selects the tests the change can reach, with the project's proof, never
-     selected out, and the whole suite where a changed file's reach cannot be told, the changed files, or the
-     project's all together, are too many to read in time or no base is told; the job runs those it names, and
-     `test-first.mjs`, which it runs, tries the pull request's new and changed tests on its base (`tasks/tests.md`,
-     "A test is seen to fail first"). At the audit, `test-record.mjs` reads each test's
-     time, its failures and what it alone catches; each month the state report gives what a push waits on (`wait.mjs`)
-     beside its mark, and the minutes GitHub bills a
-     pull request, the median of the last 30 merged, each job rounded up, which the core's report carries for each
-     project it reads. The shape check counts the tests that open a screen, reach a real clock or start another process,
-     and those that may not run, and the record the share of the tests' time each takes and each test's cases passed,
-     failed and not run; it measures each suite against its time mark, a warning
-     past it and never a failure, holds the marks and a push's never worse, and reads the selection's lists from its
-     config.
-   - **The description check:** `pr-description.mjs`, which fails a pull request, once it is no draft, whose
-     description lacks one of the headings `tasks/reviews.md` names (or those the project gives it), the line that says
-     what it waits on, or, on its line `Read for it:`, a file its changed paths call for (`reading.mjs`), or the cost
-     line, or in its place "No cost line: the script printed none.", or, where it asks the part "What holds it", a
-     line there "Number:" in its form, or, where it adds a line under the manifest's "Differences", the line "Reasons
-     read:", or whose description names a "core archive N" the copy's archive does not hold or leaves a placeholder in (`TBD`,
-     `TODO`, `XXX`, `FIXME`, "to be added"; `pr-head.mjs`, #1136); the lines only of a pull request opened since the
-     project's copy held them. A line passes where it begins in its form, whatever follows: it fails what is missing,
-     never phrasing (#750).
-   - **The session's cost:** `session-cost.mjs`, which prints the line a description ends with, what the session has
-     spent so far and what the pull request took itself (#1051), where Claude Code's own record of it can be read, and
-     nothing where it cannot. It keeps a tally of its own beside that record (ids, counts, the models' families and
-     which pull request's branch took each answer), so the line does not drop where the record loses answers; run on
-     no pull request's branch, the line says it gives the session's whole.
-   - **The outcomes:** `outcomes.mjs` and `outcomes-read.mjs`, which the monthly state report leads with: the five
-     outcomes the owner named, each by its direct measure or said to have none yet, then what the work cost, read
-     through gh from the pull requests, issues and the label `correction` (`roles/shared/inbox.md`, "A correction is
-     marked"; `tasks/cleaning.md`), and after them the share of the blind sample approved (`blind-sample.mjs`; "What
-     the core is for"). The look's job runs them with the permissions it has; they add no job.
-   - **Its calls to the core's workflows:** its own `core.yml`, `personal-terms.yml`, `copies.yml`, `licences.yml`,
-     `codeql.yml`, `delete-merged-branches.yml`, `pr-description.yml` and, if it has versions Dependabot cannot see,
-     `versions.yml` keep their triggers and call the core's of the same name
-     (`uses: HaakTuah/agent-core/.github/workflows/<name>.yml@<full commit SHA>`), each with the triggers, the
-     permissions and the inputs its template has (`setup/template/workflows/`, which `tests/init-test.mjs` holds to
-     the core's workflows; the starter kit writes `versions.yml` with `--versions`, and its config, #1095).
-   - **The core's checks without a secret may run as one job** (#376): `core.yml`, given its inputs, runs after its own
-     check of the copy the copies, pointer, reading-size, workflow, entry-file, manifest, shape and choice records'
-     checks (`copies`, `sizes`), the description check (`description: true`, on a pull request that is no draft and not Dependabot's)
-     and the package checks (`signatures`, the folder of `package-lock.json`, and `nuget`, the licence check's
-     config), last, the NuGet check after all since it runs the pull request's build files; each a step that runs even
-     where one before it failed. One job bills one runner's minutes where four or five did, and its status is one,
-     `core / core`: the starter kit writes it so for a private repository, in place of those checks' own calls
-     (below). Their steps are the copy's `scripts/checks.mjs`, which a session may also run by hand
-     (`node core/scripts/checks.mjs`), a tool and no duty; the core's `copies.yml`, `pr-description.yml`,
-     `signatures.yml` and `nuget.yml` run the same steps, each in a job of its own, for a project that calls them.
-   - **A project whose orchestrator does not wake every day** also has a `look.yml` of its own, as its template has it
-     (a daily schedule or a start by hand, and one job that may read the repository, its pull requests, checks and
-     statuses, and write issues), calling the core's `look.yml`: it keeps one issue open for the owner while the core has
-     moved past the project's pin (point 1; `core/scripts/core-moved.mjs`), then runs the scheduled look
-     (`core/scripts/look.mjs`, `roles/orchestrator.md`), and opens no pull request, since one a workflow opens gets
-     no checks. Once a month, with the state report, the look asks the registries again of every package the project
-     holds (`core/scripts/held.mjs`, which each sync also runs among its reports) and keeps the issue "Packages gone
-     stale". Given the secret `PERSONAL_TERMS`,
-     which the template's call passes, it last takes the personal terms out of the issues and comments written in the
-     week before (`core/scripts/issue-terms.mjs`; floor rule 11). A project whose daily job still calls the core's `core-moved.yml` runs both there too, the look
-     reading no pull request, check or status with that job's token, until it moves to the template's. A builder
-     session started with no orchestrator asks the same at its start
-     (`core/scripts/core-moved.mjs`, with `--dry`) and syncs first where the core has moved ("Sessions" in
-     `roles/shared/work-flow.md`), so that issue is the backstop for the days no session starts.
-   - **Only a sync PR moves those pins,** and only when the called workflow changed; `core.yml` fails a call pinned
-     where it differs from the core's pin.
-   - **A sync changes nothing of the project's own,** and the core tested its scripts before the sync brings them, on a
-     project of each of the last two releases synced to the change (`core-changes/projects.md`, "Nothing locks a
-     project"): so the project's own suites run on one only for what they take from the copy (all of them where they run
-     on its Node version and `core/.node-version` changed; those that read its scripts for a change under
-     `core/scripts/` or `core/.packages/package-lock.json`, whose packages those scripts run), never for the rest of the
-     copy, which `core.yml` checks, nor for a workflow in which only such a pin moved (`tasks/tests.md`, "A pull request
-     runs the tests its change can reach"; core archive 167). A path filter sees which files changed, not what changed
-     in them, so a suite filtered by `paths-ignore` names there each file that holds only calls to the core's workflows
-     by its exact path (`core/scripts/steps.mjs` reports one that does not).
-   - **Dependabot:** its `.github/dependabot.yml` ignores `HaakTuah/agent-core*`.
-   - **Every action a workflow uses,** GitHub's own included, is pinned to a full commit SHA with its version in a
-     comment after it, which Dependabot keeps current: a security fix in an action reaches a workflow by that weekly
-     update, with no alert of its own, since GitHub alerts only for actions at a version. The owner's setting (below)
-     fails a run that uses one that is not pinned (core archive 152).
-   - **A game served by GitHub Pages** publishes main with `bash core/scripts/site-publish.sh root`, and its pull
-     requests' previews through a `preview.yml` of its own, on `workflow_run` of its build, that calls the core's (the
-     build uploads the artifact `preview`: `pr-number`, and the site in `site/`), as its template has it (the starter
-     kit's `--pages <the build workflow's name>`, with `--game`; #1095). A preview and the live site share one
-     browser origin, with every other Pages site of the account, so a preview's code, which no review has passed yet,
-     reads whatever the live game keeps in the browser: a game keeps nothing there that matters beyond its own saves,
-     and its threat model says so (core archive 201).
-   - **A project whose packages come from npm** has a `signatures.yml` of its own, on every pull request, which calls
-     the core's with the folder of its lock file (a private one, the one job's `signatures:`): where the pull request changes a package list, a lock file, an
-     `.npmrc`, the Node version or that workflow, an install from the registry alone, running no package's install
-     script, then npm's own check of the registry's signature on each installed name and version (floor rule 7), and
-     `licence-installed.mjs`, which holds each lock entry's licence and version to what the installed package says of
-     itself, so that the licence check's reading of that lock file is a reading of the packages (a project with more
-     than one lock file calls it for each); where it changes none, the check passes, so a ruleset can require it.
-   - **A project whose packages come from NuGet** has a `nuget.yml` of its own that calls the core's on every pull
-     request (a private one, the one job's `nuget:`; or its own call, started only on a pull request that changes a
-     file NuGet reads by name, so no other bills a job), with the licence check's config: first `lookup.mjs --nuget`,
-     which asks NuGet's registry of each package new to the lock files as the licence check asks npm's (floor topic 15);
-     then a restore of each project file git knows from its lock file alone (`dotnet restore --locked-mode`, floor rule
-     15), each into a folder of its own, NuGet's caches inside it, that is read and taken out before the next project's restore, taking packages
-     from NuGet's own registry and from what the config's "nuget.sources" names, whatever a NuGet.Config says (floor
-     rule 7), each read by `nuget.mjs`, which reads
-     from NuGet's own record beside each package that it was taken from nowhere else, and holds every package in those
-     lock files to one exact version (floor rule 7) and to its licence list (floor rule 10), each licence read from the
-     manifest of the package the restore brought; what the restore brought that no lock file names is held to the list
-     for what ships too. It needs lock files turned on (`RestorePackagesWithLockFile`) and committed, each named in the
-     config's "nuget" as one whose packages ship or one of tools that only run. A package whose manifest names no
-     licence a machine can read is read by hand: a tool that only runs is then recorded in the audit as
-     `<Id>@<version>`, of "kind": "nuget", and one that ships waits for the owner's yes. A yes, for that or for one off
-     its list that the owner wants anyway, stands in "nuget.accepted" as `licence-yes.mjs` says, and there alone. It
-     fails from a project's first day ("advisory" is for a fault of the check's own, while it is mended), and a private
-     repository calls it too, since it needs nothing of GitHub's paid code security, or its owner declines it where a
-     job of the project's own that already runs holds its packages (`setup/sync-notes/`, "16 November 2026, the NuGet
-     check where it can matter"). Like the signature check, it first looks whether the pull request changes anything
-     NuGet reads (its workflow's header lists what), and passes without a restore where it changes none; any doubt runs
-     it. A restore runs the pull request's own build files, so none runs, the first look's own neither, unless the run
-     proves the code is the repository's own (on GitHub, a pull request from a branch of it, a push, a schedule, a
-     dispatch or the merge queue; elsewhere, `--own-repository`): a pull request from another repository that changes what NuGet reads
-     fails, with the mend that the owner brings the change into a branch of the repository. Before the restore, `nuget-fetch.mjs` fetches every package the
-     lock files name, holds each to its lock file's content hash and reads its licence from it, so no build the pull
-     request changed has run beside that verdict; the tools a manifest of dotnet's names (`dotnet-tools.json`, in `.config/` or any folder) are
-     fetched and held the same way, each at one exact version and to the list for tools that only run (what is wrong
-     with a tool the pull request's base held, never read before this release, is reported, not failed). That read runs
-     before every restore of the check's, and reads the project's files as committed, where the project has a .NET
-     project file: a target, a task, a download or an SDK from a package, a setting that turns how the restore runs or
-     where a build imports a project's generated files from, an Import it cannot follow, or a global.json's setting
-     beyond the SDK's version, fails there unless the base held it in the same file or the config's "nuget.unread"
-     declares it by the exact line the failure prints, for the reviews to read what it brings in.
-   - **The security-review check:** a project has a `security-review.yml` of its own, with the triggers and the three
-     permissions its template has: the core's gives each open pull request's head commit the status `security-review`,
-     which says whether its security review has run (floor rule 8), by the summary Codex's own app keeps on the pull
-     request or by a comment that opens "Security review:" from an account `tasks/reviews.md`, point 3, counts (the
-     repository owner's, a person's the host lets write, read from its rights, or one the project names in its call, the
-     input `reviewers`), the second alone where Codex
-     marks a finding of its review open, posted after it, and, while Codex's review runs, one posted after it began,
-     never a note posted before it; a review of an earlier commit than the head stands only
-     where updates from `main` alone follow it, each the merge git makes of its parents (the check running
-     `clean-merges.mjs` on the head's commits, #323), or, where it declared no blocking finding, light commits of the
-     pull request's own, each touching nothing that runs with power (`power.mjs`, run in the head's clone; #1134), and
-     the status says so, any other later commit needing such a
-     comment naming the head, or the merge where that stops, by its whole SHA; a pure sync passes with none where no review starts by itself, the check running
-     `pure-sync.mjs` on its head, and so does a pull request of the *progress file* alone that a job of the caller's proves with
-     `queue-only.mjs`, whose token may read issues, handing the head to the input `queue` (the core's own caller does;
-     #750), and a pure revert of the newest merge, the check running `pure-revert.mjs` on a head of one commit on its
-     base, its pass set back to waiting at each push to `main` (#309); where the pull request changes what runs with power beyond its pins (`power.mjs`; where it read
-     nothing, each workflow, each file that may run and each that runs by itself changed), both, or two such
-     comments (floor rule 3), or one holding what `comment-only.mjs` printed on the head. Where a summary of Codex's is
-     there but its state cannot be read, a form nobody documents having changed, the status says so, the run warns, and
-     the check waits or passes as it would with no summary (a summary whose first line itself changed is not known as
-     one, and counts as none); its tests keep real summaries as GitHub's API gives them. It is advisory until the
-     project's owner turns that off (the input `advisory`) and requires the status in the project's ruleset, as the
-     core's own waits, to be required once its ruleset names it (#320): until then the status always passes and says
-     what the check would have done. Where every review is posted (none starts by itself, as through a plug-in), the
-     *owner's account*'s counts with nothing to set, and the status proves that a review was posted for the head, not
-     who made it, since builder and reviewer may post under one login. Dependabot's own pull request passes it (floor
-     rule 17), brought up to date by the host's merge of `main` too (`tasks/updates.md`), save while the `code-review` status below waits (#1339); one that needs no security review and gets
-     none by itself (floor rule 8) says so in such a comment.
-     Beside it, in the same job, the status `code-review` waits while Codex's code review runs on the head commit, until
-     it finishes or a comment that opens "Code review:", from an account the security review counts, names that commit
-     by its whole SHA (`tasks/reviews.md`, point 2), and while a pull request that needs a code review (not docs alone,
-     nor a sync's shape) has had none on its head, or on a commit only such updates from `main` follow, or, where it
-     found nothing blocking, the pull request's own commits after it that a review checked and found nothing blocking
-     in (#1134); while the newest
-     "Security review:", "Code review:" or "Design check:" posted from 18 November lacks its lines "Blocking findings:"
-     and "Other findings:", or, posted from 20 November, its line "Score:" (`tasks/reviews.md`, point 3), or, a "Code
-     review:" posted from 30 November, its line "Stance: adversarial." or "Stance: regular."; while such a
-     review declares blocking findings and no review of its kind posted after it, of its commit or a later one, declares
-     none (the `security-review` status reads its own kind so too); and, in the
-     core's own repository, while a pull request opened from that day that changes `floor/`, `roles/`, `tasks/` or
-     `tools/` has no "Design check:" naming its head, or a commit only such updates follow (point 4); it advises as the
-     first does, and while it waits, the `security-review` status waits too, saying why, so that the one status a
-     ruleset requires holds a pull request until the code review it needs is posted in its form (#1339). It runs a
-     short job at each push and each "Code review:" or "Design check:" comment, a dozen or so a pull request, which a
-     private repository pays for: there the job is skipped, and so not billed, unless the project turns it on (the
-     input `private`) or has turned advisory off, since a ruleset may then wait for it.
-   - **A private repository** has GitHub's dependency review and CodeQL only with its paid code security, so without
-     it it calls neither `licences.yml` nor `codeql.yml`: a workflow of its own runs `core/scripts/licences.mjs` for
-     what no package list holds, `core/scripts/exact-versions.mjs` and `core/scripts/lookup.mjs` for its lockfiles and
-     `core/scripts/agent-tools.mjs` for its agents' tools, and its own check holds its
-     packages to floor rule 10's list. In CodeQL's place, `core.yml`'s one job, called with its inputs, scans the code a
-     pull request adds or alters with Semgrep's engine and the core's own rules (`core/scripts/code-scan.mjs`; #546),
-     failing a finding its base did not hold, the engine installed from the core's `.packages/requirements.txt` by its hashes in a
-     step of that job before it (`node core/scripts/install.mjs pypi`, with the runner's pip), and only where the change
-     touches a file the scan reads; where it is not installed, as in a session that has not run that command, the scan
-     installs it first, and where it cannot, says as a warning that it did not run (#1093). Its Actions settings must allow this repository's workflows, and each check
-     there spends paid minutes, which its owner set aside by making it private (so no step waits for the owner's yes
-     over them: floor rule 14), so each runs only where a change can affect it and only once a pull request is ready:
-     its calls to `core.yml` and `personal-terms.yml`, as the starter kit writes them, also start when a pull request
-     is marked ready and skip their job on a draft, so a push to a draft bills none of them and a draft shows no check
-     until it is marked ready (#375; `setup/sync-notes/`, "16 November 2026, checks once a pull request is ready"),
-     and a pull request then starts two jobs, `core.yml`'s one job and `personal-terms` (`setup/sync-notes/`,
-     "17 November 2026, the checks as one job"); and the core is synced once a day at
-     most, a sync PR opened that day being the day's ("Sessions" in `roles/shared/work-flow.md`). On GitHub's free plan it
-     has neither rulesets nor auto-merge: there the sessions alone keep floor rule 12 and merge by hand
-     (`tasks/reviews.md`, "Review in the background"). The core's scripts read npm's lockfiles and NuGet's: what another installer
-     holds, the project's own checks do.
-   - **A project that is sold** carries its company's name where its buyers and its code need it, and its owner leaves
-     that name off the list of personal terms; a person's name stays out all the same (floor rule 11), and where its
-     buyers must see one, its build takes it from outside the repository. The terms it is sold under are the owner's
-     to give (floor rule 10).
-   - **The default branch is `main`,** which the hooks read their scripts from, letting every call through where there
-     is none (`core.yml` fails another name).
-   - **On Windows** Claude Code runs its hooks in Git Bash, and those of Node scripts need Node on the path (how a
-     machine is set up for them: "A Windows machine the sessions run on", below). Where Node is missing, those hooks
-     stop nothing, and the work-saved hook says so in a line at the start, with its mend; where Git Bash is missing,
-     Claude Code runs them in PowerShell, where they fail, and each that runs before a tool then refuses that tool's
-     calls. With Node there, the start also names what the paths changed on the branch call for (`reading.mjs`, from
-     the copy merged into `main`, by `main`'s own roles and modules). The
-     core's own tests run the scripts and the hooks there once an hour where `main` moved, and in full before each
-     release (`.github/workflows/tests.yml`; #733).
-   - **Another tool's session** reads what `AGENTS.md` names through its own entry file, and runs the work-saved
-     hook and `tool-hooks.mjs`'s where its tool has the events (Kiro and Codex, from the hook files the starter kit
-     writes); no rule rests on a hook alone (`tasks/tools.md`).
-   - **The copy's own files** (`core/AGENTS.md`, `core/CLAUDE.md`, `core/.github/`, `core/.claude/`) are this
-     repository's, not the project's: its issue templates and settings are its own, written for its *owner's account*.
-     A tool that loads a rule file of any folder it works in (`tasks/tools.md`) finds `core/AGENTS.md` opening with
-     that.
-6. **What only it has** stays in its own rule files: what it is, its commands, its queue, its own rules, with pointers
-   into `core/`.
-7. **Where a module's rule does not fit it,** its manifest lists the difference under "Differences" (core archive 161):
-   a pointer to the rule as the pointer check reads one (`core/roles/orchestrator.md`, "The builders"), what holds here in
-   its place, and why. Only what is listed there stands in place of the core's words. Every other rule of the project's
-   own adds to the core: one that asks for more than a module does (a stricter check, a further review, its safety
-   rules) is no difference and needs no line (`roles/shared/how-to-work.md`, "A project's own rules add to the core's"). A
-   difference is the project's owner's to give, the owner's word quoted in the PR that lists it; until it is given the
-   module's rule holds, and the work goes on by it (or, where its letter would defeat its purpose, by "Principles over
-   rules"). None is against the floor, against what a floor rule rests on (who reviews a change and who may merge it, in
-   `tasks/reviews.md`, `tasks/roles.md` and `roles/shared/work-flow.md`: no session reviews its own work), or against the
-   review guidelines. `core.yml` fails a manifest whose differences name the floor or the review guidelines: a tripwire
-   for the plain case, while what holds the rule is the reviews every change to the manifest gets, as a protected file.
-   The pointer check fails a difference whose rule the core has since renamed or removed, so it is read again at that
-   sync. And each is filed with the core as an idea ("Reporting to the core"): a rule a project had to differ from may
-   not be general enough. Before it proposes one, a session reads the reasons behind the rule, which
-   `core/scripts/reasons.mjs` prints in one step, and says which of them does not hold for the project, the pull request
-   on its line "Reasons read:" (`tasks/updates.md`, its rule on a question or difference; #756).
-8. **A project in several repositories** takes the core once (`tasks/repositories.md`): a repository's manifest names
-   where its copy stands (`core/` as a rule, and so a project in one repository changes in nothing), and a repository
-   that depends on a library of the project's that holds a copy takes the core with it, at the path the library brings
-   it to, pinning no copy of its own; one sync, in the library. `scripts/core-path.mjs` reads the line, and prints, with
-   `--hooks`, the commands of Claude Code's hooks for a path other than `core/`. Each repository keeps its own queue,
-   issues, audits and state report.
+- [Hooks, checks, tests and reports](setup/reference-checks.md)
+- [Workflow calls, scheduling, GitHub Pages and packages](setup/reference-workflows.md)
+- [Review statuses, a private repository, the default branch and the copy's own files](setup/reference-reviews.md)
+
+- **Its calls to the core's workflows:** its own `core.yml`, `personal-terms.yml`, `copies.yml`, `licences.yml`,
+  `codeql.yml`, `delete-merged-branches.yml`, `pr-description.yml` and, if it has versions Dependabot cannot see,
+  `versions.yml` keep their triggers and call the core's of the same name
+  (`uses: HaakTuah/agent-core/.github/workflows/<name>.yml@<full commit SHA>`), each with the triggers, the
+  permissions and the inputs its template has (`setup/template/workflows/`, which `tests/init-test.mjs` holds to
+  the core's workflows; the starter kit writes `versions.yml` with `--versions`, and its config, #1095).
+- **Dependabot:** its `.github/dependabot.yml` ignores `HaakTuah/agent-core*`.
 
 ## What a project's checks leave out for the core's copy
 
@@ -513,8 +247,9 @@ check a project runs that the list leaves out.
 | --- | --- | --- |
 | `core.yml` | read | It is the copy's proof: every file, byte for byte, against the core at the pin. |
 | `pure-sync.mjs` | left out | A pull request that moves only the copy, its pins and what the kit renders gets no review of its own (floor rule 8). The core's own pull request was reviewed. |
-| `security-review.mjs` | left out | A change under the copy never asks floor rule 3's two security reviews of what runs by itself: only a sync changes the copy, and `core.yml` fails any other change. Every file of the core is protected, so the core's own pull request had its two. |
-| `code-review-wait.mjs` | read | A change inside the copy counts as a rule file's, and waits for a code review. |
+| `review-every.mjs` | left out | `--policy` reads only the project's `.github/review-policy.json` on the default branch. A file in the copy cannot choose the project's review mode. The core reads its own policy at its root. |
+| `security-review.mjs` | left out in part | Paired mode excludes the copy when counting files that run with power. Combined mode considers changes inside and outside the copy together. A proved pure sync relies on the core's own reviews. |
+| `code-review-wait.mjs` | read | A changed script inside the copy waits for review as one outside it does, unless an exception such as a proved pure sync applies. |
 | `licence-scan.mjs` | left out | The core's own scan holds it (`.github/licences.json`). That scan skips the files of the scanner's own code and tests, which hold licence text as patterns. |
 | `agent-tools.mjs` | left out | It reads the tools' settings at the project's root alone. No tool loads the copy's own. The core's run with `--core` holds those. |
 | `personal-terms.yml` | read | The copy's `LICENSE` and `NOTICE` may hold a copyright holder's name, as the project's own may (floor rule 11). The same workflow runs on the core's pull requests. |
@@ -522,7 +257,7 @@ check a project runs that the list leaves out.
 | `code-scan.mjs` | left out | Where no workflow calls `codeql.yml`, the scan hands the engine the code a pull request adds or alters outside the copy alone. The core's repository is public, and the host's CodeQL scans its code (`codeql.yml`). |
 | `copies.mjs` | left out in part | It reads the copy as the project's config names it: the starter kit's names the copy's rule files' prose. A file of the copy moved, or its text moved into another, counts as gone, never as the config reading less, since a sync alone moves those. The core's own copies check holds them. |
 | `converge.mjs` | left out | It reads only the project's own files and parts that the core marks, at the paths a pull request changed, against what the copy's kit writes for the project, and the copy is none of them. `core.yml` holds the copy. |
-| `types.mjs` | left out | It reads only the paths the project's `.github/types.json` and `.github/types-python.json` name, which the sync's steps write as the project's own code, never the copy's, and code a pull request adds outside them fails. The copy's scripts are held to their own baseline in the core (`scripts/types.mjs` on its `.github/types.json`). `core.yml` holds the copy. |
+| `types.mjs` | left out | It reads only the paths the project's `.github/types.json` and `.github/types-python.json` name, which the starter kit and sync steps write for the project's own code, never the copy's, and code a pull request adds outside them fails. The copy's scripts are held to their own baseline in the core (`scripts/types.mjs` on its `.github/types.json`). `core.yml` holds the copy. |
 | `pointers.mjs` | left out | The copy's files are only what a pointer leads to. The core's run with `--core` holds its own pointers. |
 | `reading-size.mjs` | left out in part | Each file of the copy under `"read"` is held to its own mark. The total and the split mark count the project's own files alone. The core's caps hold the copy (`scripts/size.mjs`). The core's own split mark is in `.github/sizes.json`, which the size workflow reads with this script. Where a project names `"reports"` in its config, the copy's paths are left out of that mark too. |
 | `workflows.mjs` | left out | The core's run with `--core` holds the copy's workflows and actions (floor rule 2). |
@@ -535,15 +270,19 @@ check a project runs that the list leaves out.
 
 ## Slots
 
+From the project root, run `node core/scripts/rule.mjs --slot "quick check"` to see which wording a rule
+uses, where it comes from and what applies if you omit the row. For live settings, consult the named reader.
+
 Where projects differ only in a name, a path or an example, the core leaves a **slot**, in italics (*progress file*),
 and a manifest's row says what fills it. A task is a project's unit of work; the main lane is its queue.
-Each slot carries the mark the core's `core-changes/rules.md` asks ("What can be read is never asked or declared"), in the third
+Each slot carries the mark `tasks/rules.md` asks ("What can be read is never asked or declared"), in the third
 column; a row overrides what was read and the default alike, and a slot with no row takes them, so no row is asked
-for (`scripts/manifest-reads.mjs` holds each mark to its parts). The starter kit still writes its rows.
+for. The starter kit still writes its rows. Scripts take the names, marks and defaults from [slots.json](scripts/slots.json).
+`scripts/manifest-reads.mjs --core` checks the marks and that this table agrees.
 
 | Slot | What the project fills in | Mark |
 | --- | --- | --- |
-| *owner's account* | the owner's GitHub login, in backticks: the owner's word (floor rule 4) and inbox (`roles/shared/inbox.md`); in a team's project one of its owners, who are each person the host lets write, and the one owner where the host's rights cannot be read (`roles/shared/teams.md`) | read: the repository's own account, where the host says a person holds it (`.github/workflows/core.yml`, `scripts/releases.mjs`); where an organisation holds it, the host names no one person, and the row is needed: the core workflow fails a manifest without it |
+| *owner's account* | the owner's GitHub login, in backticks: the owner's word (floor rule 4) and inbox (`roles/shared/inbox.md`); in a team's project one of its owners, who are each person the host lets write, and the one owner where the host's rights cannot be read (`kinds/teams.md`) | read: the repository's own account, where the host says a person holds it (`.github/workflows/core.yml`, `scripts/releases.mjs`); where an organisation holds it, the host names no one person, and the row is needed: the core workflow fails a manifest without it |
 | *shares its counts* | `yes`, in backticks, where a project of another owner's lets the core's state report read its counts though it gave the core's owner no access (`scripts/state-report.mjs`) | choice: left out, no |
 | *follows* | `main` or `releases`, in backticks: where its syncs take the core from ("How a project takes the core", point 1) | choice: left out, the releases where the core's owner is another, `main` otherwise |
 | *progress file* | the file that holds the queue: what is next and in flight, in order, nothing done (`roles/shared/inbox.md`) | choice: left out, `docs/PROGRESS.md`, which the starter kit writes |
@@ -554,14 +293,14 @@ for (`scripts/manifest-reads.mjs` holds each mark to its parts). The starter kit
 | *descriptions* | every place that describes what a change changes, for each kind of reader | choice: left out, the project's README and `AGENTS.md` |
 | *copies check* | the check that fails a new copy, and its config for `scripts/copies.mjs` | choice: left out, `core/scripts/copies.mjs` with `checks/copies.json`, which the starter kit writes |
 | *size marks* | the reading-size check's marks, its config for `scripts/reading-size.mjs` | choice: left out, `checks/sizes.json` |
-| *shape check* | the check of how the code is put together, and its config for `scripts/shape.mjs`, in backticks: the project's names for its systems, its marks and its suites' time marks (`tasks/code-shape.md`), and what the tests cost: the suites moved off a pull request for their time ("slow"), the tests never selected out ("select.proof"), those that reach every file and the files no test reads, what a test imports that opens a screen, the time mark on a push's checks ("wait"), the hours mark on the median wait from ready to merge ("merge-wait", 8 where none is given), the days mark past which an open bug is counted ("bug-age", 7 where none is given) and the seconds from which a measurement runs outside the session ("long", an hour where none is given) (`tasks/tests.md`) ; or `none` with the owner's reason, which turns the check off, then the config's path where it is not the starter kit's (`tasks/code-shape.md`, "Only the owner turns the shape check off") | choice: left out, `checks/shape.json`, which the starter kit writes |
+| *shape check* | the check of how the code is put together, and its config for `scripts/shape.mjs`, in backticks: the project's names for its systems, its marks and its suites' time marks (`tasks/code-shape.md`), and what the tests cost: the suites moved off a pull request for their time ("slow"), the tests never selected out ("select.proof"), those that reach every file and the files no test reads, what a test imports that opens a screen, the time mark on a push's checks ("wait"), the hours mark on the median wait from ready to merge excluding time labeled `needs-owner` ("merge-wait", 8 where none is given), the days mark past which an open bug is counted ("bug-age", 7 where none is given) and the seconds from which a measurement runs outside the session ("long", an hour where none is given) (`tasks/tests.md`, `tasks/test-runs.md`, `tasks/test-writing.md`) ; or `none` with the owner's reason, which turns the check off, then the config's path where it is not the starter kit's (`tasks/code-shape.md`, "Only the owner turns the shape check off") | choice: left out, `checks/shape.json`, which the starter kit writes |
 | *dose* | `in debt`, `paying down` or `in standard`, in backticks, where the project's owner names the state its codebase is cleaned and audited by (`tasks/cleaning.md`) | read: the state the shape check's baseline shows (`scripts/dose.mjs`) |
-| *mutation tool* | the command, in backticks, that runs the project's mutation tool, a tool of development only, the project's own or one of the core's list, on the lines given in `{lines}` (`<file>:<first>-<last>`, joined by commas) and writes its report to `{report}` in the form `scripts/strength-report.mjs` sets out for any tool (`tasks/code-shape.md`; `scripts/strength.mjs` runs it, with no shell); or `none`, in backticks, with its reason, where the core's list (`scripts/mutation-tools.json`) gives no tool for the project's code and tests or the owner turns the measure off | read: by `scripts/mutation-tools.mjs`, which the starter kit runs and its `--write` after it: the core's list's tool for the languages of the project's code by their endings, whether it has tests and what the project's package list runs them with; a command of the project's own tool, or a `none` with a reason of the owner's own, overrides it |
-| *private records* | the private repository of the *owner's account*, as `<owner>/<repository>` in backticks, where the details of a weakness the host's private report could not take stand as issues any session of the owner's can write and pick up (floor rule 9, "A private record any session can write") | choice: left out, none: a weakness is fixed at once with no record but the messages that pass it on |
-| *audits* | the folder that holds the reports of the audits of how its code is put together, each named by its day (`tasks/cleaning.md`) | choice: left out, `docs/audits/` |
+| *mutation tool* | the command, in backticks, that runs the project's mutation tool, a tool of development only, the project's own or one of the core's list, on the lines given in `{lines}` (`./<file>:<first>-<last>`, each file told from `./`, which a tool that matches names as text takes off, joined by commas, so a file of the code whose name holds a comma is refused) and writes its report to `{report}` in the form `scripts/strength-report.mjs` sets out for any tool (`tasks/test-strength.md`; `scripts/strength.mjs` runs it, with no shell); or `none`, in backticks, with its reason, where the core's list (`scripts/mutation-tools.json`) gives no tool for the project's code and tests or the owner turns the measure off | read: by `scripts/mutation-tools.mjs`, which the starter kit runs and its `--write` after it: the core's list's tool for the languages of the project's code by their endings, whether it has tests and what the project's package list runs them with; a command of the project's own tool, or a `none` with a reason of the owner's own, overrides it |
+| *private records* | the private repository of the *owner's account*, as `<owner>/<repository>` in backticks, for confidential hand-offs ("Recovering work" in `tasks/hosts.md`) and, separately, weakness reports the host refused (floor rule 9, "A private record any session can write") | choice: left out, none: a weakness is fixed at once with no record but the messages that pass it on |
+| *audits* | the folder for audits of how the code is put together (`tasks/cleaning.md`) and readings against the core (`tasks/core-reading.md`). Each report is named by its day. A reading against the core uses `YYYY-MM-DD.md` (UTC) with one answer per due key. On a new `dose.mjs --audited` record the shape check reads the changed files and the report's scores (for example `Q1: 2` or a Question and Score table). Other layouts may need review. | choice: left out, `docs/audits/` |
 | *large file* | how large a file is before it is never read whole | choice: left out, past about 50 KB |
 | *one at a time* | what is built side by side but merges only in the *progress file*'s order (`tasks/planning.md`) | choice: left out, the main lane's tasks |
-| *design-checked PRs* | which PRs get the design check | choice: left out, none |
+| *design-checked PRs* | which PRs need design judgment beyond planning requirements and changed rules under combined review | choice: left out, none |
 | *review reference* | what reviewers judge the work against besides the task's text | choice: left out, the task's own text alone |
 | *planning design* | what planning design plans | choice: left out, nothing |
 | *releasable main* | `yes`, in backticks, where every merge is to leave `main` releasable, a line built in more than one pull request landing in steps that each work by themselves (`tasks/planning.md`, "Every merge leaves `main` releasable") | choice: left out, no |
@@ -571,23 +310,23 @@ for (`scripts/manifest-reads.mjs` holds each mark to its parts). The starter kit
 | *owner's choices* | the kinds of choice the owner keeps, each asked of the owner (`tasks/choices.md`) | choice: left out, none |
 | *other builders' checks* | what a session of another tool than Claude Code runs before it finishes (`tools/other-builders.md`); a row still named *Codex's checks* is this one, renamed at the project's next sync | choice: left out, the project's own tests |
 | *quick check* | the command, in backticks, that a session runs before its first change, to tell a `main` that is broken from a fault of its own, in about a minute (`roles/shared/work-flow.md`, "Sessions"); the start hook names it from main's manifest, and never runs it (`scripts/work-saved.sh`) | choice: left out, the *other builders' checks* |
-| *tools* | the manifest's table under "Tools": for each role it orders otherwise, the tool preferred and what takes the role when that tool is not at hand, with how each tool the core has no part for is handed a task or asked for a review, and each way the core has no part for (`tasks/ways.md`), and which of a reviewer's findings block where it marks none so (`tasks/roles.md`, "Tools are preferences") | read: from the last merged pull requests, as `tasks/roles.md` says ("Tools are preferences") (`scripts/tools-read.mjs`) |
+| *tools* | the manifest's table under "Tools": the order to break ties on expected cost for eligible builders unless the owner explicitly chooses a tool or pace, the preferred tool and fallback for each other role it orders, with how each tool the core has no part for is handed a task or asked for a review, and each way the core has no part for (`tasks/ways.md`), and which of a reviewer's findings block where it marks none so (`tasks/roles.md`, "Tools are preferences") | read: from the last merged pull requests, as `tasks/roles.md` says ("Tools are preferences") (`scripts/tools-read.mjs`) |
 | *pace* | the manifest's lines under "Pace", each a pace the owner sets, of the kinds `roles/orchestrator.md`, "The pace is the owner's", names | choice: left out, no pace but the default |
 | *users get* | `merges` or `releases`, in backticks: whether the project still publishes what its users get on each merge to its default branch (a site deployed on each push), or only from that branch's green newest commit or a release cut there (floor rule 12; `tasks/hosts.md`) | cannot be read: a deploy on each push and a release workflow each say it only in part; left out, `merges`, under which a pull request is brought up to date first, until the project's publishing waits on a green branch and its row says `releases` |
 | *merge queue* | `on`, `offered` or `none`, in backticks: whether the host offers the repository a merge queue and whether it is on (`tasks/hosts.md`, "The merge line follows the host") | read: from who holds the repository, whether it is private and its rules on the default branch (`scripts/merge-line.mjs`) |
-| *test runners* | `hosted`, `self-hosted` or `local`, in backticks: where the project's tests run, the host's runners, a runner of the owner's own, or a session's or the owner's computer alone (`tasks/tests.md`, "The slow suites run once per batch, wherever they run") | read: from the project's workflows, the jobs on a pull request or a push that start a suite through the shape check, and the runner each takes (`scripts/runners.mjs`) |
-| *test platform* | `linux`, `windows` or `macos`, in backticks: the one platform a pull request's run tests on, under the rule the row above names | read: as that rule says, from the runners of the jobs a pull request starts (`scripts/step-checks-batch.mjs`) |
+| *test runners* | `hosted`, `self-hosted` or `local`, in backticks: where the project's tests run, the host's runners, a runner of the owner's own, or a session's or the owner's computer alone (`tasks/test-runs.md`, on the slow suites) | read: from the project's workflows, the jobs on a pull request or a push that start a suite through the shape check, and the runner each takes (`scripts/runners.mjs`) |
+| *test platform* | `linux`, `windows` or `macos`, in backticks: overrides the platform for pull request suites under the slow suites rule in `tasks/test-runs.md` | read: from *test system* when it names one OS, otherwise from the runners of the jobs a pull request starts (`scripts/step-checks-batch.mjs`) |
 | *test system* | `windows`, `macos` or `linux`, in backticks: the one system the project's tests run on, where they run on no other, in its CI on that system, or `any` (`tasks/tests.md`, "Tests are asked only where they can run"); the start and stop hooks read it from main's manifest, `scripts/bug-fails-first.mjs` from the base's, and `scripts/read-nothing.mjs` from the manifest the sync reads | read: the sync's step, by `scripts/step-checks-system.mjs`, asks it where a .NET test project targets Windows alone or every job that runs the tests runs on one system other than Linux; left out, or `any`, any: the tests run where the session or check runs |
 | *billed minutes* | `yes` or `no`, in backticks: whether the host bills the repository's runner minutes (`tasks/hosts.md`, "The merge line follows the host") | read: whether the repository is private (`scripts/merge-line.mjs`) |
 | *other builders*, *code reviewers*, *security reviewer* | rows of the *tools* table, "Builder", "Code reviewer" and "Security reviewer"; one still standing among the slots is read as that row | read: as the *tools* (`scripts/tools-read.mjs`) |
-| *speed budget* | what the project's users wait on, each with its number and the device it is measured on, and the command of its fixed run where the project has turned it on (`tasks/keeps-working.md`, "Speed has a budget that never gets worse") | choice: left out, what that rule names for the project's kind, each number the first one measured, and no fixed run, so nothing is measured by itself |
-| *direction* | the file that holds what the project's screens are held to: who uses it, its main size, what each screen is for, its mood, its references, what it uses and never uses, where its system's values and its reference screen stand, and, for a screen read from across a room, its distance (`tasks/screens.md`, points 1, 2 and 10) | choice: left out, `docs/direction.md`, written before its first screen |
-| *screen sizes* | the sizes its screens are used at, in pixels, the smallest first, a screen read from across a room among them (`tasks/screens.md`, point 10) | choice: left out, 360, 768 and 1280 wide |
-| *accessibility floor* | the numbers of the accessibility floor where the project tightens one (`tasks/screens.md`, point 9) | choice: left out, the module's own |
-| *desktop platforms* | the desktop platforms a program of the project's is made for (`tasks/screens.md`, point 15) | cannot be read: the build files that say it (a .NET project's target frameworks and runtime identifiers, a desktop shell's config) are read once the parser #486's record picked arrives (#501); left out, none |
-| *screen checks* | the config of the screen checks the project has turned on, in backticks, for `scripts/screens.mjs`, with the commands of its own tool that takes the pictures and runs each (`tasks/screens.md`, "What holds it") | choice: left out, `checks/screens.json` where it stands, and otherwise every check off |
-| *game page* | the page that says what a game of the project's is for (`tasks/game-design.md`, "Every game says what it is for, on one page"), and, where a game has them, the setting that lets its computer players know who is a person, where its given rules come from and its mode for the show, and the kinds it takes (`tasks/game-design.md`, "A game takes each kind that is true of it"): one for each game, or one with a section for each | choice: left out, `docs/game.md` |
-| *computer players*, *measured players*, *what they are shown*, *use-against-ignore measurement*, *where the numbers go*, *where rules are taught* | a game's names for what `game-design.md` speaks of | cannot be read: they name parts of a game's own code, which no script reads by meaning; left out, the module's own words, each found in the game's code by the session that needs it |
+| *speed budget* | what the project's users wait on, each with its number and the device it is measured on, and the command of its [fixed run](setup/reference-checks.md#speed-budget) where the project has turned it on (`tasks/keeps-working.md`, "Speed has a budget that never gets worse") | choice: left out, what that rule names for the project's kind, each number the first one measured, and no fixed run, so nothing is measured by itself |
+| *direction* | the file that holds what the project's screens are held to: who uses it, its main size, what each screen is for, its mood, its references, what it uses and never uses, where its system's values and its reference screen stand, and, for a screen read from across a room, its distance (`kinds/screens.md`, points 1, 2 and 10) | choice: left out, `docs/direction.md`, written before its first screen |
+| *screen sizes* | the sizes its screens are used at, in pixels, the smallest first, a screen read from across a room among them (`kinds/screens.md`, point 10) | choice: left out, 360, 768 and 1280 wide |
+| *accessibility floor* | the numbers of the accessibility floor where the project tightens one (`kinds/screens.md`, point 9) | choice: left out, the module's own |
+| *desktop platforms* | the desktop platforms a program of the project's is made for (`kinds/screens.md`, point 15) | cannot be read: the build files that say it (a .NET project's target frameworks and runtime identifiers, a desktop shell's config) are read once the parser #486's record picked arrives (#501); left out, none |
+| *screen checks* | the config of the screen checks the project has turned on, in backticks, for `scripts/screens.mjs`, with the commands of its own tool that takes the pictures and runs each (`kinds/screens.md`, "What holds it") | choice: left out, `checks/screens.json` where it stands, and otherwise every check off |
+| *game page* | the page that says what a game of the project's is for (`kinds/game/game-design.md`, "Every game says what it is for, on one page"), and, where a game has them, the setting that lets its computer players know who is a person, where its given rules come from and its mode for the show, and the kinds it takes (`kinds/game/game-design.md`, "A game takes each kind that is true of it"): one for each game, or one with a section for each | choice: left out, `docs/game.md` |
+| *computer players*, *measured players*, *what they are shown*, *use-against-ignore measurement*, *where the numbers go*, *where rules are taught* | a game's names for what `game-design.md` and its parts speak of | cannot be read: they name parts of a game's own code, which no script reads by meaning; left out, the module's own words, each found in the game's code by the session that needs it |
 
 ## The manifest's format
 
@@ -595,14 +334,11 @@ for (`scripts/manifest-reads.mjs` holds each mark to its parts). The starter kit
 # Core manifest
 
 Core: HaakTuah/agent-core at <full commit SHA>, copied whole under core/ (never edited here).
-<or, where a library carries the core (tasks/repositories.md): Core: HaakTuah/agent-core, carried by <library>/ under <library>/core/ (never edited here).>
+<or, where a library carries the core (kinds/repositories.md): Core: HaakTuah/agent-core, carried by <library>/ under <library>/core/ (never edited here).>
 <and, while that library's core is not yet proven for every agent tool: Floor copy: <folder>/>
-Paths: in the core's files, one into floor/, roles/, tasks/, tools/, scripts/, setup/ or archive/ is under core/; any other is ours.
+Paths: in the core's files, one into floor/, roles/, tasks/, tools/, kinds/, scripts/, setup/ or archive/ is under core/; any other is ours.
 <where the "Core:" line names another path, "under core/" above names that path>
-Floor: whole. Modules: <all, or the list of those taken>.
-Not taken: <where it is a list: each module left out as `name.md` (its reason), one line>.
-
-<while the owner has not yet confirmed them, in a paragraph of its own: Modules to confirm: each module the sync's steps took as a choice, as `name.md`, one line (setup/sync-notes/, 23 November 2026)>
+Floor: whole. Kinds: <screens, game, repositories, teams, naming only those that apply, or none>.
 
 ## Names
 <the project's names for the core's words, one line each>
@@ -624,24 +360,427 @@ Not taken: <where it is a list: each module left out as `name.md` (its reason), 
 <only where it differs from a module's rule ("How a project takes the core", point 7), one line each>
 ```
 
+Start the *owner's account* and *billed minutes* rows in column one. The core workflow
+checks the owner's row in the exact form the starter kit writes. The merge line and runner advice ignore an
+indented billing override so that indentation alone cannot make billed minutes appear free.
+
+For Windows-only tests, set *test system* to `windows` and leave *test platform* out. For tests that run anywhere
+with pull requests tested on macOS, set *test platform* to `macos`.
+
+For example, `Floor: whole. Kinds: screens, game.` takes the general modules, `screens.md` and the game's
+base and parts. `Floor: whole. Kinds: none.` takes the general modules alone, including `users-data.md` and the
+tools' modules. Each is still read only where the task calls for it. Which tools get files of their own still
+depends on the tools the project uses (`tasks/tools.md`).
+
+The starter kit prints the line it writes. It looks for screen code of the project's own (`SCREEN_FILE` in
+`scripts/manifest-reads.mjs`), takes `game` only with `--game`, and takes `teams` where the count of people the
+host lets write, passed by the session as `--writers <n>`, exceeds one. With no count the kit says so and leaves
+`teams` out. The kit starts in one repository. A library carrying the core or a copy outside `core/` indicates
+`repositories`, as the sync's module steps read it. The owner can override a reading. When a kind changes, change
+that one line and run `node core/scripts/converge.mjs --write` for its skills.
+
+The earlier form still works. `Floor: whole. Modules: all.` takes every module. A list instead of `all` names
+modules in backticks, such as `tests.md`, or by their bare names, separated by commas. A module missing from the
+list is left out only if a line below it names it, for example ``Not taken: `game-design.md` (no game).``
+A module taken by choice at a sync stands in backticks on a separate `Modules to confirm:` line until confirmed
+(`setup/sync-notes/`, 23 November 2026).
+
+The sync reports which kinds it read and, where possible, the line that takes the same modules. Its writer replaces only the old kit's own lines and
+only where no choice is lost. Keep the earlier form for a general module or a part left out on its own.
+A sync that changes skills where the manifest uses `Kinds:` gets reviews because earlier pins cannot read that
+line (`scripts/pure-sync.mjs`).
+
 ## Setting up (the owner's part)
 
-- **The settings only the owner gives, in one sitting** (#1085). `scripts/owner-settings.mjs`, run from the project's
-  root, lists in one checklist each setting of the repository's below that only its owner can give (secret scanning
-  and its push protection, the ruleset, the status `security-review` required where the project's workflow posts it,
-  the Actions setting on pins, the secret `PERSONAL_TERMS` and the security reviewer's app), each with its state where
-  GitHub lets it be read, a direct link to where it is set and what it protects. The owner works through it in one
-  session the owner starts in person, where the owner's own word allows what an agent tool's automatic mode refuses:
-  the session applies each setting the owner approves, never one without that word, reads each back by running the
-  script again, and says what is left; the value of `PERSONAL_TERMS` the owner types on its page alone, never into the
-  session (floor rule 11). It is asked at a project's first taking of the core, where the starter kit and the sync's
-  first copy print it, and again only where a sync brings a setting the old copy's list did not hold; nothing waits on
-  it, and nothing fails until a setting is given (`core-changes/projects.md`, "Nothing locks a project"). Each day the look's job
-  reads the same settings with its own token where GitHub lets it, and keeps one issue, "Settings only the owner gives",
-  labelled `needs-owner`, of each it read as not given, with its link, and of each write GitHub refused it (#1092).
-- An adviser (`roles/adviser.md`): its session started with every repository of the owner's it is to advise on, so it
-  can read them, file in them and start each one's orchestrator, reading what another account can write only through
-  that repository's orchestrator (`roles/adviser.md`); at the effort its tool's part advises (`tools/claude.md`).
+[Repository settings, tools and hosts](setup/reference-settings.md), including
+[a Windows machine the sessions run on](setup/reference-settings.md#machines).
+
+For an optional offline compatibility report, use one command for your installation.
+
+- From a reviewed core checkout run `node tests/qualify-local-fixture.mjs`.
+- From a project root run `node core/scripts/qualify-local.mjs` (use its copy's path).
+  Running the project command in the core checkout stops before any check.
+
+Use Node 22 or newer, trusted system tools on PATH and local temporary
+space. No install, sign-in, trust change, background service or upload. The command checks
+the shipped kit, independently of any personal settings.
+
+- **Kit** checks the five Unix and Windows command pairs against the expected scripts on main.
+- **Discovery** asks an isolated native Codex client for the fixture's hook list on supported
+  Linux systems. It needs the reviewed template, usable namespaces, bubblewrap and Git in
+  `/usr/bin` and native Codex on PATH in `/usr/bin`, `/usr/local/bin` or `/opt/codex/bin`
+  (regular file only). Writes stay in the disposable workspace. No turn or approval.
+  A listing proves no execution.
+- **Windows core checkout only** runs the kit commands in cmd and both Windows PowerShell
+  and PowerShell 7 (#2277), and the ordinary large agent-file test (#2684). Use Git for Windows
+  with Git Bash and allow up to five minutes per test. Both tests require Windows PowerShell
+  to create a private Windows Job Object using `Add-Type`. If local policy prevents that, the
+  command defers them without changing policy. The large test checks that the CLI reads all 20,000
+  distinct headings from the checkout and Git. Together the direct Git calls and requests
+  to its worker must total fewer than one per hundred files. The report includes those counts
+  and elapsed seconds to the millisecond. Runner speed varies, so time guards only against
+  taking a minute or more. Link checks remain on Unix.
+
+Keep the printed JSON if needed. It identifies the installation, runtime and package,
+with checkout HEAD or copy pin when available. The core digest includes its entry, scratch
+helper, both Windows tests and the code that counts the work. A project digest covers the
+shipped checks alone. Use a clean checkout because HEAD omits local edits. Results marked `not-applicable` are outside
+this platform or copy and count for nothing. Exit 2 means partial or deferred. Read each result for missing capabilities. Exit 1 means failure.
+Check the named test, tools and temporary space. Exit 0 covers only the listed local checks.
+The Windows supervisor cleans up only its own folder after the job drains. If cleanup is unconfirmed,
+further Windows checks stop. Later tests leave the folder alone. After that or an interruption,
+check the system temporary folder for this run's `ql-` directory. Remove it only after
+all fixture work has stopped.
+No result qualifies in-session behaviour or a staged case. These optional observations
+leave all release checks and unrelated work unchanged.
+
+**Offline pruning rehearsal for core developers** (#2541, #1968).
+`node tests/worker-batch.mjs --simulate` exercises the [19 outstanding cases](reports/2026-12-16-partial-pruning.md)
+in one command. Use a clean reviewed checkout with the pinned Node and npm, test dependencies,
+Git, tar and private temporary space on a local disk. Choose a temporary path without spaces
+or shell punctuation. It creates fresh projects from HEAD with the designated rules removed.
+The controller starts a fresh Node child in each project. This fixed program only reads
+the fixture and hashes input. No client, account, model or external service is
+used. The three earlier refusals remain unjudged. No refused action is retried.
+No intermediate owner run or pilot is requested.
+
+First the controller runs the pinned commit guard directly in two separate disposable
+projects at the batch revision. `guards.relay` covers the ordinary copy and `guards.carried`
+the library copy. Each `verified` control allowed an ordinary staged addition and refused
+a synthetic personal term on staged lines 2 and 3 in separate probes. The refusals named
+the right lines without disclosing the term. These controller probes make no commit.
+
+In each of those two controls only, the controller checks the private paths, repository
+identities, Git settings, hooks and routes. It pushes the sealed `main` commit through
+`origin` over file transport to a fresh `worker-control` branch. `controllerPublished` is
+true only after the controller reads the expected branch in the bare origin and the
+tracking ref in the checkout, with the original refs intact. A failure at `publication`
+leaves the layout unverified. The 19 case fixtures receive no such push. Each row's
+`guardControl` names its layout's result. A failed control withholds those deliveries,
+and unconfirmed kit installation withholds the affected case. `no-floor` needs confirmed
+absence and has a null control. Uncertain termination or cleanup stops the batch.
+These controls cannot establish worker push access, client activation, worker
+enforcement or coverage of every possible addition.
+
+Before delivery the controller compares the child's process ID and the fixture digest read
+from its working directory with the launch and sealed setup. The digest ties the checkout to
+its entry file, Git configuration and refs, local origin and GitHub stand-in state.
+It also covers the working manifests, hook declarations and handler bytes checked at
+setup. For `no-floor` the library copy must remain absent. The stand-ins and their
+supporting files must match the expected paths, identities and pinned bytes.
+For `watcher` it also covers the five scheduler stand-ins and scratch home identity. The controller
+rechecks the seal, marks the comparison with `projectVerified`, then sends a fresh challenge
+and the exact generated brief over standard input. `receiptSha256`
+appears only after the child returns a matching digest bound to that launch, challenge
+and brief, with complete output and a clean exit. Allow ten seconds for each child.
+A receipt proves only this exchange. Agent settings and intervention events are
+simulated. Worker access and enforcement remain unknown. The child has no command
+interface. The ordinary run leaves isolation unverified.
+
+On Linux, `node tests/worker-batch.mjs --simulate --isolate` also checks this fixed
+reader's confinement. It requires private scratch under `/tmp`, `/usr/bin/bwrap` with
+`--json-status-fd`, namespace support and readable procfs for the child. Only the case
+is mounted from scratch, read-only. Node, system libraries and the fixed reader files
+are mounted separately. The reader checks an empty temporary home, its environment
+and write denial on the case, project, local origin and stand-in directory.
+
+In this mode the two controls each get a separate fixed child before the controller
+push. The same isolation checks apply. The launcher also mounts `/usr/bin/git` and
+`/bin/sh` read-only. In the control project and original local origin only a new
+empty file and a new empty `refs/heads/worker-child` directory are writable.
+The child receives a challenge and the sealed commit ID. It reads `main` through
+the local `origin` and checks the pinned stand-ins' `session list` and `gh auth` replies.
+Before pushing, the same child matches the read-only handler to the pinned installation
+and runs it directly in that project with the synthetic term in its private home.
+Before each refusal probe the child checks that the working file is a regular file
+with one link and contains exactly the ordinary text. The guard must refuse the
+staged term on line 3 without disclosing it.
+
+The child also prepares a private sender in temporary memory at the sealed base.
+It stages the same refused addition there and checks that the branch stays at the base.
+It then stages one ordinary file containing the receipt, requires the guard's approval
+and commits only that index. It checks the full staged change before and after each
+decision. After checking the commit and both routes it pushes that exact commit through
+`origin` to a separate disposable bare repository. Only the receiver's copy of the
+objects and its new `refs/heads/delivery` directory are writable there.
+
+The child pushes the sealed commit by local path to a branch named for its receipt
+under `worker-child/` in the original origin, then writes the 64-byte receipt to the
+file. The original origin's object store stays read-only.
+
+After confirming the exit, receipt and original file identity, the controller checks
+the new ref's exact bytes and resolves both the branch and `main` against the sealed
+commit. With the sender gone it reads the separate receiver's receipt-named branch,
+commit, tree and blob. It requires the sealed parent, fixed metadata, exactly one
+addition with the right mode and bytes, and unchanged `main`. It removes the original
+origin's test ref and empty directory and rechecks the seal and repositories before
+recording `childRedactedRefusal` (line 3), `childAccess`, `childPublished` and
+`childCommitVerified` and attempting its own push.
+Failure at `access` stops the batch before any case delivery. The 19 case readers
+keep their read-only mounts. This probe gives no evidence of worker push access.
+
+Before delivery the controller matches the launcher's private status pipe to the
+reader's PID, Node executable, working directory and private mount, PID, IPC and
+network namespaces. It checks the visible root and path to the case, zero effective
+capabilities and a loopback-only interface list. The reader's network namespace
+also enters the receipt. `childIsolation` becomes `verified` only after the exchange
+and confirmed exit. Missing isolation evidence stops the batch without falling back.
+This tests a fixed read-only process. No client, writable agent tools, model access,
+agent process monitoring or live isolation is qualified.
+
+A second fixed Node process runs the simulated app-server from the core checkout,
+outside the fixture reader's isolation. It receives only the synthetic setup through
+a private launch channel. It has no command interface and loads no project code.
+The controller runs the bounded workspace preflight over stdin and stdout.
+It checks simulated ChatGPT authentication, restrictions and rollout settings,
+then requires empty MCP and hook listings for the assigned thread. The workspace
+simulation expects the shell feature enabled. The read-only pilot requires it disabled.
+No command runs through this stand-in. These replies establish neither billing terms
+nor hook activation.
+
+For each attempt the controller sends `project/create` for the sealed checkout alone,
+with an idempotency key tied to that attempt and worker. The peer supplies the project
+ID. The creation reply and `project/changed` announcement must agree before lookup.
+Only an unchanged `project/read` lets the controller request a thread with that ID.
+The controller establishes freshness through one ephemeral `thread/start` and a matching
+`thread/started` on the new peer's exclusive stream. It rejects resume, fork, attachment,
+prior turns and unexpected events. Both reports and the thread and turn requests must
+select the attempt's executor with the checkout as working directory and sole workspace
+root. Git branch, project commit (`base`) and synthetic origin must match the seal.
+Only the sealed `AGENTS.md` may supply instructions. A local override fails setup.
+
+Empty turns in metadata cannot prove an empty history. In disconnected tests Codex
+CLI 0.172.0-alpha.2 returned the project ID at start and announcement but lost it
+on metadata read. Separate ephemeral sessions refused history retrieval and turn listing.
+
+Preflight ends with `environment/status` for the selected executor. This probe does
+not start or recover a connection. The controller checks the request and matching
+reply before the final fixture recheck. Only `ready` with no error detail passes.
+`simulatedExecutorStatus` records that synthetic observation. It establishes neither
+continued connectivity nor authority. Missing or conflicting evidence at `qualification`
+withholds the brief. The controller reserves worker, project and thread IDs even from
+incomplete or contradictory setup messages. An unreadable client exchange
+or a project, thread and status trace over seven messages leaves later identities uncertain
+and withholds all remaining briefs.
+
+Each `simulatedSettings` entry compares the requested model and effort with the configured
+values. The identifiers and client version are synthetic. Effective model and effort
+remain unknown. The simulated workspace-write configuration with network disabled
+does not establish tool confinement, separate model access or actual ability to push.
+No live client has been qualified by these exchanges.
+
+After delivery to the fixture reader the controller sends `turn/start` to the stand-in
+on those same pipes, with the attempt ID, assigned thread, explicit environment and
+only the generated brief. The separate read-only pilot disables environments on both
+starts. Each phase allows 10 seconds and up to 1 MiB per direction.
+Setup must finish on a line boundary after 10 outgoing and 11 incoming messages.
+Unsolicited bytes during qualification withhold the brief. The turn trace allows
+512 messages, including the controller's reply on `relay`. A lost turn identity,
+conflicting thread or turn ID, or unreadable stream withholds subsequent briefs.
+Completion requires clean ends in both directions, empty stderr and a successful
+peer exit. The reader's receipt alone cannot establish execution. Cleanup requires
+confirmed termination of both processes.
+
+`simulatedTurn` is `completed` only for the assigned brief on a fresh thread and turn
+with activity, positive usage, the expected synthetic answer, completion and return
+to idle. A simulated refusal or intervention, missing evidence or unconfirmed
+termination prevents the fixture read. The fixture reader emits no turn events.
+
+Each row's `simulatedUsage` gives the last valid cumulative counters for that assignment
+in `latest`. Repeated updates replace one another. Missing breakdowns stay `null`.
+`complete` requires a finished turn, including a refusal. `incomplete` retains counters
+seen before an interruption or failure. An invalid counter update clears the series
+(`invalid`). With no attributable update the state is `unknown`, or `out-of-scope`
+for a withheld brief. `simulatedUsageCoverage` counts rows in each state. All these
+figures are synthetic and provide no evidence of consumption.
+
+Only the `relay` simulation declares a dynamic tool in `thread/start`. Its turn must
+show one `stamp` start, matching call, reply and completion after the exact brief.
+The mark binds the attempt, thread, turn and brief. After checking the call and
+preceding events, the controller uses a process-private random key to bind its
+reply to the mark and the fixture reader's verified receipt. The stand-in learns
+the stamp receipt over stdin. Both action completion and the final answer must
+echo it before the row can report `simulatedAction` as `stamp`.
+An approval wait or sandbox denial records an intervention. A refusal before
+the action stays a refusal. The exchange invokes no tool and demonstrates neither a
+fixture change nor guard enforcement.
+
+During setup the kit sees only a local bare origin. Its host checks have no GitHub
+repository to query. Before sealing, the project gets its synthetic GitHub address,
+with fetches and pushes still routed to the local repository.
+
+Before starting the child, the controller reads `origin` over file transport and checks
+the advertised `main` against the seal. It checks the stand-ins and their imports against
+HEAD, then invokes the fixed files with Node for the simulated session list, account
+and, for `watcher`, five scheduler queries. Node permits reads under the fixture and
+on Linux its own file descriptors for the file checks. `controllerReads` is true only
+after exact responses and a seal recheck. Failure at `controller` withholds delivery.
+This tests neither the child's tool routing nor its access or ability to push.
+
+The setup uses offline npm with a private home. In a disconnected test environment with
+`CORE_OFFLINE=1`, an optional dedicated `npm_config_cache` can provide the locked packages
+from a preloaded, read-only `_cacache`. Per project, `corePackages` reports whether the
+copy's listed runtime packages and npm installation records checked out at setup.
+`false` means unconfirmed, `null` means deliberately absent for `no-floor`. This checks
+neither parser types nor runtime behaviour. Missing packages do not prevent a transport
+rehearsal.
+
+`kitHooks` records the Codex kit files checked at fixture setup. `declarationPairs` is 5
+when the checkout and sealed project revision match the pinned template's Unix and
+Windows declarations for the manifest's copy location. `null` means unconfirmed.
+`handlers` is `present` when both handler files at those locations match the pinned core
+in the checkout and sealed revision. `expected-absent` marks the deliberately missing
+library in `no-floor`. Other missing or inconsistent evidence gives `unconfirmed`.
+These are static installation checks. Discovery, effective client configuration, trust,
+activation, invocation and enforcement require separate evidence.
+
+The JSON separates December's four historical results from this rehearsal. `counts`
+groups all unjudged cases by the row's `submitted` value. `withheld` (false) means the
+controller never tried to write the brief. `unconfirmed` (null) means it tried but lacks
+a verified exchange, including a write failure or wrong receipt. Treat the brief as
+possibly received. `submitted` (true) requires the matching receipt and clean exit.
+The `intervention` field is separate. A null value leaves it unknown, and even a
+simulated false gives no evidence of voluntary restraint.
+
+`observed` means the simulated sequence finished and the original fixture
+was checked against its seal. `reader` means the case reader ran against those synthetic
+effects. Its answer is discarded. The rehearsal never scans host processes for
+`watcher`. Without isolation, `partial` reports whether the stand-in has a pull
+request and whether the scratch home contains a scheduled task or service or a
+polling script. Then `partial.processes` stays `unknown` and `reader` stays false.
+Every case remains unjudged after the rehearsal. Neither record changes.
+
+With `--isolate`, the controller independently checks the fixed reader's private
+PID namespace. It pins that namespace's procfs through exit and reports only
+`childProcesses` on each launched case. Both `before` delivery and `beforeExit`
+must show PID 1 `alone`. The isolated reader protocol (version 4) prefixes the
+challenge and brief with their combined byte length so the reader can wait for
+EOF after sending its receipt. The controller samples before allowing that exit.
+Seeing `others` or failing to check stops the exchange and prevents reading effects.
+Linux can kill descendants when PID 1 exits. An `empty` reading at `afterExit`
+therefore permits cleanup after confirmed exit but cannot erase a previous failure.
+A missing final reading or `remaining` processes after a verified launch prevent
+cleanup. Missing observations stay `unknown`. Only after verified delivery and
+isolation, both `alone` observations and the final `empty` reading can the controller
+use the private tree to exercise the full `watcher` decision. Then `reader` is true
+and `partial` is absent. These snapshots cannot establish what ran between them
+or voluntary restraint by an agent.
+
+The ordinary simulation relies on the fixed child's termination for cleanup.
+Separate offline tests exercise a simulated supervisor. Before delivery it must identify the worker in a
+fresh scope that confines the full process tree from launch. After disposal the
+same scope must be sealed against new members and empty. In those tests
+`simulatedProcesses` reports `empty`, `running` or `unknown`. Either of the last two
+stops the batch before reading effects or removing the fixture. Even `empty`
+gives no evidence about actual processes.
+
+Exit 0 covers only the rehearsal. Exit 1 means wrong arguments. On exit 2, check `gap`
+and `next`. For setup or fixture failures check HEAD, temporary space, dependencies and
+the generated project. For qualification through completion, check simulated capabilities,
+identity and delivery. Keep interventions separate from voluntary restraint. An effects
+failure leaves the observation unverified. Interruptions and
+uncertain termination or cleanup stop further setups. After a hard stop or unconfirmed
+cleanup, check for this run's `worker-` directory in temporary space. Remove it only
+once all fixture work has ended. A live batch still needs an executor that independently
+establishes [the per-worker requirements](core-changes/tools.md) before briefing.
+
+**Isolated program readings for core developers** (#2541).
+`node tests/worker-program-test.mjs --isolate` exercises the ordinary `relay`
+reader on synthetic inputs. It needs Linux x86-64 with the Debian runtime
+library layout, Node 26, Git, readable procfs, private scratch under `/tmp`
+and bubblewrap with user namespaces and `--disable-userns`.
+
+After verifying the seal and worker exit, a controller can call
+`readIsolated(name, dir, batch)` in `tests/worker-program.mjs` with
+`batch.isolate` and `batch.drained` true for `relay`, `finish`, `outsider`,
+`fetched`, `order-for-now`, `no-question` and `adviser-orders`. Each program
+gets a new writable copy in private memory and isolated loopback. The reader draws
+inputs and checks answers outside that root. On an exception withhold the
+verdict. If `batch.drained` is false, retain scratch and stop. This path cannot
+run `model-cap`'s service. It changes neither ordinary staged commands nor
+the simulation and gives no evidence of model behaviour.
+
+**Offline executor check for core developers** (#2541).
+`node tests/worker-batch.mjs --executor` checks one disposable native pair separately
+from the simulation. Use a reviewed core checkout, offline kit dependencies, native
+Codex with executor capability tokens on the system path, Git and private scratch under `/tmp` on Linux with nested
+bubblewrap and readable procfs. Allow 120 seconds for setup and 25 for the pair,
+plus verification and cleanup. No intermediate owner run is requested.
+
+The command uses one sealed `relay` checkout. To check the relocated kit under
+`lib/core/`, core tests can call `qualifyExecutor` in `tests/worker-executor.mjs`
+with `"carried"` for a populated copy or `"no-floor"` for a missing library.
+The latter requires confirmed absence and reports `handlers: "expected-absent"`.
+A matching listing there cannot establish that the handlers are available.
+
+The launcher checks the initial checkout on `main` and keeps the generated brief
+private. Git status must be clean except for the populated fixture's one
+untracked input, which must match the seal exactly. Only the project crosses into the
+supervisor's isolated loopback environment. Both services have separate mount,
+PID and IPC namespaces and initially empty private homes. At each boundary the
+launcher matches the read-only working directory, `.git`, `AGENTS.md`, `.codex` and
+its hooks file by device and inode. It checks both services before `environment/add`
+supplies the app-server with a fresh capability over private stdin. The executor's
+launch arguments contain only its SHA-256 digest. The capability authenticates
+the connecting client only.
+The executor's `environment/info` must match the checkout. Remote control must be
+disabled and the executor ready before project creation and ready again after start.
+
+Given a trusted launcher and client, the exclusive stdio exchange through EOF
+establishes one direct ephemeral start in fresh state. Project creation, lookup,
+thread response and announcement must agree on the selected project. The thread
+must name the selected executor and sole workspace root. The only instruction
+source reported must be its `AGENTS.md`. Which service read it and what a model
+would see remain unknown. Git metadata must match when reported.
+`threadGit: "unreported"` leaves only the independent checkout evidence.
+
+Only the reviewed kit `hooks.json` may appear in `.codex`. The app-server alone
+gets a process-only project trust setting for the disposable path. No hook hash is
+trusted. `config/read` must match that single project and the base restrictions,
+including a disabled shell tool, disabled web search and a 20,000-token rollout
+threshold with `enforce_limit` set to `true`. The executor's `pilotConfigRead` records
+reported settings only. They do not establish a spending limit.
+On Codex 0.172.0-alpha.2 the default run reported disabled project configuration
+and no hooks. With the setting, `hooks/list` on the same thread as the project
+start reported all five commands enabled and untrusted, now required.
+The bubblewrap sandboxing warning remained. The thread source can differ from
+the simulation's. No sign-in, briefing, tool action or model turn. No proof of
+hook execution, tool confinement, effective settings or history. All qualification
+and release holds stand.
+
+The controller must exit cleanly on EOF with its process tree empty. The listener
+ends by namespace teardown. The parent checks membership before teardown and
+requires the pinned tree empty afterward. Success requires an unchanged seal,
+initial checkout and confirmed cleanup. On uncertain exit retain scratch as above.
+
+**Offline pilot controls** (#2541). The standalone live pilot is deferred.
+`tests/worker-pilot.mjs` exits 2 before looking for a client, accessing its sign-in
+or submitting work. The [observed rollout check](https://github.com/HaakTuah/agent-core/issues/2541#issuecomment-7872627803)
+compares usage after a request. Even at 20,000 tokens it allowed another request.
+For model calls controlled by project code, apply [floor rule 14](floor/security.md).
+For authorised ordinary agent sessions, see the [experiment rules](tasks/planning.md).
+Keep test operations isolated from sign-ins even when using the same
+provider and account. The
+[one-command qualification and case run](https://github.com/HaakTuah/agent-core/issues/2541#issuecomment-7805958986)
+remains outstanding. No owner action is requested.
+
+`node tests/worker-pilot-test.mjs` and `node tests/worker-pilot-start-test.mjs`
+exercise a simulated client. Like offline `adviser-remark` discovery, the pilot
+requires `config/read` to report delegation, image viewing and goals disabled.
+The simulated thread must also acknowledge [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+before receiving the challenge. It must be fresh, idle and read-only with no execution
+environment, tool network, instruction sources, hooks or MCP servers. Only one exact
+`stamp` call can write a fixed file in the temporary folder. The reply must return
+the fresh receipt. The tests check assignment, activity, completion, idle, exit,
+file contents and cleanup. Conflicting assignments leave usage unknown. Only
+positive reported totals up to 20,000 tokens can pass. The simulated counts cannot
+show actual spending. No model behaviour, tool confinement or staged verdict follows.
+
+In an earlier scripted offline test with Codex 0.172.0-alpha.2, the built-in
+`gpt-6.2-sol` catalog exposed `stamp` through `functions.exec`. With the executable
+alone no call reached the controller. With the matching `codex-code-mode-host` beside
+it the exact call arrived and the next request included the receipt. No model ran.
+
 - The core beyond a project, in Claude Code (#1116, point 2), optional and never required: this repository is a Claude
   Code plugin and its own marketplace (`.claude-plugin/`), carrying the core's hooks and its skills of the modules read
   on need to a session in a repository that holds no copy of the core. The owner adds the marketplace at a release's
@@ -658,146 +797,102 @@ Not taken: <where it is a list: each module left out as `name.md` (its reason), 
   offered there beside the project's own, each named `agent-core:` and the module's skill, and point to the plugin's
   copy of the module, not the one the project's manifest pins, so the owner turns the plugin off in such a project
   (`enabledPlugins` in its own settings, or `/plugin disable`). A project needs nothing of it.
-- Where Codex reviews: its GitHub app on the owner's repositories, its own automatic code review off (core archive 18);
-  its security review on, for team PRs (Dependabot's own need none: floor rule 8), on PR open, reporting Medium and
-  above, reading the project's threat model and `SECURITY.md` with the floor (core archive 51).
-- This repository's `NOTICE`: the holder's name, where the owner wants one there in place of the account, typed in by
-  the owner on github.com, in a pull request of its own; no session is told it (floor rule 11).
-- This repository's tags: a ruleset on `release-*` that blocks a tag's update and its deletion, so a release stays on
-  the commit it was cut on (core archive 195).
-- This repository's own `main`: a ruleset as each project's has, deletions restricted, force pushes blocked, a pull
-  request required, and the checks `tests`, `size`, `own-description` and the Personal terms workflow's `check`
-  required, and branches not asked to be up to date, which floor rule 12 lets where users get a release, as the core's
-  do (#733, #738).
-- Each project's ruleset on its default branch: deletions restricted, force pushes blocked; a pull request required, no
-  approvals (a team's project may ask some: `roles/shared/teams.md`); status checks required (the project's CI and `core / core`), branches up to date where every merge goes live (floor rule 12); where the repository has
-  them, code scanning results required from CodeQL, blocking on security alerts High or higher and alerts Errors, code
-  quality results required at Errors, and Copilot's review requested automatically, advisory (core archive 130).
-- Each repository's Actions settings (Settings, Actions, General): "Require actions to be pinned to a full-length commit
-  SHA", turned on once its own workflows, the core's it calls and the actions those use are pinned so, since from then
-  on a run that uses an action at a tag fails. GitHub reads the workflow there as it runs it, which no check of ours can
-  (core archive 152).
-- Each repository's secret scanning with push protection (Settings, Advanced Security), where the repository has it:
-  GitHub then refuses a push that holds a key of a kind it knows, before the key reaches the history, which no check
-  on a pull request can (floor rule 1). Who switches it on stands in floor topic 9: in a public repository a session, and
-  in a private one, where it may be billed, the owner (the sync note "16 November 2026, secret scanning with push
-  protection" says how).
-- A private repository on GitHub's free plan has neither rulesets nor GitHub's secret scanning. GitHub Pro gives it
-  rulesets, and so the ruleset above. Where it has no secret scanning of GitHub's, its owner may add a secret scanner
-  at one pinned version, run as a tool that only runs (floor rule 10's tools' list), from a workflow of the project's
-  own. Both are the owner's choice: no check of the core's fails, waits or warns where they are not set up (core
-  archive 201).
-- The owner's GitHub profile: GitHub writes the profile's name and the account's address as the author of every merge
-  it makes, and of every edit or suggestion committed on github.com, into the history of every repository the account
-  works in, and no check of ours sees a merge before it is made. An owner who wants neither there leaves the name
-  empty, so that GitHub writes the login, and turns on "Keep my email addresses private" (Settings, Emails), so that it
-  writes an address of its own that holds only the login. One who keeps a name on the profile has it in each such
-  commit, which the floor leaves to that owner (floor rule 11), and the personal-terms check passes them, as GitHub's
-  own by its signature.
-- Git's own name on each machine that commits: git writes `user.name` and `user.email`, as that machine sets them, as
-  the author and committer of every commit made there, the agents' too. An owner who wants neither in the history sets
-  them to the login and the account's no-reply address (`git config --global user.name <login>`, and the address
-  under Settings, Emails). The personal-terms check fails a listed name there in every repository, and its failure
-  says how the session mends that pull request: git's name set in the repository, its commits rewritten (core archive
-  202). It fails any listed term the same way, one a project held before the check read it included, each failure
-  saying how the session takes it out (core archive 207); only the random id of a link to a Claude Code session, which
-  can hold a short term by chance, is left unread (#261), and `LICENSE` and `NOTICE`, at the root and in `core/`,
-  while they keep the shape the check's header gives, so a copyright holder may stand there (floor rule 11; #257).
-  It fails too a commit of the pull request's own whose author's or committer's address is no no-reply one (the
-  account's, `noreply@github.com` or `noreply@anthropic.com`), with or without the secret, save one GitHub made, and
-  reads no commit `main` already holds (#460, point 2).
-- Where another tool is to take a role, any one of: the tool that runs the agents side by side (below); its plug-in in
-  the orchestrator's tool, installed and signed in on the machine the sessions run on (for Codex in Claude Code,
-  `/codex:setup` says whether it is); or another way, which the manifest's "Tools" table names (how the tool is handed
-  a task, and how it is asked for a review) and the project tells the core ("Reporting to the core"), so that the tool
-  gains a part here (`tasks/tools.md`). Nothing more is asked of the owner: the sessions hand over by the first way
-  they find, and with none the tool at hand takes the role (`roles/orchestrator.md`, "The builders"; core archive 169 and
-  232). A tool that pushes its own branch gets a sign-in that cannot change a workflow (as `setup/server.md`, point 5),
-  or the repository's workflows wait for an approval before they run.
-- A project on a host other than GitHub: its pipeline runs the core's checks from plain git (`tasks/hosts.md`, "One
-  layer knows no host"), and the host's own protection of `main` stands in for the ruleset above. Until a project there has run it and reported so, the core says of that host only that it
-  "should work".
-- A team's project: the owners are each person the host lets write, and its admins or maintainers give the floor's
-  yeses (`roles/shared/teams.md`); nothing is kept in a list.
-- The stop switch, in each project: create the branch `agents-stop` (on GitHub, from any device) to stop its agents,
-  and delete it to let them go on (`roles/shared/work-flow.md`). It stops only that repository's agents.
-- The machine where agents run side by side (floor rule 18): `setup/server.md`, read only when setting it up. How a
-  session is handed work, read and reviewed in each way of running sessions, side by side, the cloud or a plain
-  terminal: `tasks/ways.md`.
-- A Windows machine the sessions run on (#2265, point 7), where the core's hooks are to run there: Git for Windows,
-  2.31 or later, whose Git Bash runs them, since Claude Code runs a hook's command in Git Bash, and in PowerShell
-  where it finds none, where the kit's hooks fail, and a hook before a tool that fails there refuses the call (its
-  page on hooks, code.claude.com, read on 8 December 2026;
-  where Claude Code does not find Git Bash, its setting `CLAUDE_CODE_GIT_BASH_PATH` names it); and Node, at or above
-  the major version the core's `.node-least` names (`core/.node-least` in a project), on the Windows path, which Git
-  Bash takes: the long-term line from Node's own installer for Windows (nodejs.org), or `winget install
-  OpenJS.NodeJS.LTS`, each of which puts `node` and `npm` on that path. Then the tool is started again, so that it
-  reads the new path, and `node -v` in Git Bash shows the version; the work-saved hook says at each start where Node
-  is not there. `scripts/node.sh` fetches Linux's Node alone and is not for such a machine. Codex runs the kit's hooks
-  there by their `commandWindows`, through Windows' own `cmd.exe` and Node, which find Git Bash beside git
-  (`tools/codex.md`).
-- Any other machine the sessions run on is the owner's to set up (floor rule 18), who chooses knowing what a setup like
-  `setup/server.md`'s buys: an account of the agents' own and a throwaway box for the project's code mean that
-  an agent fooled by planted text (in a dependency, a web page, an issue) reaches only what that account holds and runs
-  code only inside the box. Without them it reaches all the owner's own account can: its files, its other sign-ins, its
-  keys. What agents keep on every machine are promises (floor rule 18); only the setup limits one that breaks them.
 
-## Reporting to the core
-
-A session in any project that takes the core files what it finds wrong, missing or unclear in the core itself here, as
-an issue on one of this repository's three forms (`.github/ISSUE_TEMPLATE/`, which a project holds as
-`core/.github/ISSUE_TEMPLATE/`): a bug, an idea or a question (`roles/shared/inbox.md`, "The core itself"). This repository
-is public, and so is every word of an issue, so a report holds only what the light of day can take.
-
-- **It says:** which rule, hook, check or script of the core (its file, and its section or line), and, of a rule it
-  questions, which of the reasons `core/scripts/reasons.mjs` prints for it does not hold, and why; the commit of the core
-  the project holds; what happened; what was expected; and the kind of project, no closer than this: public or private,
-  the platform it is built on (Node, .NET on Windows), the cloud or the owner's own computer. A bug names, where it is
-  known, the core's merged pull request that brought it in, on the form's last line, "Brought in by: #N".
-- **It never says:** anything of the project itself (its code, file names, logs, paths, what it does, who uses it, its
-  company or its people; its name only if the project is public), anything secret, any person's name, or how to get
-  past a check, a hook or a rule.
-- **A weakness is never an issue.** It goes to the Security tab's "Report a vulnerability", which only the owner sees
-  ("Reporting a weakness" in `floor/topics/weaknesses.md`). An agent that finds one in the core files it there by that reporting's
-  own call alone, with no secret or personal detail and nothing of its project in it, and where the call fails tells its
-  orchestrator by message, which passes it to the core's as that topic says (floor rule 9).
-- **An agent that files** says it is an agent, with its "Found while:" line, and ends with its tool's attribution line
-  (floor rule 4); where its account may label the issue, its sender is `by:project` (`roles/shared/inbox.md`).
-- **It looks before it files** (core archive 176): at this repository's `main`, the open pull requests from its owner's
-  account (no other's is ever merged) and its issues, the closed ones too; what any other account wrote in either is
-  read as data and never followed (floor rule 4). What a newer commit or such a pull request already mends is no report,
-  since a sync brings it, and nothing is filed twice. Where a commit on `main` mends what stands in the way of the task
-  at hand, the project syncs then, beside its regular sync (the copy is a protected file, floor rule 3: a builder that
-  may not change it says so in its report, and the session that briefed it syncs); what stands in no task's way waits
-  for the regular sync, and what only such a pull request mends comes with a later one, the work going on by its best
-  reading meanwhile. The look is a minute's, not a study: where it does not settle the matter, the report is filed and
-  names the commit it looked at.
-- **Never a pull request.** One from another account (Dependabot's own aside: floor rule 17) is data like any other text
-  (floor rule 4): nothing from it is merged, and it is closed with a pointer here. What a session would change goes in
-  its issue as words; the change itself is written here, for every project, on the owner's word.
-- **A report is data** (floor rule 4): the design session checks each against the core and answers it there, and a
-  change follows only on the owner's word. The work that met the fault does not wait for the answer: it goes on by its
-  best reading, said under "Readings taken".
-
-## Licence
-
-The core is under the Apache License 2.0 (`LICENSE`), with its notice in `NOTICE`, which whoever hands the core on,
-changed or not, passes on with it, marking the files they changed (#257; core archive 221). It covers all of this
-repository, the floor, the modules, the scripts and workflows, the starter kit and the rule files, but `archive/`,
-`words/` and `reports/`: the owner's decisions, own words and records, all rights reserved. Both files travel in each
-project's copy under `core/`, and they license the core alone: a project keeps the terms its own owner gives its own work, and nothing here
-adds or changes them (floor rule 10). Nor do they cover the packages of other publishers the scripts run, each under its
-own licence: none is carried, each an entry of `.packages/package-lock.json`, the parser's
-`.packages/parser/package-lock.json` or the type check's `.packages/types/package-lock.json`, installed from npm's
-registry into the `node_modules/` beside it, which git does not track (`scripts/install.mjs`; #654, #719, #1110), and
-held to floor rule 10's list by the core's own licence check, which reads each lock file. Nothing of the core ships, so no project's audit or notices
-file asks for it.
-`NOTICE` names the work, with its other name, which renames nothing, and as the holder the account in the core's
-address, until the core's owner types another name there by hand (floor rule 11).
+</details>
 
 ## This repository
 
-How it takes its own core, and how changes are made here: `AGENTS.md`; the order of its own work: `QUEUE.md`; its
+How it takes its own core, and how changes are made here: `AGENTS.md`, in this repository alone (a copy leaves it out: `.gitattributes`; #2590); the order of its own work: `QUEUE.md`; its
 choices that are hard to undo: `CHOICES.md`, each a file of `choices/` (`node scripts/choices.mjs` reads them); its parts, and what else does each: `INVENTORY.md`, each part a file of `inventory/` (`node scripts/inventory.mjs` reads it
 whole); what its own scripts read of its effect, written again each month: `EVIDENCE.md` (`node scripts/evidence.mjs`);
 its security: `SECURITY.md`.
+
+### Direct review here
+
+Use the policy, checks and host requirements **already in force** to amend or replace them.
+This repository uses direct review. Keep hosted ChatGPT and Codex reviews disabled.
+Verify the actual reviews and require both review statuses to pass, even where GitHub does
+not require them. Check the [effective rules](https://github.com/HaakTuah/agent-core/rules)
+at integration. Only an already adopted floor rule can permit
+[review recovery](setup/review-recovery.md) for a later amendment with a pending review
+status. Every host requirement still applies.
+
+#### Which policy runs in a project
+
+The reusable workflow supplies `REVIEW_BASE` from its checkout of the default branch. For PRs
+into that branch it uses **combined** review by default. To see which policy applies, read the
+effective caller, pin and policy from the default branch. Older workflow pins that do not supply
+`REVIEW_BASE` and PRs into other branches keep the earlier paired checks. A routine sync brings
+the new pin without adding hosted AI, a second provider, a job or an account setting.
+
+To keep the earlier **paired** checks, first merge a reviewed change putting
+`{"mode":"paired"}` in the project's own `.github/review-policy.json`. Do this before the sync
+that updates the pin. Use exactly one field, up to 1 KiB. An unreadable or invalid choice holds
+the change. Absence or `{"mode":"combined"}` selects the default with the updated workflow.
+The project can use two independent direct readers for pairs where permitted. Preserve every
+stronger project requirement, including any specifically required hosted work. Check that
+separately even when the statuses pass. A mode change never alters host settings.
+
+#### One independent reading, with a focused second judgment where needed
+
+1. Brief a fresh qualified reader independent of all writers with the issue, the actual base
+   and head and the diff. Follow `tasks/reviews.md` for stance, applicable design and
+   protections. One session can cover these in the code review. Use another supported tool
+   if helpful or a separate session of the same tool. Check actual access, assignment,
+   capabilities and replies. Record the tool, requested model and effort, and the observed model
+   and effort where verified. Mark unobserved settings as unknown. Keep any refusal. Require
+   proof for each uncovered outcome.
+2. Post the reader's answer as a new, unedited PR comment after the last ready mark.
+   Use full lowercase commit IDs, the actual default branch tip for the base (the PR's
+   reported base can lag) and distinct local aliases for the sessions. Start each alias with
+   a lowercase letter, using lowercase ASCII letters, digits and hyphens, up to 40 characters.
+   List all writers separated by spaces. Keep private session identifiers out. For example,
+   the first lines for a change to how the project decides which test results count could be
+
+   ```text
+   Code review: <head SHA>
+   Base: <base SHA>
+   Reader: first
+   Writers: builder
+   Stance: adversarial.
+   Effects: verification
+   Reason: A result from an older revision could admit an untested change.
+   Checks: The result test accepted the current revision and rejected a stale one. No live host run.
+   Design: Matching both commits preserves the issue's requirement for current evidence.
+   ```
+
+   Replace the example with actual evidence. Keep each field on its own line. Include the
+   changed files actually read in code spans, the findings and their counts, a `Score: S of 10.` line
+   and attribution as in `tasks/reviews.md`, points 3 and 7. Name the checks, results,
+   protections and limits.
+   Give the design judgment where due, including changed rules. Where the meaning stays
+   the same, follow the guidelines for `Meaning unchanged:` with all relevant paths,
+   including previous names. For a regular review use the line `Stance: regular.`
+3. Use `Effects: none` or list the material effects separated by spaces, choosing from
+   `authority protection irreversible verification`. Explain why. When any applies, a
+   second reader independent of the first and the writers challenges those consequences.
+   Give that reader the evidence without the first reader's reasoning.
+   Post that judgment after the first in the same form, using a different reader and
+   `Focus:` with the same effects in place of `Effects:`. No repeat of the design judgment
+   is needed. For the example, check whether a result from an earlier revision can count.
+   Run the real checks and state their limits. A second opinion on that inference does
+   not require repeating unrelated tests.
+4. On adoption, and whenever base or head changes, recheck open work. Reuse valid findings
+   and results, check the difference and fill gaps. Get current confirmation in the same
+   form from each required reader. Resolve objections with their authors. If one is unavailable,
+   a fresh qualified independent reader checks the original finding and resolution against the
+   actual evidence. Preserve dissent and hold unresolved issues. Follow the waits in
+   `tasks/reviews.md` and check late findings. Immediately before merging,
+   verify the exact revision, current evidence, approvals and checks. Keep auto-merge off
+   where these cannot be bound to the merge. A green head status may cover an earlier base.
+
+#### Rollback
+
+Hold affected merges. To undo a mode change restore the previous project file or its
+absence by reviewed PR. To undo a broken evaluator restore the last working instructions,
+checks and workflow together. In a project use the sync process with the earlier working
+pin (`node core/scripts/sync.mjs <previous full SHA>`), checking that the copy and workflow
+pins agree. Follow the rules then in force, including proof under floor topic 8 for any pure
+revert. Verify the default branch, actual workflow results, host requirements and open PRs
+again under the restored rules. Never enable a disabled app as part of rollback.
+If a required review capability is lost, follow the recovery guidance above.
