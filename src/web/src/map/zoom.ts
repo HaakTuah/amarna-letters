@@ -1,4 +1,4 @@
-// Pinch-zoom and pan for the map (ported unchanged from the C# app's mapzoom.js): the gesture moves one transformed
+// Pinch-zoom and pan for the map (from the C# app's mapzoom.js): the gesture moves one transformed
 // layer on the GPU, and only when it settles are the map's symbol and label sizes recomputed (CSS variables).
 
 import type { Pt } from "./features.ts";
@@ -21,7 +21,7 @@ interface ZoomState extends Pt {
   downPos?: Pt;
   lastTap: (Pt & { t: number }) | null;
   swallow?: number;
-  frame: number;
+  frame?: number;
   settle: ReturnType<typeof setTimeout> | 0;
   glideTimer?: ReturnType<typeof setTimeout>;
   readonly detach: () => void;
@@ -29,6 +29,8 @@ interface ZoomState extends Pt {
 
 const MAP_W = BoardWidth, MAP_H = BoardHeight, MAX_ZOOM = 24;
 const states = new WeakMap<HTMLElement, ZoomState>();
+// A mapdrag listener or onView can replace the camera on the same element before the gesture handler returns.
+const current = (st: ZoomState) => states.get(st.view) === st;
 // The drawn world around the board (the relief and the lands beyond the game), as far as it reaches on every side of the
 // board alike: the view never shows past it, so the map never ends at a bare edge (the owner, 31 October 2026).
 const WORLD_W = MAP_W + 2 * Math.min(-ReliefFrame.x, ReliefFrame.x + ReliefFrame.width - MAP_W);
@@ -41,7 +43,7 @@ const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-m
 export function attach(view: HTMLElement, onSettle: ZoomState["onSettle"], onView: ZoomState["onView"]): void {
   const layer = view?.querySelector(".mapzoom");
   if (!(layer instanceof HTMLElement) || states.has(view)) return;
-  const st: ZoomState = { onSettle, onView, view, layer, x: 0, y: 0, s: 1, pointers: new Map(), start: null, moved: false, frame: 0, settle: 0, lastTap: null, detach: unbind };
+  const st: ZoomState = { onSettle, onView, view, layer, x: 0, y: 0, s: 1, pointers: new Map(), start: null, moved: false, settle: 0, lastTap: null, detach: unbind };
   states.set(view, st);
 
   const onDown = (e: PointerEvent) => {
@@ -64,9 +66,7 @@ export function attach(view: HTMLElement, onSettle: ZoomState["onSettle"], onVie
     if (!st.pointers.has(e.pointerId)) return;
     st.pointers.delete(e.pointerId);
     if (st.pointers.size > 0) { begin(st); return; }
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
-    window.removeEventListener("pointercancel", onUp);
+    stopTracking(onMove, onUp);
     // A drag of the player's own: the camera is theirs now, so a follow stops keeping it on its person ("mapdrag").
     if (st.moved) { st.swallow = performance.now(); view.dispatchEvent(new CustomEvent("mapdrag")); }
     else if (e.pointerType === "touch") {
@@ -108,16 +108,29 @@ export function attach(view: HTMLElement, onSettle: ZoomState["onSettle"], onVie
     view.removeEventListener("dblclick", onDbl);
     st.layer.removeEventListener("transitionend", onGlided);
     st.layer.removeEventListener("transitioncancel", onGlided);
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
+    stopTracking(onMove, onUp);
     ro.disconnect();
   }
   settle(st, true);
 }
 
+function stopTracking(onMove: (e: PointerEvent) => void, onUp: (e: PointerEvent) => void) {
+  window.removeEventListener("pointermove", onMove);
+  window.removeEventListener("pointerup", onUp);
+  window.removeEventListener("pointercancel", onUp);
+}
+
 export function detach(view: HTMLElement): void {
   const st = states.get(view);
-  if (st) { st.detach(); states.delete(view); }
+  if (!st) return;
+  states.delete(view);
+  st.detach();
+  if (st.frame !== undefined) cancelAnimationFrame(st.frame);
+  clearTimeout(st.settle);
+  clearTimeout(st.glideTimer);
+  // A layer kept for another camera would otherwise keep the styles those timers release.
+  st.layer.style.willChange = "auto";
+  st.layer.classList.remove("glide");
 }
 
 export function zoomBy(view: HTMLElement, factor: number): void {
@@ -288,6 +301,7 @@ function animate(st: ZoomState, change: () => void) {
   }
   change();
   apply(st);
+  if (!current(st)) return;
   clearTimeout(st.glideTimer);
   st.glideTimer = setTimeout(() => {
     st.layer.classList.remove("glide");
@@ -322,8 +336,8 @@ function clamp(st: ZoomState) {
 }
 
 function schedule(st: ZoomState) {
-  if (st.frame) return;
-  st.frame = requestAnimationFrame(() => { st.frame = 0; apply(st); });
+  if (st.frame !== undefined) return;
+  st.frame = requestAnimationFrame(() => { st.frame = undefined; apply(st); });
 }
 
 function apply(st: ZoomState) {
@@ -334,6 +348,7 @@ function apply(st: ZoomState) {
 
 // When the gesture settles: let the browser redraw the map crisply, and size symbols and labels for the new scale.
 function settle(st: ZoomState, now?: boolean) {
+  if (!current(st)) return;
   clearTimeout(st.settle);
   const run = () => {
     if (st.pointers.size > 0) return;
