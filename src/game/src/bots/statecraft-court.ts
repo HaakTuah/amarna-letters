@@ -46,16 +46,16 @@ import {
 import { Board } from "./board.ts";
 import { SeasonPlay } from "./land.ts";
 import { shekels, type Brain } from "./brain.ts";
-import { atHand, oursFirst, fewAtHand, freeAtCourt } from "./errands.ts";
+import { atHand, oursFirst, fewAtHand, freeAtCourt, reliability } from "./errands.ts";
 import { MoneyPlay } from "./credit.ts";
 import { rideOrders } from "./rides.ts";
 import { bridgesWanted } from "./tongues.ts";
 import { byLeave, stirGold, watchedProvinces } from "./freedom.ts";
 import { willing } from "./siege-tactics.ts";
-import type { Personality } from "./personality.ts";
 import { bestGift } from "./investment.ts";
 
-const Blemishes = ["Owes", "dismissed", "Took", "Abandoned", "forger", "fled", "Kept part", "secretly", "in the pay", "Was caught", "Turned back", "Posed as", "Sold the secrets"];
+export { reliability };
+
 /** What a court saw a person do well (item 10, "A name made of outcomes"). */
 const Successes = ["Carried a mission", "Watched ", "Slipped out"];
 /** What a court saw of a person's hand at slipping past guards. */
@@ -96,16 +96,6 @@ export function successes(c: CharacterView): number {
   return count(c.knownFacts, (f) => Successes.some((x) => f.startsWith(x)));
 }
 
-/** string.Contains(x, OrdinalIgnoreCase). */
-function containsIgnoreCase(s: string, x: string): boolean {
-  return s.toUpperCase().includes(x.toUpperCase());
-}
-
-/** How far a court trusts one of its people, from what it knows of them. */
-export function reliability(c: CharacterView): number {
-  return -count(c.knownFacts, (f) => Blemishes.some((x) => containsIgnoreCase(f, x)));
-}
-
 /** An inventory tablet that came with gold, brought by a foreign envoy or by our own from abroad. */
 export function isInventory(t: TabletView): boolean {
   return t.source.startsWith("the inventory ");
@@ -117,14 +107,6 @@ const Thefts = ["Kept part of the gold", "Forged the inventory", "Exposed as the
 /** One of our people found keeping gold it carried (Brain.thieves), or whose known facts show it. */
 function thief(brain: Brain, c: CharacterView): boolean {
   return brain.thieves.has(c.id) || c.knownFacts.some((f) => Thefts.some((x) => f.startsWith(x)));
-}
-
-/**
- * The hiring test, for a job offered: a fee a season the king's greed allows, with three seasons of it to spare. (the owner's
- * answers to item 11a: no going rate; a king pays what the man asks, or goes without.)
- */
-export function wouldPay(p: Personality, rate: number, spare: number): boolean {
-  return rate <= 15 + 25 * (1 - p.greed) && spare > rate * 3;
 }
 
 const byReliability = (brain: Brain): [(c: CharacterView) => unknown, Cmp<never>][] => [
