@@ -391,19 +391,37 @@ describe("Who decides (item 6c)", () => {
     const turns = 2;
     await play(runner, turns);
     Assert.notEmpty(runner.log.audits);
+    Assert.doesNotContain(runner.log.decisions, (d) => d.by?.kind === "fallback");
     const text = runner.log.toJsonl();
     const log = GameLog.fromJsonl(text);
     Assert.equal(runner.log.audits.length, log.audits.length);
     // The log writes audits in key order within each turn, regardless of which call finished first.
     const audits = new Map(log.audits.map((a) => [a.key, a]));
     Assert.all(runner.log.audits, (a) => Assert.equal(a, audits.get(a.key)));
+    Assert.contains(log.audits, (a) => a.kind === "life");
+    Assert.all(log.audits, (a) => {
+      Assert.equal("small", a.rung);
+      Assert.equal(ModelIds.Haiku, a.model);
+      Assert.equal(ModelIds.Sonnet, a.above);
+    });
     const replay = GameRunner.forReplay(log);
     await play(replay, turns);
     Assert.equal(hash(GameStateSchema, runner.state), hash(GameStateSchema, replay.state));
     Assert.equal(runner.log.authorOf(log.decisions.find((d) => d.by?.rung === "small")!.key)!.rung, "small");
     Assert.contains(log.decisions, (d) => d.by?.rung === "large");
+    Assert.contains(log.decisions, ({ key, by }) => key.includes("/orders/") && by?.kind === "model" && by.rung === "large" && by.model === ModelIds.Sonnet);
+    // Audits name the envoy, decisions the audience. The trail ties the audited presentation to its speaker and host.
+    Assert.contains(replay.state.trails, (trail) => {
+      const audit = audits.get(`t${trail.audienceTurn}/aud/present/${trail.envoyId}`);
+      if (audit?.kind !== "present" || audit.turn !== trail.audienceTurn) return false;
+      const { said, answered } = replay.trailAuthors(trail);
+      return said?.kind === "model" && said.rung === audit.rung && said.model === audit.model &&
+        answered.some((by) => by?.kind === "model" && by.rung === "large" && by.model === audit.above);
+    });
     for (const { key, by } of runner.log.decisions) {
       if (by?.rung) Assert.equal(by.rung, replay.log.authorOf(key)?.rung);
+      Assert.equal(by, log.authorOf(key));
+      Assert.equal(by, replay.log.authorOf(key));
     }
   });
 
