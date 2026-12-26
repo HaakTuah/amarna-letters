@@ -22,9 +22,9 @@ floor's numbers:
      as above.
 6. **Where markup is built:** `dangerouslySetInnerHTML`, `innerHTML` and the map's SVG strings (`src/web/src/map/`).
 7. **What runs in players' browsers:**
-   - **Players' API keys** (model seats): kept in memory, or this tab's session storage if the player asks
-     (`src/web/src/session/storage.ts`); never localStorage, cookies, a save, a report, a log, a URL or an error message;
-     sent only to the provider the player chose (`src/llm/src/`).
+   - **Players' API keys** (model seats) stay in memory only for the current page and its worker
+     (`src/web/src/pages/Home.tsx`). They never go into browser storage, cookies, a save, a report, a log, a URL
+     or an error message. Each key goes only to the provider the player chose (`src/llm/src/`).
    - **The content security policy** (`src/web/csp.ts`) holds the page and its worker to its own files, the providers on
      one list (`src/llm/src/endpoints.ts`) and the player's own machine; a new provider is a line in that list.
    - **What ships** (floor rule 7) includes the build: Vite, its plugins and what they pull in, such as Rollup and

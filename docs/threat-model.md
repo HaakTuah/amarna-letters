@@ -7,6 +7,8 @@ Rules cited: `SECURITY.md`'s, whose numbers are the floor's.
   planted.
 - **The players:** their browsers, their saves and their API keys: code run in a browser, or a key sent anywhere but
   the provider the player chose (`SECURITY.md`, rules 5 to 7); a save corrupted or forged (`SECURITY.md`, rule 5).
+- **Browser storage.** Nothing sensitive beyond the game's own saves belongs there. Keys for model providers
+  stay in memory for the current page only (`SECURITY.md`, rule 7).
 - **The ways in, besides:** model replies, save files, share links, URL parameters and the bridge (`SECURITY.md`,
   rule 5).
 - **Not an attack:** deceit between kings, which is play.

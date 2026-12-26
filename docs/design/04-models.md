@@ -13,9 +13,10 @@
   providers on the list in `src/llm/src/endpoints.ts` or a local model's on the player's own machine
   (`http://localhost:11434/v1`), and the bridge runs there too: the built page's content security policy, written from
   that list (`src/web/csp.ts`), lets the page and its worker call nothing else. The batch runner takes any endpoint. "Haiku", "Sonnet" and "Opus" are only the presets' shorthands for the 5.5 models. The start
-  page's "Other model…" and the batch runner's `--leaders MODEL`, `--provider ID=URL` set them. Keys are held per
-  provider, in memory (the Anthropic key also in session storage when the player asks; the batch runner reads
-  `ANTHROPIC_API_KEY` and `<ID>_API_KEY`); a local endpoint needs none. A saved game reads its seats back from the log
+  page's "Other model…" and the batch runner's `--leaders MODEL`, `--provider ID=URL` set them. The page holds each
+  provider's key in memory for that page only. Removing a provider or changing its ID or address clears its key.
+  The batch runner reads `ANTHROPIC_API_KEY` and
+  `<ID>_API_KEY`. A local endpoint needs none. A saved game reads its seats back from the log
   header's labels ("local:llama3.1 leader"); a continued game needs its other providers set up again, since the header
   keeps no endpoints. **Prices** are settings too (`PriceTable`): defaults for the three 5.5 models, and any model's price
   set on the start page or with `--price MODEL=IN,OUT,CACHE`. A model with no price shows its cost as unknown, never as

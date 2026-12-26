@@ -17,35 +17,24 @@ import {
   type Preset,
   type SeatChoices,
 } from "@amarna/llm";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { takeResume } from "../ui/update.ts";
 import { Emblem } from "../components/Emblem.tsx";
-import { ModelPicker, ProvidersPanel, RungsPanel } from "../components/ModelSettings.tsx";
+import { AnthropicKeyField, ModelPicker, ProvidersPanel, RungsPanel } from "../components/ModelSettings.tsx";
 import { session } from "../session/client.ts";
+import { MissingKey, keysForGame, retainedKeys, setupNotice, type PageKeys } from "../session/setup-keys.ts";
 import { EndingOf, absentFrom, choicesOf, estimate, handLimitNeeded, newSettings, randomSeed, usesModels, withChoices, type GameKind, type GameSettings } from "../session/settings.ts";
 import { GameChoice } from "../components/GameChoice.tsx";
-import { deleteLog, getSessionKey, listLogs, loadLog, setSessionKey, type SavedLog } from "../session/storage.ts";
+import { deleteLog, discardStoredApiKey, listLogs, loadLog, type SavedLog } from "../session/storage.ts";
 import { powerName } from "../ui/format.ts";
 import { navigate } from "../ui/router.ts";
 import { useSession } from "../ui/use-session.ts";
 
-/**
- * The player's API keys, held in memory for this tab only: the Anthropic key (in session storage too if the player asks),
- * and the key of each other provider by its id (memory only).
- */
-export const keys: {
-  key: string | null;
-  remember: boolean;
-  others: Record<string, string>;
-} = { key: null, remember: false, others: {} };
+// App imports this module once per page, on every route, before a game can resume.
+discardStoredApiKey();
 
-/** Every key, by provider id, as the engine's worker takes them. */
-const allKeys = (anthropic: string | null): Record<string, string> => ({
-  // A provider set up with no key typed (a local endpoint) is sent with an empty one.
-  ...Object.fromEntries((kept?.providers ?? []).map((p) => [p.id, ""] as const)),
-  ...keys.others,
-  ...(anthropic !== null && anthropic.trim() !== "" ? { [AnthropicId]: anthropic } : {}),
-});
+/** Keys stay in memory across screens, separate from the settings and saves. */
+export const keys: PageKeys = { key: "", others: {} };
 
 function freshSettings(): GameSettings {
   const s = newSettings();
@@ -117,24 +106,17 @@ export function Home() {
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [bridge, setBridge] = useState<{ line: string; ok: boolean } | null>(null);
-  const [key, setKey] = useState(keys.key ?? "");
-  const [remember, setRemember] = useState(keys.remember);
+  const [key, setKey] = useState(keys.key);
+  const keyInput = useRef<HTMLInputElement>(null);
 
   const setSettings = (next: GameSettings): void => {
+    keys.others = retainedKeys(keys.others, kept?.providers ?? [], next.providers);
+    setProblem((current) => setupNotice(current, next, key));
     kept = next;
     setSettingsRaw(next);
   };
 
   useEffect(() => {
-    if (keys.key === null) {
-      const k = getSessionKey();
-      if (k !== null) {
-        keys.key = k;
-        keys.remember = true;
-        setKey(k);
-        setRemember(true);
-      }
-    }
     void listLogs().then(setSaved);
     // Reloaded into a new version from a game (ui/update.ts): back into it, from its last saved season.
     const resume = takeResume();
@@ -220,13 +202,12 @@ export function Home() {
       setProblem(`The provider ${unlisted.join(", ")} has an address the page cannot call: choose a listed provider, or an address on this machine.`);
       return false;
     }
-    if (choices.providersInUse.includes(AnthropicId) && key.trim() === "") {
-      setProblem("This setup uses Claude models: enter your Anthropic API key above, or choose Free.");
+    if (setupNotice(MissingKey, settings, key) !== null) {
+      setProblem(MissingKey);
+      keyInput.current?.focus({ preventScroll: true });
+      keyInput.current?.scrollIntoView({ block: "center", behavior: "instant" });
       return false;
     }
-    keys.key = key;
-    keys.remember = remember;
-    setSessionKey(remember ? key : null);
     return true;
   }
 
@@ -255,9 +236,10 @@ export function Home() {
     }
     setStarting(true);
     const game = settings.characters === "LocalAgent" ? { ...settings, bridgeCharacters: characters } : settings;
+    const gameKeys = settings.simulateApi ? {} : keysForGame(keys, kept?.providers ?? [], choices);
     setSettings({ ...settings, seed: randomSeed() });
     navigate("play");
-    session.start(game, allKeys(keys.key));
+    session.start(game, gameKeys);
     setStarting(false);
   }
 
@@ -277,6 +259,7 @@ export function Home() {
       return;
     }
     let characters: string[] = [];
+    let gameKeys: Record<string, string> = {};
     if (continuePlay && header !== null) {
       const seats = choicesFromHeader(header, settings.providers);
       const missing = seats.providersInUse.filter((id) => id !== AnthropicId && !seats.providers.some((p) => p.id === id));
@@ -284,7 +267,7 @@ export function Home() {
         setLoadProblem(`This game used models of ${missing.join(", ")}: set that provider up under "Other providers and prices" above, then continue.`);
         return;
       }
-      if (seats.providersInUse.includes(AnthropicId) && (keys.key ?? key).trim() === "") {
+      if (seats.providersInUse.includes(AnthropicId) && keys.key.trim() === "") {
         setLoadProblem("This game used Claude models. Choose any preset that needs a key, enter your key above, then continue.");
         return;
       }
@@ -297,9 +280,10 @@ export function Home() {
         }
         characters = b.characters;
       }
+      gameKeys = keysForGame(keys, kept?.providers ?? [], seats);
     }
     navigate("play");
-    session.load(text, continuePlay, allKeys(keys.key ?? key), { providers: settings.providers, prices: settings.prices, pauseFallbackShare: settings.pauseFallbackShare, bridgeCharacters: characters, background: settings.background }, keepId);
+    session.load(text, continuePlay, gameKeys, { providers: settings.providers, prices: settings.prices, pauseFallbackShare: settings.pauseFallbackShare, bridgeCharacters: characters, background: settings.background }, keepId);
   }
 
   async function loadSaved(id: string, continuePlay: boolean, resumed = false): Promise<void> {
@@ -541,7 +525,7 @@ export function Home() {
             choices={choices}
             keys={keys.others}
             onKey={(id, k) => {
-              keys.others[id] = k;
+              keys.others = { ...keys.others, [id]: k };
               setSettings({ ...settings });
             }}
             change={change}
@@ -592,38 +576,16 @@ export function Home() {
         {usesModels(settings) && !settings.simulateApi && (
           <div className="section">
             {choices.providersInUse.includes(AnthropicId) && (
-              <>
-                <h3>Your Anthropic API key</h3>
-                <p className="muted">
-                  Model calls go straight from this page to the Anthropic API with your own key. The key stays in this tab's memory (and, if you tick the box,
-                  in this tab's session storage); it is never written to local storage, a cookie or any server. Use a dedicated key with a spend limit set in
-                  the Anthropic Console.
-                </p>
-                <div className="row">
-                  <input
-                    type="password"
-                    style={{ width: "28rem" }}
-                    placeholder="sk-ant-..."
-                    autoComplete="off"
-                    value={key}
-                    onChange={(e) => {
-                      setKey(e.target.value);
-                      keys.key = e.target.value;
-                    }}
-                  />
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(e) => {
-                        setRemember(e.target.checked);
-                        keys.remember = e.target.checked;
-                      }}
-                    />{" "}
-                    Keep for this tab
-                  </label>
-                </div>
-              </>
+              <AnthropicKeyField
+                inputRef={keyInput}
+                value={key}
+                invalid={problem === MissingKey}
+                onChange={(value) => {
+                  setKey(value);
+                  keys.key = value;
+                  setProblem((current) => setupNotice(current, settings, value));
+                }}
+              />
             )}
             <p style={{ marginTop: ".6rem" }}>
               Estimated cost: <strong>{CostEstimate.describeFor(choices, settings.endMedian, settings.background)}</strong> for {settings.openAge ? `the first ${settings.endMedian} seasons of an open age, which has no end` : `a game of median length (${settings.endMedian} seasons)`} (a rough figure: the meter
@@ -656,9 +618,9 @@ export function Home() {
           </div>
         )}
 
-        {problem !== null && <div className="notice error">{problem}</div>}
+        {problem !== null && problem !== MissingKey && <div className="notice error">{problem}</div>}
         <div className="row" style={{ marginTop: ".8rem" }}>
-          <button className="primary" disabled={starting} onClick={() => void start()}>
+          <button className="primary setup-action" disabled={starting} onClick={() => void start()}>
             Begin the age
           </button>
           {s.live.hasRunner && <button onClick={() => navigate("play")}>Return to the current game</button>}

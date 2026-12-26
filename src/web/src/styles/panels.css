@@ -104,6 +104,19 @@
 .customize td .model-picker { display: flex; }
 .customize td .model-picker > * { flex: 1 1 100%; min-width: 0; }
 
+/* The key fields, their guidance and the actions that add, remove or use them. */
+.setup-key, .provider-help, .provider-row, button.setup-action { font-size: max(1rem, 16px); }
+.setup-key, .provider-help { max-width: 52ch; }
+.provider-help code { font-size: 1em; }
+.provider-row label { max-width: 100%; }
+.provider-row :is(input, select) { min-width: 0; }
+.setup-key input, .provider-row :is(input, select), .setup-action.small { border-color: var(--muted); }
+.setup-key input::placeholder { color: var(--muted); opacity: 1; }
+.setup-key input[aria-invalid="true"], .provider-row input[aria-invalid="true"] { border-color: var(--danger); }
+.provider-row input:disabled { background: var(--surface-2); cursor: not-allowed; }
+.provider-row .notice { scroll-margin-block: .5rem; }
+.setup-action:active:not(:disabled) { box-shadow: inset 0 0 0 2px currentColor; }
+
 /* Anything that moves stands still for readers who ask the system for less motion. */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -142,6 +155,7 @@ label.volume input[type="range"] { width: 7rem; vertical-align: middle; }
     .timebar .tb { min-height: 44px; min-width: 44px; }
     .zoombtns .zb { width: 44px; height: 44px; }
     button.small { min-height: 36px; }
+    button.setup-action, .setup-key input, .provider-row :is(input, select) { min-height: 44px; }
     select, input, textarea { font-size: 16px; }
     input[type=checkbox] { width: 1.3rem; height: 1.3rem; }
     .lines li, .life li.tap { min-height: 40px; }
