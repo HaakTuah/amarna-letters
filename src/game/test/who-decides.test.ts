@@ -1,6 +1,7 @@
 import { describe, test } from "vitest";
 import {
   AllPowers,
+  B,
   Dict,
   GameStateSchema,
   GreatKings,
@@ -17,11 +18,12 @@ import {
   newJourney,
   newMessageTrail,
   newSpyReport,
+  notify,
   type GameState,
   type MindReply,
   type Power,
 } from "@amarna/engine";
-import { GameLog, GameRunner, newLogHeader, type ISeat } from "@amarna/game";
+import { GameLog, GameRunner, newAudit, newLogHeader, type ISeat } from "@amarna/game";
 import {
   CostEstimate,
   Ladder,
@@ -447,6 +449,54 @@ describe("Who decides (item 6c)", () => {
     }
   });
 
+  test("A save keeps every audit of the same spy in a season, in the order recorded", () => {
+    const agreed = newAudit({ key: "t1/spy/c1", turn: 1, kind: "spy", rung: "small", model: ModelIds.Haiku, above: ModelIds.Sonnet });
+    const differed = { ...agreed, differ: 1, mattered: 0.2 };
+    for (const rows of [[agreed, agreed], [agreed, differed], [differed, agreed]]) {
+      const log = new GameLog();
+      for (const row of rows) log.addAudit({ ...row });
+      Assert.equal(rows, GameLog.fromJsonl(log.toJsonl()).audits);
+    }
+  });
+
+  test("A light alert the small rung reads without waking the king leaves him asleep on strict replay", async () => {
+    const king = "Assyria";
+    const news = "The walls of Babylon stand.";
+    function asleep(s: GameState) {
+      smallWorld(s, king, "Babylonia");
+      const sleep = s.sleep.get(king);
+      sleep.asleep = true;
+      sleep.wakeAt = s.turn + 2;
+      notify(s, king, "SpyReport", "A spy's report", news);
+    }
+
+    const [runner] = build((c) => {
+      c.spending = newSpendingSettings({ auditShare: 1 });
+    }, 3, new SimulatedApi(), false, [king]);
+    asleep(runner.state);
+    await play(runner, 1);
+    const log = GameLog.fromJsonl(runner.log.toJsonl());
+    const replay = GameRunner.forReplay(log);
+    asleep(replay.state);
+    Assert.true(replay.isReplay);
+    await play(replay, 1);
+    Assert.equal(hash(GameStateSchema, runner.state), hash(GameStateSchema, replay.state));
+    Assert.true(runner.state.sleep.get(king).asleep);
+    Assert.true(replay.state.sleep.get(king).asleep);
+
+    const key = `t1/alerts/${king}`;
+    Assert.contains(log.calls, (c) => c.key === key && c.role === `alerts:${king}` && c.model === ModelIds.Haiku && c.prompt.includes(news));
+    const audit = Assert.single(log.audits, (a) => a.key === key && a.turn === 1 && a.kind === "alerts");
+    Assert.equal(["small", ModelIds.Haiku, ModelIds.Sonnet], [audit.rung, audit.model, audit.above]);
+    const by = runner.log.authorOf(key);
+    Assert.equal(["model", audit.rung, audit.model], [by?.kind, by?.rung, by?.model]);
+    for (const record of [runner.log, log, replay.log]) {
+      Assert.false(record.tryGet<boolean>(key, B));
+      Assert.equal(by, record.authorOf(key));
+      Assert.false(record.has(`t1/orders/${king}`));
+    }
+  });
+
   test("The envoy's and the spy's audited reports reach their king on strict replay", async () => {
     // Both reports are due when play starts. A save records the seed, so put the same arrivals on the road again for replay.
     const home = "Babylonia";
@@ -504,6 +554,10 @@ describe("Who decides (item 6c)", () => {
     Assert.notEqual(trail.report, letter.body);
     const envoyReport = written("report", trail.envoyId, trail.report);
     Assert.equal(envoyReport.by, replay.trailAuthors(trail).report);
+    for (const game of [runner, replay]) {
+      const report = Assert.single(game.state.inbox.get(home), (i) => i.kind === "EnvoyReport" && i.subject === trail.envoyId);
+      Assert.equal(trail.report, report.body);
+    }
     written("spy", spy.id, letter.body);
   });
 
