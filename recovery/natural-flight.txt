@@ -1,0 +1,123 @@
+// Full starting map, default rules. Every transition is a normal beginTurn or resolve.
+import { expect, test } from "vitest";
+import {
+  Dict, GameStateSchema, Rng, RoadOdds, TurnEngine, Views, captive, char, drawFinalSeason, giftTo,
+  handOver, moveCourt, newGame, newGameConfig, newTurnSubmission, ownedBy, roads, serialize, sha256,
+  travelTurns, utf8, type GameState, type Order, type Power, type TurnSubmission,
+} from "@amarna/engine";
+
+const A = "Assyria";
+const M = "Mitanni";
+
+function only<T>(items: T[]): T {
+  expect(items).toHaveLength(1);
+  return items[0]!;
+}
+
+function snapshot(s: GameState): string {
+  return Array.from(sha256(utf8(serialize(GameStateSchema, s))), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function resolve(e: TurnEngine, ...requests: [Power, Order[]][]) {
+  const submissions = new Dict<Power, TurnSubmission>();
+  for (const [p, orders] of requests) submissions.set(p, newTurnSubmission({ orders: [...orders] }));
+  const turn = e.s.turn;
+  const result = e.resolve(submissions);
+  for (const [p, orders] of requests) {
+    expect(result.get(p).rejected).toEqual([]);
+    expect(result.get(p).accepted).toEqual(expect.arrayContaining(orders));
+  }
+  expect(e.s.deliveryOffset).toBe(0);
+  expect(e.s.turn).toBe(turn + 1);
+}
+
+test("A captive arrives by convoy, then the taking of his captor's court frees him before two accepted orders run", () => {
+  // Independent streams, before any games. Keep both garrisons and a long enough age.
+  const d = newGameConfig();
+  const seeds = Array.from({ length: 128 }, (_, i) => i + 1).filter((k) =>
+    [2, 3].every((t) => Rng.for(k, t, "kings-road").chance(RoadOdds.troops / 100)) &&
+    (drawFinalSeason(k, d)?.season ?? 4) > 3 &&
+    [1, 2].every((t) => [A, M].every((p) => !Rng.for(k, t, "catastrophe", p).chance(d.catastropheChance)))
+  ).slice(0, 4);
+  const skipped: { seed: number; signal: string | null; state: string }[] = [];
+  for (const seed of seeds) {
+    const s = newGame(seed);
+    const first = new TurnEngine(s);
+    first.beginTurn();
+    const id = only(Views.for(s, M).court.filter((x) => x.kingOf === M)).id;
+    const king = char(s, id);
+    const assyrian = char(s, s.reigns.get(A).character);
+    const purse = king.purse + 17;
+    resolve(first, [A, [roads(M, true)]], [M, [roads(A, true), giftTo(id, 17), moveCourt("nineveh", true)]]);
+    expect(s.roadsClosed.get(A)).toContain(M);
+    expect(s.roadsClosed.get(M)).toContain(A);
+    expect(king.purse).toBe(purse);
+    expect(only(s.kingRoads)).toMatchObject({ power: M, alone: true, since: 1, route: ["washukanni", "taidu", "nineveh"] });
+    const after1 = snapshot(s);
+
+    const second = new TurnEngine(s);
+    second.beginTurn();
+    resolve(second, [A, [moveCourt("taidu")]]);
+    expect(king).toMatchObject({ status: "Captured", duty: "UnderGuard", heldBy: A, at: null });
+    const convoy = only(s.journeys.filter((j) => j.characterId === id && j.kind === "CaptiveConvoy"));
+    expect(convoy).toMatchObject({ from: A, to: A, route: ["nineveh", "ashur"], leg: 0, departTurn: 2, arriveTurn: 3 });
+    const old = only(s.kingRoads);
+    expect(old).toMatchObject({ power: A, alone: false, since: 2, to: "taidu", leg: 0 });
+    expect(old.route[0]).toBe("ashur");
+    const after2 = snapshot(s);
+
+    const third = new TurnEngine(s);
+    const start = s.events.length;
+    third.beginTurn();
+    const arrivals = s.events.slice(start);
+    const before3 = snapshot(s);
+    expect(s.journeys.some((j) => j.id === convoy.id)).toBe(false);
+    const arrived = arrivals.some((x) => x.signal === "captive-arrived" && x.text.includes(king.name));
+    // Only a named escape before submission can consume another candidate.
+    const escape = arrivals.find((x) => (x.signal === "king-escapes" || x.signal === "captive-escaped") && x.text.includes(king.name));
+    if (escape !== undefined) {
+      expect(arrived).toBe(escape.signal === "king-escapes");
+      expect(king).toMatchObject({ status: "Employed", heldBy: null, duty: "Travelling" });
+      skipped.push({ seed, signal: escape.signal, state: before3 });
+      continue;
+    }
+    expect(convoy.seen).toEqual(["nineveh", "ashur"]);
+    expect(arrived).toBe(true);
+    expect(king).toMatchObject({ heldBy: A, at: A, duty: "None", status: "Captured", purse });
+    const seen = only(Views.for(s, A).known.filter((x) => x.id === id));
+    expect(seen).toMatchObject({ heldByYou: true, carries: purse, kingOf: M });
+    const offset = s.events.length;
+    resolve(third, [A, [moveCourt("nineveh"), captive(seen.id, "TakePurse"), handOver(seen.id, "Egypt")]]);
+    const signals = s.events.slice(offset).map((x) => x.signal);
+    const sequence = ["court-moves", "king-taken", "archive-taken", "court-taken-road"];
+    expect(signals.filter((x) => x !== null && sequence.includes(x))).toEqual(sequence);
+    expect(signals).not.toContain("purse-taken");
+    expect(signals).not.toContain("captive-handed");
+    expect(s.court.get(A)).toBe("taidu");
+    expect(old.leg).toBe(old.route.length - 1);
+    const holdings = ownedBy(s, A);
+    expect(holdings).toEqual(["nineveh", "arbela", "ashur", "ekallate"]);
+    expect(holdings.map((x) => travelTurns(s.config, third.map, "taidu", x, 3))).toEqual([1, 1, 1, 1]);
+    const flight = only(s.kingRoads);
+    expect(flight).not.toBe(old);
+    expect(flight).toMatchObject({ power: A, alone: false, to: "arbela", since: 3, leg: 0, along: 0 });
+    expect([flight.route[0], flight.route.at(-1)]).toEqual(["taidu", "arbela"]);
+    expect(assyrian).toMatchObject({ status: "Captured", heldBy: M, duty: "UnderGuard" });
+    expect(king).toMatchObject({ status: "Employed", heldBy: null, duty: "Travelling", purse });
+    for (const [person, kind] of [[assyrian, "CaptiveConvoy"], [king, "Travel"]] as const) {
+      const j = only(s.journeys.filter((x) => x.characterId === person.id && (x.kind === "CaptiveConvoy" || x.kind === "Travel")));
+      expect(j).toMatchObject({ kind, departTurn: 3, to: M, route: ["taidu", "washukanni"] });
+    }
+    const notices = s.inbox.get(A);
+    const failed = notices.filter((x) => x.title === "Captive order failed");
+    expect(failed).toHaveLength(2);
+    for (const x of failed) {
+      expect(x).toMatchObject({ subject: id, kind: "Rejected", turn: 4 });
+      expect(x.body).toContain("no longer your captive");
+    }
+    expect(only(notices.filter((x) => x.title === "The court taken on the road")).turn).toBe(4);
+    console.log("NATURAL_FLIGHT " + JSON.stringify({ seed, skipped, after1, after2, before3, after3: snapshot(s), convoy: convoy.seen, flight: flight.route }));
+    return;
+  }
+  throw new Error("No eligible arrival in bounded seed set " + JSON.stringify({ seeds, skipped }));
+});

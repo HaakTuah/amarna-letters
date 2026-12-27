@@ -1,0 +1,47 @@
+// #1049. Public assembly comes first. Only then read the existing internal ride exports.
+import { expect, test } from "vitest";
+import { TurnEngine, newCharacter, newGameState } from "@amarna/engine";
+
+test("two engines over one state hear only their own ride agreements, once each", async () => {
+  const witness = newCharacter({ id: "c1", name: "Tia", at: "Egypt" });
+  const state = newGameState({ characters: [witness] });
+  const a = new TurnEngine(state);
+  const b = new TurnEngine(state);
+  const { hearRide, hearRides, rideQuotes } = await import("../src/turn/rides.ts");
+
+  expect(a.s).toBe(state);
+  expect(b.s).toBe(state);
+  expect(rideQuotes.has(a)).toBe(false);
+  expect(rideQuotes.has(b)).toBe(false);
+
+  // Queue through the old module path. The court must drain the same private store.
+  hearRide(a, "Egypt", 10);
+  hearRide(b, "Egypt", 30);
+  expect(witness.heardRide).toBeNull();
+
+  b.resolveCourt([]);
+  expect(witness.heardRide).toBe(30);
+  expect(rideQuotes.has(a)).toBe(false);
+  const bQuotes = rideQuotes.get(b);
+  expect(bQuotes).toStrictEqual(new Map());
+
+  a.resolveCourt([]);
+  expect(witness.heardRide).toBe(20);
+  const aQuotes = rideQuotes.get(a);
+  expect(aQuotes).toStrictEqual(new Map());
+  expect(aQuotes).not.toBe(bQuotes);
+  expect(rideQuotes.get(b)).toBe(bQuotes);
+
+  // A second pass replaces A's quotes but must not apply its fee again.
+  a.resolveCourt([]);
+  expect(witness.heardRide).toBe(20);
+  const next = rideQuotes.get(a);
+  expect(next).toStrictEqual(new Map());
+  expect(next).not.toBe(aQuotes);
+  expect(next).not.toBe(bQuotes);
+  expect(rideQuotes.get(b)).toBe(bQuotes);
+
+  // The old drain must also see that B's fee was consumed by the court.
+  hearRides(b);
+  expect(witness.heardRide).toBe(20);
+});

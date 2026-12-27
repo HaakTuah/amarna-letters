@@ -1,0 +1,54 @@
+import { expect, test } from "vitest";
+import { Dict, type Power, TurnEngine, Views, newCharacter, newContract, newGame, newId, seasonBrief } from "@amarna/engine";
+import { smallWorld } from "./support.ts";
+
+test("only the employer receives the debt before release, and only the debt calls for court action", () => {
+  const s = smallWorld(newGame(5), "Egypt", "Hatti", "Babylonia");
+  // Enter the settlement phase directly. The servant stood at the employer's court throughout.
+  s.turn = 2;
+  s.treasuries.get("Egypt").gold = 1200;
+  const c = newCharacter({
+    id: newId(s, "c"), name: "Neru", status: "Employed", employer: "Egypt", at: "Egypt",
+    contract: newContract({ fee: 12, advance: 6, startTurn: 1, untilTurn: 1, payOnDone: false }),
+  });
+  s.characters.push(c);
+  const engine = new TurnEngine(s);
+  const stood = new Dict<string, Power | null>(s.characters.map(x => [x.id, x.at] as const));
+  const offsets = new Map([...s.inbox].map(([seat, items]) => [seat, items.length] as const));
+  const arrivals = () => [...s.inbox].flatMap(([seat, items]) =>
+    items.slice(offsets.get(seat) ?? 0).map(item => [seat, { ...item, clauses: [...item.clauses] }] as const));
+  const before = Views.for(s, "Egypt");
+  expect(before.courtAt).not.toBe("");
+  expect(before.inbox).toStrictEqual([]);
+  expect(seasonBrief(before)).toStrictEqual([]);
+
+  engine.jobsDone(stood);
+  expect([c.status, c.employer, c.contract, c.owed.get("Egypt")]).toStrictEqual(["Free", null, null, 6]);
+  const header = { turn: 2, lag: 0, subject: c.id, kind: "Notice", clauses: [] };
+  const debt = "You owe Neru 6 shekels, payable while they are at your court (order pay_fee).";
+  const release = "Neru has done the job; the rest of the fee, 6 shekels, is due.";
+  const pair = arrivals();
+  expect(pair).toStrictEqual([
+    ["Egypt", { ...header, title: "A fee due", body: expect.stringContaining(debt) }],
+    ["Egypt", { ...header, title: "A job done", body: expect.stringContaining(release) }],
+  ]);
+  const [due, done] = pair.map(([, item]) => item);
+  expect(due.body.startsWith(debt + " ")).toBe(true);
+  expect(due.body.slice(debt.length)).toMatch(/^ .+next season.+\.$/u);
+  expect(done.body.startsWith(release + " ")).toBe(true);
+  expect(done.body.slice(release.length)).toMatch(/^ .+ \(order hire\)\.$/u);
+  const delivered = Views.for(s, "Egypt");
+  expect(delivered.inbox).toStrictEqual([due, done]);
+  expect(delivered.inbox.map(item => engine.wakeReason(item))).toStrictEqual(["a fee fell due unpaid: Neru", null]);
+  const promise = { kind: "Promise", text: debt, at: null, answer: "Court" };
+  expect(seasonBrief(delivered)).toStrictEqual([promise]);
+
+  engine.payFeeOrder("Egypt", { type: "payFee", character: c.id, pay: true });
+  expect(c.owed.has("Egypt")).toBe(false);
+  const paid = { ...header, title: "A fee paid", body: "You paid Neru the 6 shekels you owed them." };
+  expect(arrivals()).toStrictEqual([...pair, ["Egypt", paid]]);
+  const after = Views.for(s, "Egypt");
+  expect(after.inbox).toStrictEqual([due, done, paid]);
+  expect(engine.wakeReason(after.inbox[2])).toBeNull();
+  expect(seasonBrief(after)).toStrictEqual([promise, { kind: "Promise", text: paid.body, at: null, answer: "Treasury" }]);
+});

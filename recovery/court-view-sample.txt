@@ -1,0 +1,42 @@
+// A court can know a person without knowing the price they quoted elsewhere. Hiring spends that quote.
+import { expect, test } from "vitest";
+import { type CharacterView, TurnEngine, Views, hire, newCharacter, newFact, newGame, newId, single } from "@amarna/engine";
+import { smallWorld } from "./support.ts";
+
+test.each([
+  [40, 24],
+  [38, 22],
+] as const)("Egypt sees the pitch of %i and a fresh ask of %i after hiring, while Hatti sees neither", (quote: number, fresh: number) => {
+  const s = smallWorld(newGame(5), "Egypt", "Hatti");
+  const c = newCharacter({ id: newId(s, "c"), name: "Kha", at: "Egypt" });
+  c.tongues.set("Egyptian", 100);
+  s.characters.push(c);
+  const candidate = (row: CharacterView) => row.id === c.id;
+  const fact = "Once carried ledgers to Kanesh.";
+  const checkHatti = () => {
+    const view = Views.for(s, "Hatti");
+    const known = single(view.known, candidate);
+    expect(known.knownFacts).toContain(fact);
+    expect(known.pitch).toBeNull();
+    expect(known.askingPrice).toBeNull();
+    expect(view.court.some(candidate)).toBe(false);
+  };
+
+  const before = Views.for(s, "Hatti");
+  expect([...before.known, ...before.court].some(candidate)).toBe(false);
+  c.facts.push(newFact({ id: newId(s, "f"), text: fact, secrecy: "Hidden", knownBy: ["Hatti"] }));
+  expect(single(Views.for(s, "Egypt").known, candidate).askingPrice).toBe(6);
+  checkHatti();
+
+  c.pitches.set("Egypt", "I can serve here.");
+  c.askingPrice.set("Egypt", quote);
+  expect(single(Views.for(s, "Egypt").known, candidate)).toMatchObject({ pitch: "I can serve here.", askingPrice: quote });
+  checkHatti();
+
+  new TurnEngine(s).resolveCourt([["Egypt", hire(c.id, quote, 1, quote, { what: "stay" })]]);
+  // Reputation adds one to six. Halfway from seven to the fee is 23.5 or 22.5, rounded to the even neighbour.
+  const hired = single(Views.for(s, "Egypt").court, candidate);
+  expect(hired).toMatchObject({ employer: "Egypt", fee: quote, advance: quote, pitch: null, askingPrice: fresh });
+  expect(c.askingPrice.has("Egypt")).toBe(false);
+  checkHatti();
+});

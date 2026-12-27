@@ -1,0 +1,73 @@
+// #1049: rides ignore pitched job prices and share one quote batch across hires and renewals.
+import { test } from "vitest";
+import { OrderValidator, TurnEngine, askingPrice, basePrice, hire, inboxOf, newCharacter, newContract, newGame, newId, newOwnerChange, newTraits, newTurnSubmission, renew } from "@amarna/engine";
+import { Assert, smallWorld, speaksAll } from "./support.ts";
+
+function court(greed: number) {
+  const s = smallWorld(newGame(1), "Hatti", "Babylonia");
+  s.turn = 6;
+  s.owner.set("nippur", "Hatti");
+  s.ownerLog.push(newOwnerChange({ province: "nippur", owner: "Hatti", turn: 0 }));
+  s.treasuries.get("Hatti").gold = 100;
+  for (const c of s.characters) if (c.status === "Free" && c.at === "Hatti") c.at = "Babylonia";
+  const e = new TurnEngine(s);
+  Assert.equal(1, e.wordFrom("Hatti", "nippur"));
+  const add = (name: string) => {
+    const c = speaksAll(newCharacter({ id: newId(s, "c"), name, at: "Hatti", traits: newTraits({ greed }), understood: ["@Hatti"] }));
+    s.characters.push(c);
+    return c;
+  };
+  return { s, e, add };
+}
+
+test("Half prices round to even separately for ordinary work and a ride", () => {
+  const { e, add } = court(0);
+  const c = add("Rider");
+  c.askingPrice.set("Hatti", 40);
+  Assert.equal(40, askingPrice(c, "Hatti"));
+  Assert.equal(6, basePrice(c, "Hatti"));
+  Assert.equal({ ask: 9, least: 7 }, e.rideAsk(c, "Hatti", "nippur", 1));
+  c.heardRate = 7;
+  Assert.equal(6, basePrice(c, "Hatti"));
+  c.heardRate = 9;
+  Assert.equal(8, basePrice(c, "Hatti"));
+  c.heardRate = null;
+  c.heardRide = 7;
+  Assert.equal({ ask: 9, least: 7 }, e.rideAsk(c, "Hatti", "nippur", 1));
+  c.heardRide = 9;
+  Assert.equal({ ask: 12, least: 9 }, e.rideAsk(c, "Hatti", "nippur", 1));
+});
+
+test.each([22, 23])("A hire and renewal keep the original three-rider supply at renewal fee %i", (fee) => {
+  const { s, e, add } = court(100);
+  const recruit = add("Recruit");
+  const witness = add("Witness");
+  witness.heardRide = 50;
+  add("Spare");
+  const servant = add("Servant");
+  servant.status = "Employed";
+  servant.employer = "Hatti";
+  servant.contract = newContract({ fee: 12, advance: 12, startTurn: 5, untilTurn: 8 });
+  Assert.equal({ ask: 23, least: 23 }, e.rideAsk(servant, "Hatti", "nippur", 2));
+  const ride = { what: "ride", where: "nippur" } as const;
+  const orders = [hire(recruit.id, 23, 1, 23, ride), renew(servant.id, fee, 1, fee, ride)];
+  const checked = new OrderValidator(s).validate("Hatti", newTurnSubmission({ orders }));
+  Assert.empty(checked.rejected);
+  Assert.equal(2, checked.accepted.length);
+  e.resolveCourt(checked.accepted.map((order) => ["Hatti", order]));
+  Assert.equal("ride", recruit.contract?.errand?.what);
+  Assert.equal(23, recruit.purse);
+  const notice = Assert.single(inboxOf(s, "Hatti"), (i) => i.subject === servant.id);
+  if (fee === 22) {
+    Assert.equal(["Rejected", "Not renewed"], [notice.kind, notice.title]);
+    Assert.contains("they ask 23 shekels for the ride", notice.body);
+    Assert.equal([12, 8], [servant.contract.fee, servant.contract.untilTurn]);
+    Assert.null(servant.contract.errand);
+    Assert.equal([0, 77], [servant.purse, s.treasuries.get("Hatti").gold]);
+  } else {
+    Assert.equal(["Notice", "A new job taken"], [notice.kind, notice.title]);
+    Assert.equal("ride", servant.contract.errand?.what);
+    Assert.equal([23, 54], [servant.purse, s.treasuries.get("Hatti").gold]);
+  }
+  Assert.equal([37, null], [witness.heardRide, witness.heardRate]);
+});

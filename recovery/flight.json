@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-27",
+  "observer": {
+    "path": "src/engine/test/natural-flight.test.ts",
+    "sha256": "3aa336391391795c451d4e4d2f0dea7dc39e1c70108f0dbd2753bc64dae8c7d5",
+    "case": "A captive arrives by convoy, then the taking of his captor's court frees him before two accepted orders run"
+  },
+  "vitest": "5.1.0",
+  "source": {
+    "base": {
+      "commit": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "tree": "a3d95deb6f319e48cdc55d184bfca0e054322fb7"
+    },
+    "flight": {
+      "branch": "recovery/20261227-flight",
+      "commit": "da4aafc392dd65b9a703f0c6e6e14dea050481be",
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "tree": "6e646a7ec5a74ef495d7596db300c26f1be91a04",
+      "patch_sha256": "69afe417d6a7b1530c97f11ce470bffb575456d90bafddfdc255f44c49b46d96"
+    },
+    "changes": [
+      {
+        "path": "src/engine/src/rules/court-flight.ts",
+        "base": null,
+        "flight": {
+          "blob": "8a858f211845be69c53a6a24b76659d9b436a520",
+          "sha256": "25852d9cd25939fc53c3600770c772d63bf53c28488ae4367b7489f9392d4ee3"
+        }
+      },
+      {
+        "path": "src/engine/src/turn/kings-fate.ts",
+        "base": {
+          "blob": "3e4059478898d5294ffd6189c2ae340e9d830520",
+          "sha256": "2ba5618dc9f7c3eac8e90338db1b5f7cd5322aa8f8b1b9eb27994555f2b7eb46"
+        },
+        "flight": {
+          "blob": "bf60aaf81488534e8b7274ba2e556d359a7b8098",
+          "sha256": "a9c5eefb14d5863cc2963f74151f4b1243e592afb653b6ec9f8406c9016cc1ef"
+        }
+      },
+      {
+        "path": "src/engine/test/court-flight.test.ts",
+        "base": null,
+        "flight": {
+          "blob": "0ecf7a3a99b1d22d423b388783d02aeb349296e5",
+          "sha256": "ac5a1f92f19db78b38ff3432f5ba40e9351422f01fa4ff3867ce86fccd81b456"
+        }
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "arm": "base",
+      "head": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "staged_tree": "a3d95deb6f319e48cdc55d184bfca0e054322fb7",
+      "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "observer_sha256": "3aa336391391795c451d4e4d2f0dea7dc39e1c70108f0dbd2753bc64dae8c7d5",
+      "engine_typecheck_exit": 0,
+      "test_exit": 0,
+      "file_ms": 1532,
+      "case_ms": 1530,
+      "files_passed": 1,
+      "tests_passed": 1,
+      "line": "NATURAL_FLIGHT {\"seed\":8,\"skipped\":[],\"after1\":\"6400b8116fd23cff5c32c890887150885aaabd41f136347322f341e5997c7e4d\",\"after2\":\"1e92076383d7650dae41464c60baf0a47d7120a2e6532110bb8801a372df4836\",\"before3\":\"a0dc0fc578afc1ccb9815c32bb4c192547c17bee4760b6145f6d92099736af67\",\"after3\":\"548d37e3b7d1cd7ccff378d2ca84b1bcc4d137efa14973402fc5a64bd9fd0e4d\",\"convoy\":[\"nineveh\",\"ashur\"],\"flight\":[\"taidu\",\"ashur\",\"arbela\"]}",
+      "report_sha256": "78694f897495a5819a772e865ececc2552e14a39a80d2bc6f051646db34ff30e"
+    },
+    {
+      "arm": "cut",
+      "head": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "staged_tree": "6e646a7ec5a74ef495d7596db300c26f1be91a04",
+      "patch_sha256": "69afe417d6a7b1530c97f11ce470bffb575456d90bafddfdc255f44c49b46d96",
+      "observer_sha256": "3aa336391391795c451d4e4d2f0dea7dc39e1c70108f0dbd2753bc64dae8c7d5",
+      "engine_typecheck_exit": 0,
+      "test_exit": 0,
+      "file_ms": 1609,
+      "case_ms": 1608,
+      "files_passed": 1,
+      "tests_passed": 1,
+      "line": "NATURAL_FLIGHT {\"seed\":8,\"skipped\":[],\"after1\":\"6400b8116fd23cff5c32c890887150885aaabd41f136347322f341e5997c7e4d\",\"after2\":\"1e92076383d7650dae41464c60baf0a47d7120a2e6532110bb8801a372df4836\",\"before3\":\"a0dc0fc578afc1ccb9815c32bb4c192547c17bee4760b6145f6d92099736af67\",\"after3\":\"548d37e3b7d1cd7ccff378d2ca84b1bcc4d137efa14973402fc5a64bd9fd0e4d\",\"convoy\":[\"nineveh\",\"ashur\"],\"flight\":[\"taidu\",\"ashur\",\"arbela\"]}",
+      "report_sha256": "816a0b73a2eb2c1cd123aa1d19874494d4cb46dbb52ab6ea580a1ac34b4cf024"
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+// Offline observation of actual loads and a tiny character-view fixture. This process starts no game or turn.
+import { registerHooks } from "node:module";
+import { createHash } from "node:crypto";
+import { strict as assert } from "node:assert";
+import { pathToFileURL } from "node:url";
+const root = pathToFileURL(process.cwd() + "/src/engine/src/").href;
+assert.equal(root, "file:///work/src/engine/src/");
+const loaded = [];
+const hook = registerHooks({
+  load(url, ctx, nextLoad) {
+    assert.ok(url.startsWith(root) || url.startsWith("node:"), "scope");
+    if (url.startsWith(root)) loaded.push(url.slice(root.length));
+    return nextLoad(url,ctx);
+  }
+});
+const sig = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const load = file => import(root + file);
+const entry = process.argv[2];
+assert.ok(["public","view","brief"].includes(entry));
+const target = {public:"index.ts",view:"rules/people-views.ts",brief:"rules/brief.ts"}[entry];
+const output = { entry, ok: false };
+function point() {
+  const names = [...new Set(loaded)].sort();
+  return {files:names, turns:names.filter(x => x.startsWith("turn/")), digest:sig(loaded)};
+}
+let stage = "first";
+try {
+  const picked = await load(target);
+  output.initial = point();
+  output.names = sig(Object.keys(picked));
+  stage = "fixture";
+  if (entry === "view") {
+    const { newGameState, GameStateSchema } = await load("model/state.ts");
+    const { newCharacter, newContract, newFact } = await load("model/people.ts");
+    const { serialize } = await load("core/json.ts");
+    const { WorldMap } = await load("model/map.ts");
+    const { travelTurns } = await load("turn/core.ts");
+    const { characterView, knows, ransomCarrier } = picked;
+    const state = newGameState({turn:1});
+    const here="Egypt", other="Hatti";
+    const seller = newCharacter({id:"c1",name:"Tia",at:here});
+    const prisoner = newCharacter({id:"c2",name:"Neru",at:here,status:"Captured",employer:other,heldBy:here});
+    state.characters.push(seller,prisoner);
+    const stateHash = () => sig(serialize(GameStateSchema,state));
+    const observations=[];
+    function record(label) {
+      const before=stateHash();
+      const local=characterView(state,seller,here), far=characterView(state,seller,other);
+      const captive=characterView(state,prisoner,here);
+      const charge=ransomCarrier(state,prisoner,here);
+      assert.equal(charge,captive.ransomCarrier);
+      assert.equal(before,stateHash());
+      observations.push({ label,before,local:sig(local),far:sig(far),captive:sig(captive),
+        seen:knows(seller,other,state),price:local.askingPrice,foreign:far.askingPrice,charge });
+      return { local,far,charge };
+    }
+    const map=WorldMap.default;
+    const seasons=Math.max(1,travelTurns(state.config,map,map.capital(here).id,map.capital(other).id,1));
+    const a=record("free");
+    assert.equal(a.local.askingPrice,6);
+    assert.equal(a.far.askingPrice,null);
+    assert.equal(knows(seller,other,state),false);
+    assert.equal(a.charge,Math.trunc(6*seasons/2));
+    seller.facts.push(newFact({id:"f1",text:"Kept accounts.",secrecy:"Hidden",knownBy:[other]}));
+    seller.pitches.set(here,"I can work.");
+    seller.askingPrice.set(here,40);
+    const b=record("local quote");
+    assert.equal(b.local.askingPrice,40);
+    assert.equal(knows(seller,other,state),true);
+    assert.deepEqual(b.far.knownFacts,["Kept accounts."]);
+    assert.equal(b.far.askingPrice,null);
+    assert.equal(b.far.pitch,null);
+    assert.equal(b.charge,a.charge);
+    seller.askingPrice.set(other,21);
+    assert.equal(record("two quotes").far.askingPrice,21);
+    seller.heldBy=here;
+    assert.equal(record("held").charge,null);
+    seller.heldBy=null;
+    seller.duty="SpyPosted";
+    assert.equal(record("on duty").charge,null);
+    seller.duty="None";
+    seller.askingPrice.delete(here);
+    seller.employer=here; seller.status="Employed"; seller.contract=newContract();
+    const c=record("employed");
+    assert.equal(c.charge,null);
+    assert.equal(c.local.askingPrice,6);
+    seller.at=other;
+    assert.equal(record("away").local.askingPrice,null);
+    seller.at=here; seller.employer=null; seller.status="Free"; seller.contract=null;
+    prisoner.employer=null;
+    assert.equal(record("no payer").charge,null);
+    prisoner.formerEmployer=other;
+    assert.equal(record("former payer").charge,a.charge);
+    state.eliminated.push(other);
+    assert.equal(record("fallen payer").charge,null);
+    output.fixture={seasons,observations,end:point()};
+  }
+  stage="method list";
+  const core=await load("turn/core.ts");
+  const snapshot = () => {
+    const p=core.TurnEngine.prototype;
+    const keys=Object.keys(p);
+    const rows=keys.slice().sort().map(k=>{
+      const d=Object.getOwnPropertyDescriptor(p,k);
+      return [k,d.writable,d.enumerable,d.configurable,String(d.value)];
+    });
+    return {length:keys.length, keys:sig(keys), descriptors:sig(rows),rides:["rideAsk","ridersBack"].map(k=>keys.indexOf(k)+1)};
+  };
+  output.first=snapshot();
+  stage="public";
+  const main=await load("index.ts");
+  const letters=await load("turn/letters.ts");
+  assert.equal(main.LetterData,letters.LetterData);
+  assert.deepEqual(Object.values(main.LetterData),[50,20,1,2,60,30]);
+  output.last=snapshot();
+  output.api={n:Object.keys(main).length,hash:sig(Object.keys(main))};
+  assert.equal(output.api.n,1062);
+  assert.equal(output.last.length,510);
+  output.ok=true;
+} catch(e) {
+  output.failedAt=stage;
+  output.failure={ name:e.name, message:e.message, stack:e.stack.split("\n").slice(0,4) };
+  output.untilError=point();
+  process.exitCode=1;
+} finally {
+  hook.deregister();
+  console.log(JSON.stringify(output));
+}

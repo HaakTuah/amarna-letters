@@ -1,0 +1,100 @@
+{
+  "assertion_line": 87,
+  "commit": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+  "error_sha256": "7ff7b405fc8cec71dddfc2f0039362c3dc824a36ef8ad9570b5a804310c273b0",
+  "label": "ARRIVAL_PATH",
+  "observation": {
+    "actor": "c17",
+    "actual": {
+      "live": [
+        {
+          "body": 0,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        },
+        {
+          "body": 1,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        }
+      ],
+      "marker": [
+        {
+          "body": 1,
+          "observed": 1,
+          "province": "byblos"
+        }
+      ],
+      "rebuilt": [
+        {
+          "body": 0,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        },
+        {
+          "body": 1,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        }
+      ],
+      "wire": [
+        {
+          "body": 0,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        },
+        {
+          "body": 1,
+          "court": "Byblos",
+          "observed": 1,
+          "province": "byblos"
+        }
+      ]
+    },
+    "eligible": 5,
+    "expected": [
+      {
+        "body": 0,
+        "court": "Byblos",
+        "observed": 1,
+        "province": "byblos"
+      },
+      {
+        "body": 1,
+        "court": "Byblos",
+        "observed": 2,
+        "province": "byblos"
+      }
+    ],
+    "home": "j14",
+    "ids": [
+      "j1",
+      "j8"
+    ],
+    "recalled": [
+      "c17",
+      "c24",
+      "c25",
+      "c42",
+      "c43",
+      "c73"
+    ],
+    "seed": 3,
+    "turn": 4,
+    "written": [
+      1,
+      2
+    ]
+  },
+  "observer_sha256": "3bbc82761c131f51ccfa70d6a9eb823b374813faddade3e000fd8b3e3497730f",
+  "original": "src/web/test/arrival-path.test.ts",
+  "report_sha256": "5b7b4823f4013711f74300c4ea8040397db838c5b13d6a635429db3fb9b089fc",
+  "test_exit": 1,
+  "tree": "a3d95deb6f319e48cdc55d184bfca0e054322fb7",
+  "types_exit": 0
+}

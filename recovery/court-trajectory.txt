@@ -1,0 +1,48 @@
+// Disconnected observer using the seed and conditions of game/test/script-court, in addition to the original tests.
+import { createHash } from "node:crypto";
+import { expect, test } from "vitest";
+import { Near, scriptSeats } from "./small-world.ts";
+import { type CharacterView, GameStateSchema, Views, clone, hash, max, newGame, newGameConfig, serialize, seasonBrief } from "@amarna/engine";
+import { GameLog, GameRunner, ScriptMind, TemplateNarrator } from "@amarna/game";
+
+const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+const price = (c: CharacterView) => [c.id, c.pitch, c.askingPrice, c.fee, c.advance];
+
+function observe(run: GameRunner) {
+  const s = clone(GameStateSchema, run.state);
+  const state = serialize(GameStateSchema, s);
+  expect(state).toEqual(serialize(GameStateSchema, run.state));
+  const views = Near.map(p => {
+    const v = Views.for(s, p);
+    return [p, v.known.map(price), v.court.map(price), v.inbox, seasonBrief(v)];
+  });
+  return [s.turn, digest(state), digest(JSON.stringify(views))];
+}
+
+test("court trajectory has the same states and three court views through a recorded game and replay", async () => {
+  const seed = 9;
+  const cfg = newGameConfig({ capMin: 20, capMax: 20, endMedian: 10000 });
+  const r = new GameRunner(newGame(seed, cfg), scriptSeats(seed), new ScriptMind(), new TemplateNarrator());
+  r.writeChronicles = false;
+  await r.prepare();
+  const states = [observe(r)];
+  while (await r.playTurn()) states.push(observe(r));
+  const last = observe(r);
+  expect(max(r.state.scores, x => x.turn)).toBe(20);
+  expect(r.log.calls).toHaveLength(0);
+  const done = [...r.state.inbox.values()].flat().filter(i => i.title === "A job done").length;
+  expect(done).toBeGreaterThan(0);
+  const saved = r.log.toJsonl();
+  const rr = GameRunner.forReplay(GameLog.fromJsonl(saved));
+  rr.writeChronicles = false;
+  await rr.prepare();
+  const seen = [observe(rr)];
+  while (await rr.playTurn()) seen.push(observe(rr));
+  expect(seen).toEqual(states);
+  expect(observe(rr)).toEqual(last);
+  expect(hash(GameStateSchema, rr.state)).toEqual(hash(GameStateSchema, r.state));
+  console.log("COURT_TRAJECTORY " + JSON.stringify({
+    states, last, done, decisions: r.log.decisions.length, jsonl: digest(saved),
+    ordered: digest(JSON.stringify(r.log.decisions)), calls: r.log.calls.length
+  }));
+});

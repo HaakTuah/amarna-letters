@@ -1,0 +1,92 @@
+// Isolated src/web/test only. Exercise normal turns without inserting people, journeys or messages.
+import { expect, test } from "vitest";
+import { AllPowers, Dict, newGame, newGameConfig, newHostReply, newTurnSubmission, recall, type Power } from "@amarna/engine";
+import { GameRunner, ScriptMind, TemplateNarrator, type ISeat } from "@amarna/game";
+import { buildScene } from "../src/map/scene.ts";
+import { catchUpFrames, frameFrom, fromWire, toWire, type SeasonFrame } from "../src/session/frames.ts";
+
+test("Two letters carried back by a recalled commissioner keep their separate observation turns", async () => {
+  const recalled: string[] = [];
+  const seat: ISeat = {
+    label: "Recall on turn three",
+    hostAudience: () => Promise.resolve(newHostReply()),
+    decide(view) {
+      if (view.power !== "Egypt" || view.turn !== 3) return Promise.resolve(newTurnSubmission());
+      const watching = view.court.filter((c) => c.employer === view.power && c.errandWhat === "spy" && c.duty.startsWith("watching "));
+      recalled.push(...watching.map((c) => c.id));
+      return Promise.resolve(newTurnSubmission({ orders: watching.map((c) => recall(c.id)) }));
+    },
+  };
+  const s = newGame(3, newGameConfig({ openAge: true, catastropheChance: 0 }));
+  const seats = new Dict<Power, ISeat>(AllPowers.map((p) => [p, seat] as const));
+  const r = new GameRunner(s, seats, new ScriptMind(), new TemplateNarrator());
+  const live: SeasonFrame[] = [];
+  await r.prepare();
+  catchUpFrames(live, r);
+  async function next(turn: number) {
+    expect(s.turn).toBe(turn);
+    await r.playTurn();
+    expect(r.errors.length).toBe(0);
+    catchUpFrames(live, r);
+    expect(live.length).toBe(turn + 1);
+  }
+  for (let t = 1; t <= 3; t++) await next(t);
+  const start = r.stateAt(0)!;
+  const prior = r.stateAt(3)!;
+  expect(recalled.length, "No commissioners recalled").toBeGreaterThan(0);
+  expect(prior.inbox.get("Egypt").some((m) => m.kind === "Rejected")).toBe(false);
+  const pairs = recalled.flatMap((actor) => {
+    const c = start.characters.find((x) => x.id === actor)!;
+    expect(c.openly && c.employer === "Egypt" && c.duty === "SpyPosted").toBe(true);
+    const home = prior.journeys.find((j) => j.kind === "SpyHomebound" && j.characterId === actor && j.to === "Egypt" && j.departTurn === 3);
+    if (!home) throw new Error("A recall did not create a return trip");
+    const q = prior.journeys.filter((j) => j.kind === "SpyReport" && j.to === "Egypt" && j.characterId === actor);
+    if (q.length !== 2 || q.some((j) => !j.waitAt || j.carrier !== null || j.caravan !== null)) return [];
+    expect(home.route[0]).toBe(c.watchProvince);
+    expect(home.route.at(-1)).toBe("akhetaten");
+    expect(q[0].id).not.toBe(q[1].id);
+    expect(q.map((j) => [j.departTurn, j.report?.observedTurn])).toEqual([[1, 1], [2, 2]]);
+    expect(q.every((j) => j.route.length === 0 && j.waitAt === c.watchProvince && j.report?.spyId === actor &&
+      j.report.court === c.missionTarget && j.report.province === c.watchProvince)).toBe(true);
+    return [{ actor, name: c.name, home: home.id, q }];
+  });
+  expect(pairs.length, "No commissioner still had both reports waiting at recall").toBeGreaterThan(0);
+
+  // Select the first delivered pair solely from engine records, before inspecting frame results.
+  for (let turn = 4; turn <= 7; turn++) {
+    const before = s.inbox.get("Egypt").length;
+    await next(turn);
+    const added = s.inbox.get("Egypt").slice(before);
+    const reports = (id: string) => added.filter((m) => m.kind === "SpyReport" && m.subject === id);
+    const pair = pairs.find(({ actor }) => reports(actor).length === 2);
+    if (!pair) continue;
+    const { actor, name, home, q } = pair;
+    const mail = reports(actor);
+    const ids = q.map((j) => j.id);
+    expect(s.events.some((e) => e.turn === 4 && e.signal === "carrier-self" && e.text.startsWith(name + " took a letter from "))).toBe(true);
+    expect(s.journeys.some((j) => ids.includes(j.id) || j.id === home)).toBe(false);
+    const previous = live[turn - 1].journeys.filter((j) => j.kind === "SpyReport" && j.to === "Egypt" && j.characterId === actor);
+    expect(previous.map((j) => j.id)).toEqual(ids);
+    const written = mail.map((m) => Number(/^From .*?, season of turn (\d+)\./u.exec(m.body)?.[1]));
+    expect(written).toEqual([1, 2]);
+    expect(mail.every((m) => m.turn === turn && m.lag === 0)).toBe(true);
+    const expected = q.map(({ report }, body) => ({ body, observed: report!.observedTurn, court: report!.court, province: report!.province }));
+    const indexOf = (n: { title: string; body: string }) => mail.findIndex((m) => m.title === n.title && m.body === n.body);
+    const rows = (f: SeasonFrame) => f.news.filter((n) => n.kind === "SpyReport" && n.court === "Egypt" && indexOf(n) >= 0)
+      .map((n) => ({ body: indexOf(n), observed: n.observed, court: n.fromCourt, province: n.province }));
+    const wire: SeasonFrame[] = [];
+    let rebuilt: SeasonFrame | null = null;
+    for (let i = 0; i <= turn; i++) {
+      rebuilt = frameFrom(r.stateAt(i)!, i, rebuilt);
+      wire.push(fromWire(structuredClone(toWire(live[i], live[i - 1] ?? null)), wire[i - 1] ?? null));
+    }
+    const marker = buildScene(wire, turn, "Egypt").news.filter((n) => n.kind === "SpyReport" && indexOf(n) >= 0)
+      .map((n) => ({ body: indexOf(n), observed: n.observed, province: n.province }));
+    const actual = { live: rows(live[turn]), rebuilt: rows(rebuilt!), wire: rows(wire[turn]), marker };
+    console.log("ARRIVAL_PATH " + JSON.stringify({ seed: 3, recalled, eligible: pairs.length, actor, home, ids, turn, written, expected, actual }));
+    expect(actual).toEqual({ live: expected, rebuilt: expected, wire: expected,
+      marker: [{ body: 1, observed: expected[1].observed, province: expected[1].province }] });
+    return;
+  }
+  throw new Error("Setup miss. No paired delivery by turn seven.");
+});
