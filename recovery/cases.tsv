@@ -1,0 +1,98 @@
+id	attempt	path	case_title	outcome	elapsed_ms	limit_ms
+H	long.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	9047	-
+H	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	522163	600000
+H	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2797	-
+H	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	52356	-
+H	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	6924	-
+H	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	9378	-
+H	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	16278	-
+H	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	23012	-
+S	long.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	105032	-
+S	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	512024	600000
+S	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2244	-
+S	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	49015	-
+S	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	7921	-
+S	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	8270	-
+S	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	16142	-
+S	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	22038	-
+1084	long.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	16221	-
+1084	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	529289	600000
+1084	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2164	-
+1084	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	48718	-
+1084	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	6850	-
+1084	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	8604	-
+1084	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	13110	-
+1084	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	25414	-
+1091	long.1	src/game/test/who-decides.test.ts	Routine audiences go to the small rung while a king sleeps; what the engine sees matters goes to his own model	passed	34411	-
+1091	long.1	src/game/test/who-decides.test.ts	An envoy the small rung passes up is answered by the king's own model, and the log says why	passed	37228	-
+1091	long.1	src/game/test/who-decides.test.ts	Light alerts: the small rung reads a sleeping king's news, notes it in his record, and wakes him when it judges so	passed	54212	-
+1091	long.1	src/game/test/who-decides.test.ts	News that goes straight to the king's own mind wakes him with no reader's call	passed	36568	-
+1091	long.1	src/game/test/who-decides.test.ts	With the small rung off, the king's own model answers every envoy and reads no alerts, as before	passed	38466	-
+1091	long.1	src/game/test/who-decides.test.ts	Planning: a strong model writes the plan into the king's record from a digest, and he may ask for a new one	passed	37603	-
+1091	long.1	src/game/test/who-decides.test.ts	Characters climb too: what their own model passes up, the rung above answers	passed	33137	-
+1091	long.1	src/game/test/who-decides.test.ts	A king the budget cannot pay for waits: his units hold, the script's turn is no fallback, and he is asked again	passed	31797	-
+1091	long.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	timeout	123902	120000
+1091	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	554673	600000
+1091	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2197	-
+1091	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	50949	-
+1091	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	6858	-
+1091	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	7653	-
+1091	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	11917	-
+1091	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	22951	-
+1091	decision.1	src/game/test/who-decides.test.ts	Routine audiences go to the small rung while a king sleeps; what the engine sees matters goes to his own model	passed	31057	-
+1091	decision.1	src/game/test/who-decides.test.ts	An envoy the small rung passes up is answered by the king's own model, and the log says why	passed	36294	-
+1091	decision.1	src/game/test/who-decides.test.ts	Light alerts: the small rung reads a sleeping king's news, notes it in his record, and wakes him when it judges so	passed	32862	-
+1091	decision.1	src/game/test/who-decides.test.ts	News that goes straight to the king's own mind wakes him with no reader's call	passed	31581	-
+1091	decision.1	src/game/test/who-decides.test.ts	With the small rung off, the king's own model answers every envoy and reads no alerts, as before	passed	33885	-
+1091	decision.1	src/game/test/who-decides.test.ts	Planning: a strong model writes the plan into the king's record from a digest, and he may ask for a new one	passed	38270	-
+1091	decision.1	src/game/test/who-decides.test.ts	Characters climb too: what their own model passes up, the rung above answers	passed	23383	-
+1091	decision.1	src/game/test/who-decides.test.ts	A king the budget cannot pay for waits: his units hold, the script's turn is no fallback, and he is asked again	passed	25754	-
+1091	decision.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	102106	120000
+1078	long.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	83886	-
+1078	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	556617	600000
+1078	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2242	-
+1078	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	47041	-
+1078	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	6961	-
+1078	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	7993	-
+1078	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	13193	-
+1078	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	24291	-
+1108	isolated.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	87714	-
+1108	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	506506	600000
+1108	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2272	-
+1108	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	53199	-
+1108	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	6410	-
+1108	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	7164	-
+1108	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	11029	-
+1108	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	21322	-
+1104	isolated.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	96931	-
+1104	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	504697	600000
+1104	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2214	-
+1104	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	56093	-
+1104	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	8893	-
+1104	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	9080	-
+1104	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	12355	-
+1104	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	22448	-
+1110	isolated.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	100552	-
+1110	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	timeout	607032	600000
+1110	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2389	-
+1110	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	54873	-
+1110	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	8241	-
+1110	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	8542	-
+1110	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	13689	-
+1110	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	24241	-
+1093	isolated.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	86603	-
+1093	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	561977	600000
+1093	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2377	-
+1093	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	57333	-
+1093	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	7959	-
+1093	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	10737	-
+1093	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	14485	-
+1093	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	21981	-
+1098	isolated.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	82814	-
+1098	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	passed	537752	600000
+1098	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2459	-
+1098	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	53256	-
+1098	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	7062	-
+1098	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	9210	-
+1098	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	16256	-
+1098	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	28485	-
