@@ -16,7 +16,8 @@ import { newCharacterView, newNewsOffer, type CharacterView } from "../model/vie
 import { formatMoney } from "./calendar.ts";
 import { courtOf, kingLossUnheard, realmOfKing } from "./court.ts";
 import { claimKnown } from "./claims.ts";
-import { askingPrice, basePrice, LetterData } from "../turn/turn-engine.ts";
+import { LetterData } from "./letter-data.ts";
+import { askingPrice, basePrice } from "./job-prices.ts";
 import { travelTurns } from "../turn/core.ts";
 
 /**
