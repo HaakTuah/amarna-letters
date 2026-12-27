@@ -10,7 +10,7 @@
 import { clamp } from "../core/num.ts";
 import type { Rng } from "../core/rng.ts";
 import { Dict } from "../core/collections.ts";
-import { cmpNum, cmpStr, sortBy } from "../core/seq.ts";
+import { cmpNum, sortBy } from "../core/seq.ts";
 import { HeirData, Lines, type Heir } from "../model/heirs.ts";
 import { KingTraitValues, ReignData, RolledRange, type KingTrait, type Reign } from "../model/kings.ts";
 import { newCharacter, newFact, newTraits, remember, type Character } from "../model/people.ts";
@@ -29,6 +29,7 @@ import { chooseStrategy } from "../rules/strategy.ts";
 import { upper } from "../rules/wording.ts";
 import { TurnEngine } from "./core.ts";
 import { spyWith } from "../rules/court.ts";
+import { courtFlight, courtRefuge } from "../rules/court-flight.ts";
 
 /**
  * First guesses (item 18 tunes them): a king's competence as a person, from which his skills are drawn; the chance in a
@@ -220,15 +221,14 @@ P.courtFlees = function (p, by, road) {
   // #806: its captives, kings among them, go free with the court taken: nobody is left to guard them ("march to free him").
   for (const x of S.characters.filter((x) => x.heldBy === p && x.status === "Captured" && x.duty !== "UnderGuard")) this.releaseCaptive(p, x, undefined, `The court of ${land(p)} that held me was taken, and nobody was left to guard me.`);
   // Its people flee to the nearest city the realm still holds, a real journey; a realm that holds nothing has fallen.
-  const held = ownedBy(S, p);
-  if (held.length === 0) {
+  const to = courtRefuge(ownedBy(S, p), (x) => this.travelTurnsBetween(where, x));
+  if (to === null) {
     this.fall(p, by);
     return;
   }
-  const to = sortBy(held, [(x: string) => this.travelTurnsBetween(where, x), cmpNum], [(x: string) => x, cmpStr])[0];
   const lost = gold > 0 ? ` Its treasury, ${formatMoney(gold)}, is lost with it.` : "";
   const c = findCharacter(S, S.reigns.get(p).character);
-  const r = to === where ? null : kingRoute(S, this.map, p, to);
+  const { shelter, path: r } = courtFlight(where, to, (x) => kingRoute(S, this.map, p, x));
   if (r !== null) S.kingRoads.push(newKingRoad({ power: p, to, route: r.route, leg: 0, along: 0, since: S.turn, alone: false }));
   else S.court.set(p, to);
   // Fled to where the king stands (as it knows), it is with him again.
@@ -240,7 +240,7 @@ P.courtFlees = function (p, by, road) {
   const king = c !== null && c.status === "Captured" && !kingLossUnheard(S, p) ? `${c.name} is ${c.heldBy === null ? "lost" : `held by ${powerName(c.heldBy)}`}, and ` : "";
   const afield = kingAfield(S, p);
   const apart = afield !== undefined ? ` You are in ${this.map.get(afield).name}, apart from it.` : "";
-  const flees = r !== null ? `your court flees to ${this.map.get(to).name}, and rules from the road` : to === where ? `your court shelters in ${this.map.get(to).name}, from where it rules` : `your court is in ${this.map.get(to).name}, from where it rules`;
+  const flees = r !== null ? `your court flees to ${this.map.get(to).name}, and rules from the road` : shelter ? `your court shelters in ${this.map.get(to).name}, from where it rules` : `your court is in ${this.map.get(to).name}, from where it rules`;
   const how = road ? `Your court was stopped and taken on the road in ${this.map.get(where).name}` : `${this.map.get(where).name} is lost`;
   notify(S, p, "Notice", road ? "The court taken on the road" : "The court flees", `${how}: ${king}${flees}${king === "" ? "" : " in his name until he is back"}.${lost}${apart}`);
 };
