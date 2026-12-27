@@ -1,0 +1,11 @@
+layout	entries	driver_edges	protocol_edges	added	findings
+direct	537	6	4	4	crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/character-mind.ts | crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/client.ts | crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/exchange.ts | crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/schema-tools.ts
+types	536	5	4	3	crossing: adapter -> llm: src/llm/src/node/file-exchange.ts -> src/llm/src/index.ts | crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/character-mind.ts | crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/exchange.ts
+values	534	3	4	1	crossing: adapter -> llm: src/llm/src/node/file-exchange.ts -> src/llm/src/index.ts
+facade	533	3	4	0	-
+original	534	4	4	1	crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/exchange.ts
+existingType	534	4	4	1	crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/schema-tools.ts
+fullRoot	534	4	4	1	crossing: adapter -> llm: src/llm/src/node/file-exchange.ts -> src/llm/src/index.ts
+otherSource	534	4	4	1	crossing: adapter -> models: src/llm/src/node/file-exchange.ts -> src/llm/src/bridge.ts
+sdk	534	3	4	1	package: src/llm/src/node/file-exchange.ts -> @anthropic-ai/sdk
+accepted	533	3	4	0	-

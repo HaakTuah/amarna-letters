@@ -1,0 +1,26 @@
+example	code	web	copy	matrix	paths
+character-mind	true	true	false	true	M src/llm/src/character-mind.ts
+client	true	true	false	true	M src/llm/src/client.ts
+exchange	true	true	false	true	M src/llm/src/exchange.ts
+schema-tools	true	true	false	true	M src/llm/src/schema-tools.ts
+file-exchange	true	true	false	true	M src/llm/src/node/file-exchange.ts
+node-index	true	true	false	true	M src/llm/src/node/index.ts
+script-mind	true	true	false	true	M src/game/src/bots/script-mind.ts
+prompt-economy	true	true	false	true	M src/llm/src/prompt-economy.ts
+press-test	true	false	false	true	M src/engine/test/press.test.ts
+people-play-test	true	false	false	true	M src/game/test/people-play.test.ts
+batch-main	true	false	false	true	M src/batch/src/main.ts
+sim-script	true	false	false	true	M scripts/sim.sh
+batch-test	true	false	false	true	M src/batch/test/repeat.test.ts
+root-package	true	true	false	true	M package.json
+root-lock	true	true	false	true	M package-lock.json
+engine-package	true	true	false	true	M src/engine/package.json
+game-package	true	true	false	true	M src/game/package.json
+llm-package	true	true	false	true	M src/llm/package.json
+web-package	true	true	false	true	M src/web/package.json
+batch-package	true	false	false	true	M src/batch/package.json
+doc	false	false	false	false	M docs/DESIGN-NOTES.md
+history	true	false	false	true	M docs/history/01-politics.md
+core-script	false	false	true	false	M core/scripts/parse-yaml.mjs
+mixed	true	false	false	true	M core/scripts/parse-yaml.mjs | M docs/DESIGN-NOTES.md | M src/batch/test/repeat.test.ts
+move-to-doc	true	true	false	true	A docs/DESIGN-NOTES.md | D src/llm/src/node/file-exchange.ts

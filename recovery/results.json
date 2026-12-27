@@ -1,0 +1,40 @@
+{
+  "main": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+  "runtime": "24.22.3",
+  "driver": "src/llm/src/node/file-exchange.ts",
+  "baseline": 532,
+  "inactive": 533,
+  "inputFiles": 5,
+  "packageChecks": {
+    "direct-reply": 3,
+    "direct-tests": 16,
+    "public-tests": 16,
+    "select-tests": 26,
+    "types-reply": 3,
+    "values-reply": 3
+  },
+  "facadeReplies": 3,
+  "samples": {
+    "count": 141,
+    "digest": "168c134dbffbadf6272b4e27b3d1028877cc5aaf99fa8ac036d0e85dd42ba925",
+    "empty": 0,
+    "matched": 141
+  },
+  "selection": {
+    "code": 8,
+    "copy": 1,
+    "idle": 1,
+    "web": 15
+  },
+  "observations": {
+    "imports": "861b06a496a9bdbe300bda4e3000a1fdf8b5f286979ee56da26ad2809e672f43",
+    "protocol": "b6c57f67fce9769e6f92dc4c05f302fcaa82c255cd7fc9c21591cf463c734594"
+  },
+  "protocolPatch": "224d62e40de74055dd2491dfdd117cec9b60094e3ec01c1912a2d4b1ace81374",
+  "measuredTrees": {
+    "direct": "a3d95deb6f319e48cdc55d184bfca0e054322fb7",
+    "types": "a41391932dff695ccc609b9b2050721057e1c977",
+    "values": "75f275e0251a71ef73c0c55e68ba49a929e35e6e",
+    "facade": "5a1b0323197b2b9a9c177104f34fb3e5ea25e806"
+  }
+}

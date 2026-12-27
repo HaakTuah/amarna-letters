@@ -1,0 +1,62 @@
+{
+  "path": "src/llm/src/node/file-exchange.ts",
+  "variants": [
+    {
+      "id": "direct",
+      "v": "import { LlmCharacterMind } from \"../character-mind.ts\";\nimport type { CallSpec, JsonAsker } from \"../client.ts\";\nimport { CharacterActor, King, converse, requestText } from \"../exchange.ts\";\nimport type { JsonObject } from \"../schema-tools.ts\";",
+      "digest": "1246c5a17bdb98980efe6a1d2a18b139646bdb9e3b452a703f176a9bd942043e"
+    },
+    {
+      "id": "types",
+      "v": "import { LlmCharacterMind } from \"../character-mind.ts\";\nimport type { CallSpec, JsonAsker, JsonObject } from \"../index.ts\";\nimport { CharacterActor, King, converse, requestText } from \"../exchange.ts\";",
+      "digest": "2deda4362b534400e8196cfd8659e6c14f497966efcd02211c8e4390670aba79"
+    },
+    {
+      "id": "values",
+      "v": "import { LlmCharacterMind, CharacterActor, King, converse, requestText, type CallSpec, type JsonAsker, type JsonObject } from \"../index.ts\";",
+      "digest": "f3855bb3b8412b7fe38c5b08bf59d2c37b40b4659900a593069d697cc883a96a"
+    },
+    {
+      "id": "facade",
+      "v": "import { LlmCharacterMind, CharacterActor, King, converse, requestText, type CallSpec, type JsonAsker, type JsonObject } from \"../file-protocol.ts\";",
+      "digest": "689a12b00a9cc4bc7ba1ae49da7390d563c4fc485d768f7b4e9539f234872930"
+    }
+  ],
+  "callers": [
+    {
+      "path": "src/batch/src/main.ts",
+      "root": 12,
+      "adapter": 13,
+      "digest": "404c458078e6cda6854c9627b3f45adc8b512f339879c1bd5d54b52ac5a05012"
+    },
+    {
+      "path": "src/batch/src/play.ts",
+      "root": 76,
+      "adapter": 77,
+      "digest": "afe2033ebe78cbd5f3a386b61e8bcf538970380905b1cbd49c16f012c6d30564"
+    },
+    {
+      "path": "src/game/test/file-character.test.ts",
+      "root": 45,
+      "adapter": 46,
+      "digest": "cb0a2b8c44ec3bd8f8c7eaea6cf328944ef6abe66a6ba564149a55f6a2a8c347"
+    },
+    {
+      "path": "src/game/test/file-seat.test.ts",
+      "root": 21,
+      "adapter": 22,
+      "digest": "f5982e5bce333835f7d6320dec9dc4ad719bd64b88fd4b3f3ff88b234b54afc3"
+    },
+    {
+      "path": "src/game/test/local-play.test.ts",
+      "root": 23,
+      "adapter": 24,
+      "digest": "91315f1ab306bd0ac02737551a24c1379ce5940cc26a9cd631bd957c9dac44a5"
+    }
+  ],
+  "facade": {
+    "path": "src/llm/src/file-protocol.ts",
+    "text": "// The file adapter only needs the character mind, the exchange operations and their types.\nexport { LlmCharacterMind } from \"./character-mind.ts\";\nexport type { CallSpec, JsonAsker } from \"./client.ts\";\nexport { CharacterActor, King, converse, requestText } from \"./exchange.ts\";\nexport type { JsonObject } from \"./schema-tools.ts\";\n",
+    "digest": "431d4fadb8f788a850f9238f6c37713224728257788e604f20503a37f6e9d0d7"
+  }
+}
