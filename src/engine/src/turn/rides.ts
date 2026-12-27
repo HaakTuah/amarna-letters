@@ -14,7 +14,7 @@ import type { Power } from "../model/power.ts";
 import { isAlive, logEvent, newKnown, notify } from "../model/state.ts";
 import { Dict } from "../core/collections.ts";
 import { ownerAt, riderSource } from "../rules/known-land.ts";
-import { basePrice } from "./court.ts";
+import { basePrice } from "../rules/job-prices.ts";
 import { idNumber, TurnEngine } from "./core.ts";
 
 declare module "./core.ts" {

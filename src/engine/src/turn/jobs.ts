@@ -17,7 +17,7 @@ import { AllPowers, land, type Power, powerName } from "../model/power.ts";
 import { isAlive, logEvent, newId, notify, char, type GameState } from "../model/state.ts";
 import { formatMoney } from "../rules/calendar.ts";
 import { idNumber, TurnEngine } from "./core.ts";
-import { askingPrice, FeeDueTitle, NoticeTitle } from "./court.ts";
+import { askingPrice, FeeDueTitle, NoticeTitle } from "../rules/job-prices.ts";
 
 declare module "./core.ts" {
   interface TurnEngine {

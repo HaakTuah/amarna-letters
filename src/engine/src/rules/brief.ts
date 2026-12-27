@@ -11,7 +11,7 @@ import type { InboxItem } from "../model/records.ts";
 import type { OrderOutcome } from "../model/outcomes.ts";
 import { powerName, whose, type Power } from "../model/power.ts";
 import type { SeatView, UnitView } from "../model/views.ts";
-import { FeeDueTitle } from "../turn/court.ts";
+import { FeeDueTitle } from "./job-prices.ts";
 import { formatMoney } from "./calendar.ts";
 import { upper } from "./wording.ts";
 
