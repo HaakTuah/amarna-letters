@@ -1,0 +1,190 @@
+{
+  "combinedFromMain": 37,
+  "filesAcrossRefs": 82,
+  "receipt": "e05830f920d06274557e991269a8278badf4a74fcb34e317c3a9d916bb7f7085",
+  "results": {
+    "1084-checks": {
+      "commit": "26bc8d9a3ed35c06321d37690be68a5fea33b046",
+      "objects": {
+        "src/game/test/who-decides.test.ts": "7a47c77b99dcf5569802e9af22c1a29bd669dc3879c57bbed7cb7e539b630ae4"
+      },
+      "parent": "33abff34b71e1ddd86a46b60e4e9d9ac84cbc432",
+      "paths": 1,
+      "roundTrip": true,
+      "tree": "4fea15c0e4cd87c1e121d29d095f4a323d4b269a"
+    },
+    "1104-note": {
+      "commit": "4a77d928b3ebc4b02fc1aecb8e39615eae164e32",
+      "objects": {
+        "docs/design/06-file-seats-and-the-agent-simulation.md": "2fba8ac8effa5a3ddcce123c963cf83de4b5cc9b1510609eb8d16d89dc5d0594"
+      },
+      "parent": "0746efcb86fcfc6fa40b32551e96a6dccd62dc61",
+      "paths": 1,
+      "roundTrip": true,
+      "tree": "bf0c10f7b0a79334e3642dc668177cda3c0d70bc"
+    },
+    "1110-wrap": {
+      "commit": "24f9f42147ee6e0962727edcca11bc8d03b48141",
+      "objects": {
+        "src/web/src/styles/panels.css": "371248ac563c2d953720d83811f52394223f9c80f98492af606ae7662e097f43"
+      },
+      "parent": "14a10f6bdea3f59a3dcdc181ed657855a17cea48",
+      "paths": 1,
+      "roundTrip": true,
+      "tree": "414968d7802516bc0e3fe93edbd43b23ed14487a"
+    },
+    "combined": {
+      "commit": "770c073527fd1fd3f216c8015e2d356ea2cae7b2",
+      "objects": {
+        "docs/design/04-models.md": "64808af0b05eb9b017d1d4bb942fc923b4d7ea41e1a27d1e55b7ee8acdaefaf2",
+        "docs/design/06-file-seats-and-the-agent-simulation.md": "2fba8ac8effa5a3ddcce123c963cf83de4b5cc9b1510609eb8d16d89dc5d0594",
+        "docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md": "d34a608d4c6a6cc93def6661e3f52e4babd5b55cb35f92328c38b78bd65face2",
+        "src/game/src/contracts.ts": "fff19485658f46be715a99318fac99442e90acb9e94029488fb6c4eeb79e1adb",
+        "src/game/src/log.ts": "b0cc95ecbb75aafbf7081ace88ca9b9ad563758ed17b304d3dd74e94fd2c4d58",
+        "src/game/src/runner.ts": "a853bd51f996df4e5c3da902f573ca7eca8e4fb8af7ec63484559d2d10a2ebe5",
+        "src/game/test/check-report.test.ts": "6299227d5ecea67cfb4815db6c04e9a26c7a8770f0524c57b3c55ae25befbf62",
+        "src/game/test/save-continuity.test.ts": "8b5dbb0e88b790091b845538abb44892781347051cd3bfdca6793ff4bdf52938",
+        "src/game/test/spy-report-exchange.test.ts": "1c85dd2cdac8b8d3376f33c84eb5f2e8344595e4293bba38a8dfb8bd5e05c3c7",
+        "src/game/test/spy-report-keys.test.ts": "38bf884c2b3a19e6e40632e4bf6f651afc8450cff5d5fc0f27e412d13cdf0b8d",
+        "src/game/test/who-decides.test.ts": "7a47c77b99dcf5569802e9af22c1a29bd669dc3879c57bbed7cb7e539b630ae4",
+        "src/llm/src/bridge.ts": "169da2c3665bbd111ff6dcc2fffce2101c5c8e50698958bbd5ba25f15e520c39",
+        "src/llm/src/character-mind.ts": "a19eac5928166bd7845c0d37005ad28703f044a58b7d52ef352321833a5fc607",
+        "src/llm/src/client.ts": "9a2a1fcd1f08ac7263a535837b2f50144831afa8da861b97c8b04d8cb982c87b",
+        "src/llm/src/exchange.ts": "c70ae2e3ae13d370e723a341c82f5cebc74bb3a26cac838a8542c4945c79a232",
+        "src/llm/src/journal.ts": "6856b1c4439f15cb8bdc8c4aeb4d164a9ece352cdc5e4d0f95dd4eb3277c9626",
+        "src/llm/src/ladder.ts": "aad147084eb109fd0820ab0f8ba30dbfd61f6989c425a7960badd62607abe0b3",
+        "src/llm/src/leader-seat.ts": "3a935587b804e01def7bc50909c70d7a4cb25e821017ff2b12fe27139e1babe6",
+        "src/llm/src/narrator.ts": "d3adf78e26978d0c5a2dc7b83dcb568ee3289b29cd587932677d03c9f2ad5bb3",
+        "src/llm/src/node/file-exchange.ts": "9fc79a2162b0aba01799fbff375c9d02bd22d3c050f85cee77417bf73d3b0d35",
+        "src/web/src/pages/Home.tsx": "c3f84124529a5b15d8376e8ac92fc9055a1adb797b652f6108385ccc36a15b8a",
+        "src/web/src/session/budget.ts": "5b81f1f82930abdba98cf86c5d207abfb3e9971e636b6c0632af2bc20ee45edf",
+        "src/web/src/session/core.ts": "3280f72d6e55c38797807772e6c9dcd0e54b01430372ae943ce837530a2a1bee",
+        "src/web/src/session/settings.ts": "5e3be39ba0e65b898724ce6889c7d893eb7f0d9664d86b86bb6a66c1428169e5",
+        "src/web/src/session/storage.ts": "be4a140e8c3131c8f7f3762f233a774a5cc046abc60bc561d7b39d08ec5e6858",
+        "src/web/src/styles/panels.css": "371248ac563c2d953720d83811f52394223f9c80f98492af606ae7662e097f43",
+        "src/web/test/resume-audit.test.ts": "a7836a7fce54adb5619fe468c7fd9b102efb73ecb1e2db6306dd15a6989ec790",
+        "src/web/test/resume-spending.test.ts": "b28ea29c485b4d4123f179514e8b3ad8336b6f9d26d39828cae362ec9b4a08b3",
+        "src/web/test/storage-commit.test.ts": "ea7d2c19d839b7a71c08c9e68c3b2617d84c553ec9802f7bb94ae58fb6806cd4"
+      },
+      "parent": "5619eb9521b3ab35320e0119522d8343ea639469",
+      "paths": 29,
+      "roundTrip": true,
+      "tree": "41132a317088cf76cb92d949496c4ce07e8c89bb"
+    },
+    "court-prices": {
+      "commit": "bb814c3bd94bfd3db1f8a0f6f35078efb7676502",
+      "objects": {
+        "src/engine/src/rules/brief.ts": "16583f9768254e0fbacaffb1ad62d93315d194efefabc6599c83c925ec2f6022",
+        "src/engine/src/rules/job-prices.ts": "e775374a362a3cdd15124e6153aa64996fe32edd64d171fca24cf47c21e800b5",
+        "src/engine/src/rules/people-views.ts": "4d8252cf12c5e29899ac784b0f2064897c32949be267f04449627bb4f39ead23",
+        "src/engine/src/turn/court.ts": "445c2f59cc93a01298b2cf55fa43b5fcfaa173d8a2bc66e91f9812a776b3bd3b",
+        "src/engine/src/turn/jobs.ts": "463e422199bd38287b380ed0e61b756ae818ceaf6db2fd3a24d7d27109e3af41",
+        "src/engine/src/turn/rides.ts": "47276e99128a56c01701c2dbf61cc765e0500a22b2c9d6c297065f4c19e8b1d7"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 6,
+      "roundTrip": true,
+      "tree": "50e400ee6c0b19158823b5735ae3665bb58ced13"
+    },
+    "flight": {
+      "commit": "da4aafc392dd65b9a703f0c6e6e14dea050481be",
+      "objects": {
+        "src/engine/src/rules/court-flight.ts": "25852d9cd25939fc53c3600770c772d63bf53c28488ae4367b7489f9392d4ee3",
+        "src/engine/src/turn/kings-fate.ts": "a9c5eefb14d5863cc2963f74151f4b1243e592afb653b6ec9f8406c9016cc1ef",
+        "src/engine/test/court-flight.test.ts": "ac5a1f92f19db78b38ff3432f5ba40e9351422f01fa4ff3867ce86fccd81b456"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 3,
+      "roundTrip": true,
+      "tree": "6e646a7ec5a74ef495d7596db300c26f1be91a04"
+    },
+    "handover-1810": {
+      "commit": "c9a8fc676b968e529b186be99f5625c9637094c6",
+      "objects": {
+        "recovery/README.md": "075a00cb12dd0c8986b612d10e9c91ffa2f466d53c6921f19aa930ffd38fd0de",
+        "recovery/SHA256SUMS": "291d9bdc684b87ea4c93cb4bd0998ece327826b5ef781cf3eed3cc55d98f29e2",
+        "recovery/evidence.md": "858e9432d47258ebacc3409b5f645d8d039a5c0ad58daa9b1535041e24a19a69",
+        "recovery/files.tsv": "bb268196ac3c456d0440885577a0bf767e1f4103dc8f5ff133f609cacbe024f3",
+        "recovery/groups.tsv": "5a4a4575c5ed097c60a2a364da8c1f2da5e3aca5704fe6032454242b61c37cd6",
+        "recovery/revisions.tsv": "a255831db7b4fcc22aa46bffdfe0cf3975f5bda88f09b9799e72a5494e2b02a8",
+        "recovery/totals.tsv": "1ba3d9f613a97fe9a54bb16798f74c9ecdf1d06656b2763cdb790b4992bfcfe6"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 7,
+      "roundTrip": true,
+      "tree": "a6a4a0a15a7ddce1c742c1b65975289b84aaa313"
+    },
+    "handover-1914": {
+      "commit": "cd3b6e186b23db7fa9b7f1bb4bb1f6be23df6599",
+      "objects": {
+        "recovery/README.md": "da620d6bde2fa94087ea03e4372ffc7bd7f0be86c6bcd1f01a758e1f4539a5a7",
+        "recovery/SHA256SUMS": "2d8c84ca5a69e582da7c1882910537cca64ac86ce89e89b19e1ea816dceda2e7",
+        "recovery/evidence.md": "4e5fde8ebc89029616712cb409317673770a6080aad6179ad2d6f4ea02da57c8",
+        "recovery/files.tsv": "3f53491850fbf9c97a6d7a69fb3b84d6e1cc0fa9e6a295b65e7aeb951dc1a927",
+        "recovery/groups.tsv": "b5653f8763abb20dcf78eceb207a8dea41a2693aafd43db6266768e0d59a3e12",
+        "recovery/revisions.tsv": "acefc8f5990c8b50481783e9d90ed0b5ee9bcc405fd05a67bd04da4abb64481b",
+        "recovery/totals.tsv": "4cd359443bd2734eedb6377f57b677def86f2aaafc5b0ed75009c500a649cf44"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 7,
+      "roundTrip": true,
+      "tree": "dbda486913869e4f2829dc0ad72530c610c1a8a2"
+    },
+    "inputs": {
+      "commit": "8c27d3f59f6d1769d2d0411998a757e47c88a617",
+      "objects": {
+        "recovery/README.md": "3a64c4c9c260b76a0a98fcb1ebd550ee43a33493de591891aa6d4a8d32917217",
+        "recovery/SHA256SUMS": "45e688fe8f4af5233cb87cd1ddab6388aca233d27cc5062bab0323d1e61852af",
+        "recovery/changes.tsv": "5ed1c2dcac169a21811b0c8e9b72f18d2d72ce4b8ad368de3f7bade9181f4e9a",
+        "recovery/inputs.tsv": "ac4076f78eda097524001818b6c5cb5cf50f39641c65ede785b7f548d861e8eb",
+        "recovery/read-inputs.py": "de309a63e0d5a7ba16b9fa38e491408b77904cf6a3618b2c3c78d82ccf6ad6e4"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 5,
+      "roundTrip": true,
+      "tree": "a15d6643d9887cccf2e5eed0c426706737f82f68"
+    },
+    "save": {
+      "commit": "3293fe6cb5b70f9ccd09e64307911528a44bb178",
+      "objects": {
+        "docs/design/04-models.md": "eeda91dd7fe6b51067edfe542bf965b74f00a6243bce37bf185e29a2060e08ed",
+        "docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md": "0db54ab45c4dccbf150163ad57ceed0b273201eeb5885ee59f67a7f527dc4c04",
+        "src/game/src/contracts.ts": "015807ec5395867ce4167184033340387ea1649a35764d4d7f496900067fccec",
+        "src/game/src/log.ts": "b0cc95ecbb75aafbf7081ace88ca9b9ad563758ed17b304d3dd74e94fd2c4d58",
+        "src/game/src/runner.ts": "db311a9642facc01e92dc64c5d5745d943a10911c8ece751332fb27e8619cd51",
+        "src/game/test/save-continuity.test.ts": "8b5dbb0e88b790091b845538abb44892781347051cd3bfdca6793ff4bdf52938",
+        "src/llm/src/client.ts": "652910ee85d5b2e7b7e8f64f9f70c5e15130254026567941a1604fd2c0f6be1c",
+        "src/llm/src/journal.ts": "6856b1c4439f15cb8bdc8c4aeb4d164a9ece352cdc5e4d0f95dd4eb3277c9626",
+        "src/llm/src/ladder.ts": "aad147084eb109fd0820ab0f8ba30dbfd61f6989c425a7960badd62607abe0b3",
+        "src/llm/src/leader-seat.ts": "3a935587b804e01def7bc50909c70d7a4cb25e821017ff2b12fe27139e1babe6",
+        "src/web/src/pages/Home.tsx": "2c288b7d8b6e3c27f5e1dbd2e5d7c7707d57fd8e9626a8599bfcae5d73dd07bd",
+        "src/web/src/session/budget.ts": "5b81f1f82930abdba98cf86c5d207abfb3e9971e636b6c0632af2bc20ee45edf",
+        "src/web/src/session/core.ts": "3280f72d6e55c38797807772e6c9dcd0e54b01430372ae943ce837530a2a1bee",
+        "src/web/src/session/settings.ts": "5e3be39ba0e65b898724ce6889c7d893eb7f0d9664d86b86bb6a66c1428169e5",
+        "src/web/src/session/storage.ts": "6e6d57d26fa28e3c3dc35732c89f275cbaa2459b2b6e3192482835b82864ed0e",
+        "src/web/test/resume-audit.test.ts": "a7836a7fce54adb5619fe468c7fd9b102efb73ecb1e2db6306dd15a6989ec790",
+        "src/web/test/resume-spending.test.ts": "b28ea29c485b4d4123f179514e8b3ad8336b6f9d26d39828cae362ec9b4a08b3",
+        "src/web/test/storage-commit.test.ts": "ea7d2c19d839b7a71c08c9e68c3b2617d84c553ec9802f7bb94ae58fb6806cd4"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 18,
+      "roundTrip": true,
+      "tree": "1b7d0727695a99ef29ce10d55206f8862ea28d3a"
+    },
+    "systems": {
+      "commit": "570e26238135e14eaab7ca54b083d663d4996510",
+      "objects": {
+        "recovery/README.md": "f00e4faac89d91ff1102ac6dc273811914a42cf1091728a134e9ea7cf4ec682d",
+        "recovery/SHA256SUMS": "b75ea749933ef03a3c1c0421854486fcda10b605a1329c8df7481ed617de576b",
+        "recovery/reproduce.md": "58c0c7dcdd0d2094899a68a44bc1327deab8f984fd8bd45fec6fb03607356ca8",
+        "recovery/shape-pilot.json": "af4a9f09a45d793c2daf37208534465dc5cb25c99a0755c4cf5dd9ced4357a4c"
+      },
+      "parent": "a2a599fd13834691bad610c4e36e6b69e41f92aa",
+      "paths": 4,
+      "roundTrip": true,
+      "tree": "0bc2b22b7e5ddcd577861d16368b2dadacb63b2c"
+    }
+  },
+  "saveMatches": 11,
+  "verified": 11
+}
