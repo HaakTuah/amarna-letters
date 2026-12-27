@@ -45,8 +45,10 @@ export interface ISeat {
   /**
    * Item 17+++: a seat with a mind of its own (a model king) gives its own words as they stand after a season, page by page
    * (its notes, summary, plan and ledger), for the record to keep; script, file and human seats have none.
+   * On continuation, writtenOnly asks for the pages this seat has written since it took over.
+   * Omitted pages still stand. A blank page removes the earlier wording.
    */
-  mindPages?(): Record<string, string>;
+  mindPages?(writtenOnly?: boolean): Record<string, string>;
   /**
    * Reads each season's view of a seat that may sleep, asleep or awake, before it decides, changing nothing in the game: a
    * model king's shadow script remembers what the king saw (item 18, "Shadow scripts"). Never called in a replay.

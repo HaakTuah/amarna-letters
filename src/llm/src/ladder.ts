@@ -9,7 +9,7 @@
  */
 import { newAudit, type Audit, type Route } from "@amarna/game";
 import { z } from "zod";
-import type { CallSpec, JsonAsker } from "./client.ts";
+import { UnsentCallError, type CallSpec, type JsonAsker } from "./client.ts";
 import type { PriceTable } from "./models.ts";
 import { object, type JsonObject, type ReplySchema } from "./schema-tools.ts";
 import { Spending, callCost, type Rung, type RungOption, type Stakes } from "./spending.ts";
@@ -70,6 +70,17 @@ export interface Climbed {
 export interface LadderHooks {
   route(key: string, r: Route): void;
   audit(a: Audit): void;
+}
+
+/** An audit is out of play. An unsent audit leaves the answer standing, but cancelling the game still stops it. */
+export async function askAudit(client: JsonAsker, spec: CallSpec, signal?: AbortSignal): Promise<JsonObject | null> {
+  try {
+    return await client.askJson({ ...spec, key: `${spec.key}/audit` }, signal);
+  } catch (ex) {
+    if (ex instanceof UnsentCallError && !signal?.aborted) return null;
+    if (ex instanceof Error && ex.name === "AbortError") throw ex;
+    return null;
+  }
 }
 
 export class Ladder {
@@ -195,13 +206,8 @@ export class Ladder {
    */
   private async audit(c: Climb, json: JsonObject, signal?: AbortSignal): Promise<void> {
     if (!this.spending.audited(c.spec.key) || this.spending.spentOut) return;
-    let above: JsonObject;
-    try {
-      above = await this.client.askJson({ ...c.spec, key: `${c.spec.key}/audit`, model: c.large }, signal);
-    } catch (ex) {
-      if (ex instanceof Error && ex.name === "AbortError") throw ex;
-      return;
-    }
+    const above = await askAudit(this.client, { ...c.spec, model: c.large }, signal);
+    if (above === null) return;
     const differ = Math.min(1, Math.max(0, c.differ(json, above)));
     const mattered = Math.min(1, differ * Spending.worth(c.stakes));
     this.recordAudit(newAudit({ key: c.spec.key, turn: c.spec.turn, kind: c.stakes.kind, rung: "small", model: c.small!, above: c.large, differ, mattered }));

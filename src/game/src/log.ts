@@ -18,6 +18,7 @@ import {
   newGameConfig,
   obj,
   quote,
+  read,
   serialize,
   sortBy,
   type GameConfig,
@@ -28,6 +29,7 @@ import {
 import { isThreadsKey, readThreads } from "./threads.ts";
 import { MindBook, MindPageSchema, readMindPage } from "./minds.ts";
 import { KingShadowSchema, type KingShadow } from "./king-shadows.ts";
+import { isFailure } from "./failure.ts";
 
 export interface LogHeader {
   /** The rules version the game was played under ({@link CURRENT_VERSION} for a new game). */
@@ -144,6 +146,22 @@ export const ModelCallSchema: ObjSchema<ModelCall> = obj("ModelCall", newModelCa
   attempt: I,
   unpriced: B,
 });
+
+/** Read amounts before the schema converts values. An older call with no charge recorded has an unknown cost. */
+function readCall(node: Record<string, unknown>): ModelCall {
+  let recorded = false;
+  for (const key of Object.keys(node)) {
+    const field = key.toLowerCase();
+    if (field === "unpriced" && typeof node[key] !== "boolean") throw new Error("a model price is not readable");
+    if (field !== "costusd") continue;
+    const amount = node[key];
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) throw new Error("a model charge is not readable");
+    recorded = true;
+  }
+  const call = read<ModelCall>(ModelCallSchema, node);
+  if (!recorded) call.unpriced = true;
+  return call;
+}
 
 /**
  * One decision a model character made, beside what the script mind with the same traits decides in the same situation
@@ -367,7 +385,9 @@ export interface Decision {
 
 export class GameLog {
   header: LogHeader = newLogHeader();
-  readonly decisions: Decision[] = [];
+  private readonly kept: Decision[] = [];
+  private savedOrder: Map<string, number> | null = null;
+  private needsOrder = false;
   readonly calls: ModelCall[] = [];
   /** Model characters' decisions beside the script's for the same situations. Not used in replay. */
   readonly shadows: ShadowDecision[] = [];
@@ -381,6 +401,28 @@ export class GameLog {
   private readonly authors = new Map<string, Authorship>();
   /** Routes told before their decisions are recorded, by decision key. */
   private readonly routes = new Map<string, Route>();
+
+  /** Parallel decisions can finish in any order. Keep the input's order, then append any new answers. */
+  get decisions(): Decision[] {
+    const order = this.savedOrder;
+    if (this.needsOrder && order !== null) {
+      const position = (d: Decision) => order.get(d.key) ?? order.size;
+      this.kept.sort((a, b) => position(a) - position(b));
+      this.jsonlDecisions = { count: 0, text: "" };
+      this.needsOrder = false;
+    }
+    return this.kept;
+  }
+
+  private keep(key: string, json: string, by: Authorship | null): void {
+    if (this.savedOrder?.has(key)) {
+      this.needsOrder = true;
+      if (by?.reason && !isFailure(by.reason)) by = { ...by, reason: "failed" };
+    }
+    this.index.set(key, json);
+    this.kept.push({ key, json, by });
+    if (by !== null) this.authors.set(key, by);
+  }
 
   /** The model layer tells which rung takes the decision under a key; its authorship carries it when it is recorded. */
   route(key: string, r: Route): void {
@@ -399,10 +441,7 @@ export class GameLog {
       if (by !== null && by.kind !== "fallback")
         by = { ...by, kind: r.rung === "script" ? "script" : by.kind, name: r.rung === "script" ? `Script, for ${by.name}` : by.name, rung: r.rung, model: r.model, why: r.why };
     }
-    const json = serialize(schema, value);
-    this.index.set(key, json);
-    this.decisions.push({ key, json, by });
-    if (by !== null) this.authors.set(key, by);
+    this.keep(key, serialize(schema, value), by);
   }
 
   /** Who wrote the decision under a key, or null. */
@@ -419,6 +458,33 @@ export class GameLog {
 
   has(key: string): boolean {
     return this.index.has(key);
+  }
+
+  /** Sleeping tables mark every season. Others record orders each season. */
+  hasSeason(turn: number): boolean {
+    return this.has(`t${turn}/season`) || this.decisions.some((d) => d.key.startsWith(`t${turn}/orders/`));
+  }
+
+  get hasChronicles(): boolean {
+    return this.decisions.some((d) => d.key.startsWith("end/chronicle/"));
+  }
+
+  /** Saving at an interruption or a pause must not discard answers not yet reached on the timeline. */
+  keepRemaining(source: GameLog): void {
+    for (const d of source.decisions) if (!this.has(d.key)) this.keep(d.key, d.json, d.by);
+  }
+
+  /** Decisions are replayed by key. Their calls and the records made alongside them are never produced again. */
+  keepHistory(source: GameLog): void {
+    if (source === this) return;
+    this.savedOrder = new Map(source.decisions.map((d, i) => [d.key, i] as const));
+    // Calls and both shadows may carry a legacy error. Keep only its kind on the copy, as for an export.
+    const copy = <T extends { error: string | null }>(row: T): T => row.error && !isFailure(row.error) ? { ...row, error: "failed" } : row;
+    for (const call of source.calls) this.addCall(copy(call));
+    for (const shadow of source.shadows) this.addShadow(copy(shadow));
+    for (const king of source.kingShadows) this.addKingShadow(copy(king));
+    for (const audit of source.audits) this.addAudit(audit);
+    for (const page of source.minds.pages) this.minds.add(page);
   }
 
   addCall(call: ModelCall): void {
@@ -447,17 +513,18 @@ export class GameLog {
   }
 
   /** The log as JSON lines: the header, every decision, every call, then the shadows ordered by turn and key. */
-  /** The decisions' lines written so far: decisions are only ever appended, so the lines of the earlier ones stand (item 17a). */
+  /** Once the saved order is restored, decisions only append and the earlier lines stand. */
   private jsonlDecisions = { count: 0, text: "" };
 
   toJsonl(): string {
     let out = withType(serialize(LogHeaderSchema, this.header), "header") + "\n";
+    const decisions = this.decisions;
     const cache = this.jsonlDecisions;
-    for (let i = cache.count; i < this.decisions.length; i++) {
-      const d = this.decisions[i];
+    for (let i = cache.count; i < decisions.length; i++) {
+      const d = decisions[i];
       cache.text += `{"type":"decision","key":${quote(d.key)}${d.by !== null ? `,"by":${serialize(d.by.rung === "" ? UnroutedSchema : AuthorshipSchema, d.by)}` : ""},"value":${d.json}}\n`;
     }
-    cache.count = this.decisions.length;
+    cache.count = decisions.length;
     out += cache.text;
     for (const c of this.calls) out += withType(serialize(ModelCallSchema, c), "call") + "\n";
     // Ordered by key, so that two runs of a game write the same lines whatever order parallel calls finished in.
@@ -488,13 +555,11 @@ export class GameLog {
           const by = node.by !== undefined && node.by !== null ? deserialize<Authorship>(AuthorshipSchema, JSON.stringify(node.by)) : null;
           // Item 17+++: the threads to watch are shown as told, so they are checked as written before anything reads them.
           if (isThreadsKey(key)) readThreads(json);
-          log.index.set(key, json);
-          log.decisions.push({ key, json, by });
-          if (by !== null) log.authors.set(key, by);
+          log.keep(key, json, by);
           break;
         }
         case "call":
-          log.calls.push(deserialize<ModelCall>(ModelCallSchema, line));
+          log.addCall(readCall(node));
           break;
         case "shadow":
           log.shadows.push(deserialize<ShadowDecision>(ShadowDecisionSchema, line));
@@ -510,6 +575,7 @@ export class GameLog {
           break;
       }
     }
+    if (!Number.isFinite(log.totalCost)) throw new Error("the total model cost is not readable");
     return log;
   }
 }

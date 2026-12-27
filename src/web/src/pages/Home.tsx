@@ -1,5 +1,5 @@
 import { FixedPowers, FirstYearBce, SeasonsPerYear, dateLabel, isGreatKing, king, rulerNamed, rulerStyle, tier, yearBce, type Power } from "@amarna/engine";
-import { GameLog, GameRunner, type LogHeader } from "@amarna/game";
+import { GameLog, GameRunner } from "@amarna/game";
 import {
   AnthropicId,
   CostEstimate,
@@ -7,12 +7,10 @@ import {
   ModelIds,
   Presets,
   bridgeReady,
-  choicesFromHeader,
   endpointAllowed,
   isLocalAddress,
   leaderModel,
   rungModel,
-  startProblem,
   type LeaderKind,
   type Preset,
   type SeatChoices,
@@ -22,7 +20,8 @@ import { takeResume } from "../ui/update.ts";
 import { Emblem } from "../components/Emblem.tsx";
 import { ModelPicker, ProvidersPanel, RungsPanel } from "../components/ModelSettings.tsx";
 import { session } from "../session/client.ts";
-import { EndingOf, absentFrom, choicesOf, estimate, handLimitNeeded, newSettings, randomSeed, usesModels, withChoices, type GameKind, type GameSettings } from "../session/settings.ts";
+import { budgetProblem, checkedBudget, editedLimit, retainedLimit } from "../session/budget.ts";
+import { EndingOf, absentFrom, choicesOf, estimate, handLimitNeeded, newSettings, randomSeed, settingsFromHeader, usesModels, withChoices, type GameKind, type GameSettings } from "../session/settings.ts";
 import { GameChoice } from "../components/GameChoice.tsx";
 import { deleteLog, getSessionKey, listLogs, loadLog, setSessionKey, type SavedLog } from "../session/storage.ts";
 import { powerName } from "../ui/format.ts";
@@ -112,6 +111,7 @@ export function Home() {
   const s = useSession();
   const [settings, setSettingsRaw] = useState<GameSettings>(() => kept ?? recost(freshSettings()));
   const [saved, setSaved] = useState<SavedLog[]>([]);
+  const [limitEntered, setLimitEntered] = useState<number>();
   const [loadedText, setLoadedText] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
@@ -120,7 +120,8 @@ export function Home() {
   const [key, setKey] = useState(keys.key ?? "");
   const [remember, setRemember] = useState(keys.remember);
 
-  const setSettings = (next: GameSettings): void => {
+  const setSettings = (next: GameSettings, entered = limitEntered): void => {
+    setLimitEntered(retainedLimit(next, entered));
     kept = next;
     setSettingsRaw(next);
   };
@@ -237,7 +238,7 @@ export function Home() {
       setProblem("An open age has no end, and its model calls none either: set by hand the spending limit at which the game pauses, below, before it begins.");
       return;
     }
-    const unpriced = startProblem(choices, settings.budgetUsd, settings.simulateApi);
+    const unpriced = budgetProblem(choices, settings.simulateApi);
     if (unpriced !== null) {
       setProblem(unpriced);
       return;
@@ -257,28 +258,29 @@ export function Home() {
     const game = settings.characters === "LocalAgent" ? { ...settings, bridgeCharacters: characters } : settings;
     setSettings({ ...settings, seed: randomSeed() });
     navigate("play");
-    session.start(game, allKeys(keys.key));
+    session.start(game, settings.simulateApi ? {} : allKeys(keys.key));
     setStarting(false);
   }
 
   /** `keepId`: a game resumed after an update, saved on under its own id. */
-  async function load(text: string, continuePlay: boolean, keepId: string | null = null): Promise<void> {
+  async function load(text: string, continuePlay: boolean, keepId: string | null = null, savedHere = false): Promise<void> {
     setLoadProblem(null);
-    let header: LogHeader | null = null;
+    const table = {
+      providers: settings.providers, prices: settings.prices, pauseFallbackShare: settings.pauseFallbackShare,
+      background: settings.background, simulateApi: settings.simulateApi, savedHere, budgetUsd: limitEntered,
+    };
+    let log: GameLog;
+    let seats: SeatChoices | null = null;
     try {
-      header = GameLog.fromJsonl(text).header;
-    } catch {
-      // not a log: the game page says so
-    }
-    // A game saved under other rules cannot be replayed or continued: say so here, next to the buttons, before anything else.
-    const old = header !== null ? GameRunner.versionProblem(header) : null;
-    if (old !== null) {
-      setLoadProblem(old);
-      return;
+      log = GameLog.fromJsonl(text);
+      const old = GameRunner.versionProblem(log.header);
+      if (old !== null) return setLoadProblem(old);
+      if (continuePlay) seats = checkedBudget(settingsFromHeader(log.header, table, true), table, log).choices;
+    } catch (e) {
+      return setLoadProblem(e instanceof Error ? e.message : "That file is not a game log.");
     }
     let characters: string[] = [];
-    if (continuePlay && header !== null) {
-      const seats = choicesFromHeader(header, settings.providers);
+    if (seats !== null) {
       const missing = seats.providersInUse.filter((id) => id !== AnthropicId && !seats.providers.some((p) => p.id === id));
       if (missing.length > 0) {
         setLoadProblem(`This game used models of ${missing.join(", ")}: set that provider up under "Other providers and prices" above, then continue.`);
@@ -290,7 +292,7 @@ export function Home() {
       }
       // A saved game with kings played by local agents goes on through the bridge at its usual address.
       if (seats.usesLocalAgents) {
-        const b = await bridgeCheck(seats, header.seed);
+        const b = await bridgeCheck(seats, log.header.seed);
         if (!b.ok) {
           setLoadProblem(b.line);
           return;
@@ -299,16 +301,14 @@ export function Home() {
       }
     }
     navigate("play");
-    session.load(text, continuePlay, allKeys(keys.key ?? key), { providers: settings.providers, prices: settings.prices, pauseFallbackShare: settings.pauseFallbackShare, bridgeCharacters: characters, background: settings.background }, keepId);
+    const gameKeys = seats?.usesModels && !settings.simulateApi ? allKeys(keys.key ?? key) : {};
+    session.load(text, continuePlay, gameKeys, { ...table, bridgeCharacters: characters }, keepId);
   }
 
   async function loadSaved(id: string, continuePlay: boolean, resumed = false): Promise<void> {
     const text = await loadLog(id);
-    if (text === null) {
-      setLoadProblem("That saved game could not be read.");
-      return;
-    }
-    await load(text, continuePlay, resumed ? id : null);
+    if (text === null) return setLoadProblem("That saved game could not be read.");
+    await load(text, continuePlay, resumed ? id : null, true);
   }
 
   return (
@@ -589,7 +589,7 @@ export function Home() {
           </div>
         )}
 
-        {usesModels(settings) && !settings.simulateApi && (
+        {handLimitNeeded(settings) && (
           <div className="section">
             {choices.providersInUse.includes(AnthropicId) && (
               <>
@@ -634,12 +634,11 @@ export function Home() {
                   type="number"
                   min="0.5"
                   step="0.5"
-                  value={settings.budgetUsd}
+                  value={settings.budgetUsd || ""}
                   onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (!Number.isFinite(v)) return;
-                    budgetTouched = true;
-                    set("budgetUsd", Math.max(0.5, v));
+                    const amount = editedLimit(e.target.value);
+                    budgetTouched = amount !== undefined;
+                    setSettings({ ...settings, budgetUsd: amount ?? 0 }, amount);
                   }}
                 />
               </label>

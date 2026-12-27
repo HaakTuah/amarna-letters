@@ -38,6 +38,20 @@
   write lasting an hour); `perGame` adds the narrator. Per season, live and in the background: Budget about $0.12 and
   $0.06, Counsel $1.13 and $0.68, Standard $1.34 and $0.78, Showcase $2.20 and $1.31; the setup shows both under "Play in the background".
   The spending cap defaults to one and a half times the estimate.
+- **Continuing a game in the browser** keeps the recorded charges, including failed attempts and retries, at their
+  original amounts. A browser save with recorded spending can keep its positive limit. An older simulation could
+  also store a limit, so a game with no recorded spending offers its earlier amount as a suggestion. For such a
+  game, a file or a game without a limit, enter a limit on the start page before paid play can continue. Turn
+  simulation off to continue a game with model seats. The current table supplies prices for new calls. A missing price
+  or amount on a recorded call leaves the total partly unknown and prevents further paid calls. A replay can still
+  show the known subtotal. A filtered export can only account for the calls it contains.
+  At the limit the browser defers the setup checks and pauses before another season or a paid retelling. If part of a
+  season is missing, it checks the balance again before sending each paid request during recovery. Calls already in
+  flight can take the total above the limit. When a retry has to wait, the browser keeps the charges and lets
+  the model answers already on their way finish recording. Continuing again asks only for the missing answers.
+  The browser saves newly recovered answers and charges before play resumes. It marks that save "recovered at"
+  until the next ordinary save. Continuing a file or choosing Continue creates a separate game. A reload into the
+  same game keeps its save ID. A replay makes no model requests.
 - **One mind per seat** (the owner's principle, 18 October 2026; since item 6c, "The seat's model commits; a cheaper
   model handles what is light"): the seat's own model makes every commitment; since item 6c a small rung answers
   routine audiences and light alerts in the king's name, playing him from his record, and everything it says is in his
@@ -243,7 +257,9 @@
   Summary and ledger are parsed with the orders (`TurnSubmission.summary`, `ledger`), so they are
   logged and a replay can read them; the engine ignores them. Ledger lines written at an audience are
   in the logged model call's output only. The record lives in the seat object:
-  a resumed game's model leaders start it afresh, ledger and all. It is kept only for model and file
+  a resumed game's model leaders start it afresh, ledger and all. The pages shown to the viewer keep
+  their earlier wording until the new seat replaces or clears them. Only the record reads those saved
+  pages. They stay out of the model's requests. The private record is kept only for model and file
   kings: the web app's Rules tab tells a human seat that it keeps its own. (Until the
   simulation-fixes round it held the last five seasons in full and the notes of the eight before,
   cut to 300 characters, with no summary and no ledger; the simulation's kings wrote a median of
