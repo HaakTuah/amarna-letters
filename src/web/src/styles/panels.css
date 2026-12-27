@@ -107,9 +107,9 @@
 /* The key fields, their guidance and the actions that add, remove or use them. */
 .setup-key, .provider-help, .provider-row, button.setup-action { font-size: max(1rem, 16px); }
 .setup-key, .provider-help { max-width: 52ch; }
-.provider-help code { font-size: 1em; }
+.provider-help code { font-size: 1em; overflow-wrap: anywhere; }
 .provider-row { margin-bottom: .6rem; }
-.provider-row label { max-width: 100%; }
+.provider-row label { max-width: 100%; flex-wrap: wrap; }
 .provider-row :is(input, select) { min-width: 0; }
 .setup-key input, .provider-row :is(input, select), .setup-action.small { border-color: var(--muted); }
 .setup-key input::placeholder { color: var(--muted); opacity: 1; }
