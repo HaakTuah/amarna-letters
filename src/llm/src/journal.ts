@@ -47,6 +47,8 @@ export class LeaderJournal {
   private summaryTurn = 0;
   private leftThrough = 0;
   private readonly ledger = new Map<Power, [string, number]>();
+  /** The record needs to distinguish a court never written here from a court the king explicitly struck out. */
+  private readonly struck = new Set<Power>();
   /** The tablets it has read in full in an orders request it answered: later requests show them by their opening words. */
   private readonly read = new Set<string>();
 
@@ -64,12 +66,12 @@ export class LeaderJournal {
    * Item 17+++: the king's own words as they stand, page by page, for the record to keep season by season: its last notes,
    * its summary of older seasons, its plan, and its ledger, one page a court. All of it as it wrote it.
    */
-  pages(): Record<string, string> {
-    const out: Record<string, string> = {
-      notes: this.seasons.length === 0 ? "" : this.seasons[this.seasons.length - 1].notes,
-      summary: this.summary,
-      plan: this.plan?.[0] ?? "",
-    };
+  pages(writtenOnly = false): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!writtenOnly || this.seasons.length > 0) out.notes = this.seasons.at(-1)?.notes ?? "";
+    if (!writtenOnly || this.summary.length > 0) out.summary = this.summary;
+    if (!writtenOnly || this.plan !== null) out.plan = this.plan?.[0] ?? "";
+    if (writtenOnly) for (const court of this.struck) out[`ledger:${court}`] = "";
     for (const [court, [entry]] of this.ledger) out[`ledger:${court}`] = entry;
     return out;
   }
@@ -136,8 +138,13 @@ export class LeaderJournal {
   private write(turn: number, lines: Iterable<LedgerLine>): void {
     for (const line of lines) {
       const entry = trim(line.entry);
-      if (entry.length > 0) this.ledger.set(line.court, [cap(entry, LeaderJournal.LedgerEntryMax), turn]);
-      else this.ledger.delete(line.court);
+      if (entry.length > 0) {
+        this.struck.delete(line.court);
+        this.ledger.set(line.court, [cap(entry, LeaderJournal.LedgerEntryMax), turn]);
+      } else {
+        this.ledger.delete(line.court);
+        this.struck.add(line.court);
+      }
     }
   }
 

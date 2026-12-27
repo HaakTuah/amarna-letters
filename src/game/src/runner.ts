@@ -75,6 +75,7 @@ import {
   newEnvoyContext,
   newMindContext,
   plainWords,
+  spyObservation,
   type ChronicleContext,
   type EnvoyContext,
   type ICharacterMind,
@@ -231,8 +232,7 @@ export class GameRunner {
           );
     for (const p of sleepers) state.sleep.tryAdd(p, newSleepState());
     this.log = options.log ?? new GameLog();
-    // Item 17+++: a replayed or continued game keeps its minds' own words, which no replayed seat gives again.
-    if (replay !== null && this.log !== replay) for (const page of replay.minds.pages) this.log.minds.add(page);
+    if (replay !== null) this.log.keepHistory(replay);
     this.log.header = newLogHeader({
       seed: state.seed,
       config: state.config,
@@ -262,7 +262,7 @@ export class GameRunner {
   }
 
   /** Continues a saved game: decisions in the log are replayed, then live seats take over. */
-  static resume(log: GameLog, seats: Dict<Power, ISeat>, minds: ICharacterMind, narrator: INarrator): GameRunner {
+  static resume(log: GameLog, seats: Dict<Power, ISeat>, minds: ICharacterMind, narrator: INarrator, destination?: GameLog): GameRunner {
     ensureVersion(log.header);
     // Who may sleep is part of the game: the seats that take over must be the ones that could sleep before.
     if (log.header.config.sleepingSeats) {
@@ -278,7 +278,7 @@ export class GameRunner {
         );
     }
     const state = newGame(log.header.seed, log.header.config);
-    return new GameRunner(state, seats, minds, narrator, { replay: log, strictReplay: false });
+    return new GameRunner(state, seats, minds, narrator, { log: destination, replay: log, strictReplay: false });
   }
 
   get isReplay(): boolean {
@@ -330,6 +330,24 @@ export class GameRunner {
     for (const f of this.changed) f();
   }
 
+  /** A request can finish before its answer is parsed and recorded. A stopped continuation needs both. */
+  private readonly pendingAnswers = new Set<Promise<void>>();
+
+  private trackAnswer(): () => void {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    this.pendingAnswers.add(done);
+    return () => {
+      this.pendingAnswers.delete(done);
+      finish();
+    };
+  }
+
+  /** The first refusal still stops play. Wait for sibling model answers, never for a player or a file. */
+  async settleAnswers(): Promise<void> {
+    await Promise.all(this.pendingAnswers);
+  }
+
   /**
    * Returns the logged decision when replaying; otherwise produces, records and returns it (as read back from the log).
    * `who`: the label of whoever produces it, logged as its author; when its call fails and the fallback stands in, the
@@ -349,21 +367,26 @@ export class GameRunner {
       if (this.strict && !told) throw new ReplayExhaustedError(key);
     }
 
-    let value: T;
     let by: Authorship | null = who !== null ? newAuthorship({ kind: authorKind(who), name: who }) : null;
+    const finish = this.replay !== null && !this.strict && by?.kind === "model" ? this.trackAnswer() : null;
     try {
-      value = await produce();
-    } catch (ex) {
-      if (fallback === null || (ex instanceof Error && ex.name === "AbortError")) throw ex;
-      // The player's own list of what failed keeps the message; the log, and so every export, keeps only its kind.
-      this.errors.push(`${key}: ${ex instanceof Error ? ex.message : String(ex)}`);
-      const reason = failureOf(ex);
-      by = newAuthorship({ kind: "fallback", name: who ?? "", reason });
-      value = await fallback();
+      let value: T;
+      try {
+        value = await produce();
+      } catch (ex) {
+        if (fallback === null || (ex instanceof Error && ex.name === "AbortError")) throw ex;
+        // The player's own list of what failed keeps the message; the log, and so every export, keeps only its kind.
+        this.errors.push(`${key}: ${ex instanceof Error ? ex.message : String(ex)}`);
+        const reason = failureOf(ex);
+        by = newAuthorship({ kind: "fallback", name: who ?? "", reason });
+        value = await fallback();
+      }
+      this.log.record(key, schema, value, by);
+      // Use the round-tripped value so live play and replay match exactly.
+      return this.log.tryGet<T>(key, schema)!;
+    } finally {
+      finish?.();
     }
-    this.log.record(key, schema, value, by);
-    // Use the round-tripped value so live play and replay match exactly.
-    return this.log.tryGet<T>(key, schema)!;
   }
 
   async prepare(signal?: AbortSignal): Promise<void> {
@@ -432,11 +455,7 @@ export class GameRunner {
     this.setPhase(`Turn ${turn}: resolution`);
     engine.resolve(subs);
     if (this.keepSnapshots) this.snapshots.push(serialize(GameStateSchema, S_));
-    // Item 17+++: each mind's own words as they stand after the season, kept where they changed.
-    for (const [p, seat] of this.seats) {
-      const pages = seat.mindPages?.();
-      if (pages !== undefined) this.log.minds.keep(turn, p, pages);
-    }
+    this.keepMinds(turn);
     if (this.tellThreads) await this.threads(turn, signal);
 
     // The chronicles are of the age: written when it ends, and not again if the table plays on into an open age.
@@ -444,6 +463,33 @@ export class GameRunner {
     this.setPhase(S_.ended ? "The game has ended" : "Ready");
     // On replay, a game the recorded table played on past the age's end goes on.
     return !S_.ended || this.replay?.has(`t${turn}/play-on`) === true;
+  }
+
+  private readonly answeredLive = new Set<Power>();
+
+  /** A season may have stopped partway through the court or the orders. Only a seat actually asked can add pages. */
+  private liveReply<T>(p: Power, reply: Promise<T>): Promise<T> {
+    if (this.replay === null) return reply;
+    return reply.then((answer) => {
+      this.answeredLive.add(p);
+      return answer;
+    });
+  }
+
+  /** Only the record reads earlier pages. The new seat supplies what it has written or struck out since it took over. */
+  private keepMinds(turn: number): void {
+    if (this.isReplay) return;
+    for (const [p, seat] of this.seats) {
+      if (seat.mindPages === undefined) continue;
+      if (this.replay === null) {
+        this.log.minds.keep(turn, p, seat.mindPages());
+        continue;
+      }
+      if (!this.answeredLive.has(p) || this.replay.minds.pages.some((page) => page.who === p && page.turn >= turn)) continue;
+      const standing = this.replay.minds.at(p, turn).map(({ page, text }) => [page, text] as const);
+      this.log.minds.keep(turn, p, { ...Object.fromEntries(standing), ...seat.mindPages(true) });
+    }
+    this.answeredLive.clear();
   }
 
   /**
@@ -470,16 +516,15 @@ export class GameRunner {
         k.report = `t${turn}/mind/${req.id}`;
         this.trailKeys.set(req.trailId, k);
       }
+    const checkContext = (req: MindRequest) => ({
+      requestId: req.id, subject: char(this.state, req.characterId), court: requestFor(req), facts: req.facts, turn,
+    });
     const produce = async (req: MindRequest): Promise<MindReply> => {
-      if (req.task === "CheckReport") {
-        const subject = char(this.state, req.characterId);
-        return newMindReply({ text: await this.narrator.checkReport({ subject, court: requestFor(req), facts: req.facts, turn }, signal) });
-      }
+      if (req.task === "CheckReport") return newMindReply({ text: await this.narrator.checkReport(checkContext(req), signal) });
       return await this.minds.write(this.context(req, engine, turn), signal);
     };
     const fallback = async (req: MindRequest): Promise<MindReply> => {
-      if (req.task === "CheckReport")
-        return newMindReply({ text: await new TemplateNarrator().checkReport({ subject: char(this.state, req.characterId), court: requestFor(req), facts: req.facts, turn }, signal) });
+      if (req.task === "CheckReport") return newMindReply({ text: await new TemplateNarrator().checkReport(checkContext(req), signal) });
       return await this.fallbackMind.write(this.context(req, engine, turn), signal);
     };
     for (const req of requests) if (req.task !== "CheckReport") this.asked(req.characterId, turn);
@@ -516,7 +561,7 @@ export class GameRunner {
         // What goes straight to the king's own mind wakes him without a reader's call; only light news is read for him.
         if (alerts.some((a) => a.weighty)) return this.recorded<boolean>(`t${turn}/alerts/${p}`, B, () => Promise.resolve(true));
         // A failed call wakes nobody: the news waits in the digest, as it did before anyone read it.
-        return this.recorded<boolean>(`t${turn}/alerts/${p}`, B, () => seat.readAlerts!(Views.for(S_, p), alerts, signal), () => Promise.resolve(false), seat.label);
+        return this.recorded<boolean>(`t${turn}/alerts/${p}`, B, () => this.liveReply(p, seat.readAlerts!(Views.for(S_, p), alerts, signal)), () => Promise.resolve(false), seat.label);
       }),
     );
     for (let i = 0; i < asked.length; i++)
@@ -538,6 +583,10 @@ export class GameRunner {
       // Only a pitch names a price, to the court it is made to (a memory summary may be for no court at all).
       basePrice: req.task === "Pitch" ? basePrice(c, requestFor(req)) : 0,
       demand: S_.tasks.filter((t) => t.kind === "Candidates").length + engine.mindRequests.filter((r) => r.task === "Pitch" && r.characterId === c.id).length,
+      // Count the entire batch, including any earlier answers already in a continued game's log.
+      ...(req.task === "SpyReport"
+        ? { reportNumber: engine.mindRequests.filter((r) => r.task === "SpyReport" && r.characterId === c.id && spyObservation(r) === spyObservation(req)).indexOf(req) + 1 }
+        : {}),
       forgeMinCompetence: S_.config.forgeMinCompetence,
       structured: S_.config.pressMode === "structured",
       tablets: new Map(req.task === "Questioned" ? S_.tablets.filter((t) => req.copyIds.includes(t.id)).map((t) => [t.id, t.text] as const) : []),
@@ -724,7 +773,7 @@ export class GameRunner {
     return this.recorded<HostReply>(
       `${r.key}/host/${round}`,
       HostReplySchema,
-      produce,
+      () => this.liveReply(r.a.host, produce()),
       async () => {
         // The script king answers the envoy; marked (and logged) so that, at a court held while the seat's orders stand,
         // it decides nothing for the seat, which is then asked for orders (TurnEngine.courtsHeld).
@@ -818,7 +867,7 @@ export class GameRunner {
         this.recorded<TurnSubmission>(
           `t${turn}/orders/${p}`,
           TurnSubmissionSchema,
-          () => this.seatOf(p).decide(seatView(p), signal),
+          () => this.liveReply(p, this.seatOf(p).decide(seatView(p), signal)),
           async () => {
             // The script king stands in; the seat itself has not seen this season (its digest is kept for it).
             const stand = await this.fallbackSeat.decide(seatView(p), signal);

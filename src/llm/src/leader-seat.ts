@@ -53,7 +53,7 @@ import {
   type KingRungs,
   type PlanMark,
 } from "./king-ladder.ts";
-import { fieldsDiffer } from "./ladder.ts";
+import { askAudit, fieldsDiffer } from "./ladder.ts";
 import { ModelIds, OutputCaps } from "./models.ts";
 import { Parse } from "./parse.ts";
 import { courtBrief, identity, ordersLine, realmBrief, situation, sleepLine } from "./prompts.ts";
@@ -138,8 +138,8 @@ export class LlmLeaderSeat implements ISeat {
   }
 
   /** Item 17+++: the king's own words as they stand, for the record (`LeaderJournal.pages`). */
-  mindPages(): Record<string, string> {
-    return this.journalOf.pages();
+  mindPages(writtenOnly = false): Record<string, string> {
+    return this.journalOf.pages(writtenOnly);
   }
 
   /** The rulebook: the table's settings, with the age open once the view says so (the table may play on past its end). */
@@ -683,13 +683,8 @@ export class LlmLeaderSeat implements ISeat {
     const r = this.rungs!;
     const spec = this.courtCall(views, court, true);
     if (!r.ladder.spending.audited(spec.key)) return;
-    let above: JsonObject;
-    try {
-      above = await this.client.askJson({ ...spec, key: `${spec.key}/audit` }, signal);
-    } catch (ex) {
-      if (ex instanceof Error && ex.name === "AbortError") throw ex;
-      return;
-    }
+    const above = await askAudit(this.client, spec, signal);
+    if (above === null) return;
     const byId = (j: JsonObject): Map<string, JsonObject> =>
       new Map((Array.isArray(j.answers) ? (j.answers as JsonObject[]) : []).map((a) => [String(a.envoy ?? "").trim().toLowerCase(), a] as const));
     const mine = byId(json);

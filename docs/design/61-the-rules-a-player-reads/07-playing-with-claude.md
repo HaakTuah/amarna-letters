@@ -19,6 +19,18 @@ table).
 The costs are the start page's rough estimates for a game of the usual length (about 80 seasons). The meter in the
 game shows the real spend, and the game pauses at a spending cap set from the estimate, which you can change.
 
+When you continue a saved game, its earlier charges count towards the cap. Turn off **Simulate the API** to
+continue with model seats. For a file, a game without a cap or one with no recorded spending, choose a paid
+preset and enter the dollar limit by hand before you press **Continue playing** or **Continue**.
+Set it above the amount already spent to allow more calls. If the game stops while filling in a missing answer,
+look for the interrupted game under **Saved games and replays**. A replay is free even when part of the bill
+is unknown. Keep the calls in an export if you want the file to carry the spending history.
+
+If you leave just after recovery, choose the newest entry marked **recovered at** for that game. Continuing
+the older save starts a separate game and may charge for the same answers again. If the browser cannot save
+the recovery, the game stays read-only. If **Export log** is available, leave **Model calls** checked and
+export before leaving.
+
 Envoys stay on Haiku even in Showcase: they make the most calls, and the game wants fallible messengers.
 **Customize the table** sets each king separately (script, human, Haiku, Sonnet or Opus, or a local agent when the app
 runs on your computer), Sonnet envoys, the narrator, thinking effort and the house rules.

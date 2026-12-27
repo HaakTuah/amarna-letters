@@ -25,9 +25,16 @@ export class ModelOutputError extends Error {
   readonly failure = "did not fit";
 }
 
+/** Stopped before the provider was asked. There was no attempt to record or answer by a fallback. */
+export class UnsentCallError extends Error {
+  override name = "AbortError";
+}
+
 /** One structured call. */
 export interface CallSpec {
   key: string;
+  /** A separate agent-visible basename when the log key contains information the agent cannot know. */
+  exchangeName?: string;
   turn: number;
   role: string;
   /** The model, as a setting names it: "claude-sonnet-5-5", or "<provider>:<model>" for another provider. */
@@ -66,6 +73,8 @@ export interface ApiResult {
 
 /** Whoever answers a structured request: a provider, a file exchange, or a local bridge. */
 export interface JsonAsker {
+  /** The agent reads the request and reply filenames. */
+  readonly fileExchange?: true;
   askJson(spec: CallSpec, signal?: AbortSignal): Promise<JsonObject>;
 }
 
@@ -192,6 +201,7 @@ export class ModelClient implements JsonAsker {
   /** Sends a call once, under its provider's limit on calls in flight (none in the background), and logs it. */
   private async send(spec: CallSpec, user: string, attempt: number, signal?: AbortSignal): Promise<{ text: string; result: ApiResult }> {
     const call = newModelCall({ key: spec.key, turn: spec.turn, role: spec.role, model: spec.model, system: spec.seatSystem ?? "", prompt: user, attempt });
+    let unsent = false;
     try {
       const { provider, model } = this.route(spec.model);
       const limiter = provider.background === true ? null : this.limiters.get(provider.id)!;
@@ -222,11 +232,12 @@ export class ModelClient implements JsonAsker {
       else if (why !== null) call.error = `did not fit: ${why}`;
       return { text: r.text, result: r };
     } catch (ex) {
+      unsent = ex instanceof UnsentCallError;
       // Its kind and code, never the provider's message ("Logging and replay": nothing sensitive is recorded).
       if (call.error === null) call.error = failureOf(ex);
       throw ex;
     } finally {
-      this.log(call);
+      if (!unsent) this.log(call);
     }
   }
 

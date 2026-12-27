@@ -45,8 +45,10 @@ export interface ISeat {
   /**
    * Item 17+++: a seat with a mind of its own (a model king) gives its own words as they stand after a season, page by page
    * (its notes, summary, plan and ledger), for the record to keep; script, file and human seats have none.
+   * On continuation, writtenOnly asks for the pages this seat has written since it took over.
+   * Omitted pages still stand. A blank page removes the earlier wording.
    */
-  mindPages?(): Record<string, string>;
+  mindPages?(writtenOnly?: boolean): Record<string, string>;
   /**
    * Reads each season's view of a seat that may sleep, asleep or awake, before it decides, changing nothing in the game: a
    * model king's shadow script remembers what the king saw (item 18, "Shadow scripts"). Never called in a replay.
@@ -190,6 +192,8 @@ export interface MindContext {
   basePrice: number;
   /** For pitches: how many courts are looking for people right now. */
   demand: number;
+  /** Position among this spy's reports for the same observation season arriving together. */
+  reportNumber?: number;
   /** For an envoy's report with gold: the skill it takes to fake a seal (see EnvoyContext.forgeMinCompetence). */
   forgeMinCompetence: number;
   /** The game is in structured press (item 8): the report is set out in clauses, and its words are theirs. */
@@ -204,7 +208,16 @@ export function newMindContext(init: Pick<MindContext, "request" | "self" | "tur
   return { trail: null, basePrice: 0, demand: 0, forgeMinCompetence: newGameConfig().forgeMinCompetence, structured: false, tablets: new Map(), alive: [], ...init };
 }
 
+/** An undated report uses the writer's present season. Keep malformed positive dates apart without exposing delivery time. */
+export function spyObservation(request: MindRequest): number | null {
+  const when = request.report?.observedTurn ?? 0;
+  if (!(when > 0)) return null;
+  return Number.isSafeInteger(when) ? when : 0;
+}
+
 export interface CheckContext {
+  /** For the call log. A court may ask about the same subject twice in one season. */
+  requestId: string;
   subject: Character;
   court: Power;
   facts: string[];

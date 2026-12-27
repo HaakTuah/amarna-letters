@@ -28,11 +28,12 @@ import {
   ownLand,
 } from "@amarna/engine";
 import { GameLog, GameRunner, ReplayExhaustedError, ScriptLeader, exportJsonl, pressFor, realNames, threadsFor, type ISeat, type SeasonFallbacks, type SnapshotDelta } from "@amarna/game";
-import { AnthropicId, BatchTransport, SdkBatchService, SdkTransport, SimulatedApi, buildSeats, checkJobs, providersFor, type Provider } from "@amarna/llm";
+import { AnthropicId, BatchTransport, SdkBatchService, SdkTransport, SimulatedApi, UnsentCallError, buildSeats, checkJobs, providersFor, type Provider } from "@amarna/llm";
 import { framesSince, toWire, type SeasonFrame, type WireFrame } from "./frames.ts";
+import { SessionBudget } from "./budget.ts";
 import { PageGate } from "./page-gate.ts";
 import type { FromWorker, Keys, Live, Pending, ToWorker } from "./protocol.ts";
-import { choicesOf, fallenSeesAll, playerOut, handLimitNeeded, newSettings, settingsFromHeader, toConfig, usesModels, type GameSettings, type TableSettings } from "./settings.ts";
+import { choicesOf, fallenSeesAll, playerOut, handLimitNeeded, newSettings, settingsFromHeader, toConfig, type GameSettings, type TableSettings } from "./settings.ts";
 import { saveLog, savedBatches } from "./storage.ts";
 
 /** A human seat whose decisions the page makes: the worker asks, the page answers by message. */
@@ -105,6 +106,8 @@ export function redactForPage(piece: string): string | null {
 
 export class SessionCore {
   private runner: GameRunner | null = null;
+  private budget: SessionBudget | null = null;
+  private deferredCheck: (() => Promise<boolean>) | null = null;
   private settings: GameSettings = newSettings();
   private humans = new Map<Power, PageSeat>();
   private busy = false;
@@ -295,8 +298,10 @@ export class SessionCore {
     return providersFor(choices, transport, keys);
   }
 
-  private build(settings: GameSettings, state: GameState, keys: Keys): ReturnType<typeof buildSeats> {
-    const set = buildSeats(choicesOf(settings), state, this.providers(settings, keys), () => this.runner!.log);
+  private build(settings: GameSettings, state: GameState, keys: Keys, table?: TableSettings | null, history?: GameLog) {
+    const budget = new SessionBudget(settings, table, history);
+    const providers = this.providers(settings, keys)?.map((p) => budget.guard(p)) ?? null;
+    const set = buildSeats(budget.choices, state, providers, () => budget.log);
     this.humans.clear();
     const seats = new Dict<Power, ISeat>();
     for (const [p, seat] of set.seats) {
@@ -306,11 +311,18 @@ export class SessionCore {
         seats.set(p, h);
       } else seats.set(p, seat);
     }
-    return { ...set, seats };
+    return { ...set, seats, budget };
   }
 
   private fresh(): void {
     this.stop();
+    this.runner = null;
+    this.budget = null;
+    this.deferredCheck = null;
+    this.gameId = "";
+    this.humans.clear();
+    this.busy = false;
+    this.readOnly = true;
     this.error = null;
     this.notice = null;
     this.frames = [];
@@ -335,13 +347,16 @@ export class SessionCore {
   /** The check at setup: each model's schemas compiled once against its provider, before the game begins. */
   private async check(built: ReturnType<typeof buildSeats>, settings: GameSettings, config: GameConfig): Promise<boolean> {
     if (built.client === null) return true;
+    const signal = this.abort.signal;
     this.notice = "Checking the models with their providers…";
     this.notify();
     try {
-      await built.client.check(checkJobs(choicesOf(settings), config), this.abort.signal);
+      await built.client.check(checkJobs(choicesOf(settings), config), signal);
+      if (signal.aborted) return false;
       this.notice = null;
       return true;
     } catch (e) {
+      if (signal.aborted) return false;
       this.notice = null;
       this.error = e instanceof Error ? e.message : String(e);
       this.notify();
@@ -351,6 +366,7 @@ export class SessionCore {
 
   async start(settings: GameSettings, keys: Keys): Promise<void> {
     this.fresh();
+    const signal = this.abort.signal;
     this.settings = settings;
     this.readOnly = false;
     const state = newGame(settings.seed, toConfig(settings));
@@ -364,22 +380,26 @@ export class SessionCore {
     }
     // The press first (item 8), so that the check at setup sends the schemas the game will use.
     pressFor(state, built.minds);
-    if (!(await this.check(built, settings, state.config))) return;
-    this.runner = new GameRunner(state, built.seats, built.minds, built.narrator, { jobs: choicesOf(settings).jobs });
-    this.runner.snapshots.redact = redactForPage;
-    this.runner.writeChronicles = settings.chronicles;
-    this.runner.changed.push(this.changed);
+    if (!(await this.check(built, settings, state.config)) || signal.aborted) return;
+    this.budget = built.budget;
+    const r = new GameRunner(state, built.seats, built.minds, built.narrator, { log: this.budget.log, jobs: this.budget.jobs });
+    this.runner = r;
+    r.snapshots.redact = redactForPage;
+    r.writeChronicles = settings.chronicles;
+    r.changed.push(this.changed);
     this.gameId = `game-${settings.seed}-${this.stamp()}`;
     this.busy = true;
     this.notify();
     try {
-      await this.runner.prepare(this.abort.signal);
+      await r.prepare(signal);
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      if (!signal.aborted) this.error = e instanceof Error ? e.message : String(e);
     } finally {
-      this.busy = false;
+      if (this.runner === r) this.busy = false;
     }
+    if (signal.aborted) return;
     await this.save();
+    if (signal.aborted) return;
     this.changed();
     if (this.humans.size > 0) this.setAuto(true);
   }
@@ -387,6 +407,8 @@ export class SessionCore {
   /** Loads a log: replays it fully for the timeline; optionally continues it with live seats. */
   async load(text: string, continuePlay: boolean, keys: Keys, table: TableSettings | null = null, id: string | null = null): Promise<void> {
     this.fresh();
+    const signal = this.abort.signal;
+    const generation = this.generation;
     let log: GameLog;
     try {
       log = GameLog.fromJsonl(text);
@@ -402,56 +424,137 @@ export class SessionCore {
       this.notify();
       return;
     }
-    this.humans.clear();
     this.busy = true;
     this.notify();
+    // Only the page's own update can resume over an existing browser save. A file gets a new game of its own.
+    const target = table?.savedHere === true ? id : null;
+    const gameId = target || `game-${log.header.seed}-loaded-${this.stamp()}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`;
     try {
       if (continuePlay) {
-        this.settings = settingsFromHeader(log.header, table);
-        const built = this.build(this.settings, newGame(log.header.seed, log.header.config), keys);
-        if (!(await this.check(built, this.settings, log.header.config))) return;
-        this.runner = GameRunner.resume(log, built.seats, built.minds, built.narrator);
-        this.runner.snapshots.redact = redactForPage;
-        this.runner.changed.push(this.changed);
-        this.readOnly = false;
-        await this.runner.prepare(this.abort.signal);
-        this.notice = "Replaying the saved seasons…";
-        // Fast-forward through the logged seasons; live seats take over where the log ends.
-        const r = this.runner;
-        const recorded = (t: number): boolean => log.decisions.some((d) => d.key === `t${t}/season` || d.key.startsWith(`t${t}/orders/`));
-        for (;;) {
-          // A table that played on past the age's end plays on again ("An open age").
-          if (r.state.ended && log.has(`t${r.state.turn}/play-on`)) await r.playOn();
-          if (r.state.ended || !recorded(r.state.turn)) break;
-          await r.playTurn(this.abort.signal);
-        }
-        this.notice = null;
-      } else {
-        this.settings = settingsFromHeader(log.header, table);
-        this.runner = GameRunner.forReplay(log);
-        this.runner.snapshots.redact = redactForPage;
-        this.runner.changed.push(this.changed);
-        this.runner.writeChronicles = log.decisions.some((d) => d.key.startsWith("end/chronicle/"));
-        this.readOnly = true;
-        await this.runner.prepare(this.abort.signal);
-        try {
-          while (await this.runner.playTurn(this.abort.signal)) {
-            /* the whole log */
-          }
-        } catch (e) {
-          if (!(e instanceof ReplayExhaustedError)) throw e;
-          this.notice = `The log ends during ${dateLabel(this.runner.state.turn)}; showing the game up to there.`;
-        }
-      }
-      // A game resumed after an update keeps its id, so it is saved over itself (ui/update.ts).
-      this.gameId = id ?? `game-${log.header.seed}-loaded-${this.stamp()}`;
+        if (!(await this.resume(log, keys, table, gameId))) return;
+      } else await this.replay(log, table, signal);
+      if (signal.aborted) return;
+      this.gameId = gameId;
     } catch (e) {
+      if (signal.aborted) return;
+      if (continuePlay) {
+        this.runner = null;
+        this.budget = null;
+        this.deferredCheck = null;
+        this.humans.clear();
+        this.notice = null;
+      }
       this.error = e instanceof Error ? e.message : String(e);
     } finally {
-      this.busy = false;
+      if (this.generation === generation) {
+        this.busy = false;
+        this.changed();
+      }
     }
-    this.changed();
     if (continuePlay && this.humans.size > 0) this.setAuto(true);
+  }
+
+  private async replay(log: GameLog, table: TableSettings | null, signal: AbortSignal): Promise<void> {
+    this.settings = settingsFromHeader(log.header, table);
+    const r = GameRunner.forReplay(log);
+    this.runner = r;
+    r.snapshots.redact = redactForPage;
+    r.changed.push(this.changed);
+    r.writeChronicles = log.hasChronicles;
+    await r.prepare(signal);
+    try {
+      while (!signal.aborted && (await r.playTurn(signal))) {
+        /* the whole log */
+      }
+    } catch (e) {
+      if (!(e instanceof ReplayExhaustedError)) throw e;
+      if (!signal.aborted) this.notice = `The log ends during ${dateLabel(r.state.turn)}; showing the game up to there.`;
+    }
+  }
+
+  /** Restore the timeline before live play or a save may replace anything. */
+  private async resume(log: GameLog, keys: Keys, table: TableSettings | null, id: string): Promise<boolean> {
+    const signal = this.abort.signal;
+    const { header } = log;
+    const settings = settingsFromHeader(header, table, true);
+    const built = this.build(settings, newGame(header.seed, header.config), keys, table, log);
+    const r = GameRunner.resume(log, built.seats, built.minds, built.narrator, built.budget.log);
+    const check = () => this.check(built, settings, header.config);
+    if (built.budget.reached) this.deferredCheck = check;
+    else if (!(await check()) || signal.aborted) return false;
+    this.runner = r;
+    this.settings = settings;
+    this.budget = built.budget;
+    this.readOnly = true;
+    if (table?.savedHere !== true || settings.budgetUsd !== built.budget.choices.spending.limitUsd) this.setLimit(built.budget.choices.spending.limitUsd);
+    r.snapshots.redact = redactForPage;
+    r.changed.push(this.changed);
+    // A completed age without annals was saved with them switched off. Only fill in missing parts of an existing set.
+    r.writeChronicles = log.hasChronicles;
+    try {
+      await this.restoreTurns(r, log, signal);
+    } catch (e) {
+      await this.keepAttempts(r, log, built.budget, id);
+      throw e;
+    }
+    if (signal.aborted) return false;
+    r.log.keepRemaining(log);
+    // There may be no next season. Keep a recovered answer and its bill before enabling any more play.
+    if (r.log.calls.length > log.calls.length || r.log.decisions.some(({ key }) => !log.has(key))) {
+      const saved = await this.writeGame(r, id, "recovered");
+      if (signal.aborted) return false;
+      if (!saved) {
+        // Keep this record available for export under the usual rules, without letting it spend again.
+        this.gameId = id;
+        this.notice = null;
+        const risk = r.log.totalCost > log.totalCost ? " Reopening the old record may repeat charges." : "";
+        this.error = `This browser could not save the recovered game. It is now read-only.${risk} If available, use Export log with calls before leaving.`;
+        return false;
+      }
+      this.savedTurn = r.state.turn;
+    }
+    if (!r.state.ended && r.state.ageEndedTurn === null) r.writeChronicles = settings.chronicles;
+    built.budget.restoring = false;
+    this.readOnly = false;
+    this.notice = null;
+    return true;
+  }
+
+  private async restoreTurns(r: GameRunner, log: GameLog, signal: AbortSignal): Promise<void> {
+    await r.prepare(signal);
+    signal.throwIfAborted();
+    this.notice = "Replaying the saved seasons…";
+    for (;;) {
+      if (r.state.ended && log.has(`t${r.state.turn}/play-on`)) await r.playOn();
+      if (r.state.ended || !log.hasSeason(r.state.turn)) break;
+      await r.playTurn(signal);
+      signal.throwIfAborted();
+    }
+  }
+
+  /** A retry may be the first call that cannot start. Keep what was already paid for without losing later saved answers. */
+  private async keepAttempts(r: GameRunner, source: GameLog, budget: SessionBudget, id: string): Promise<void> {
+    await budget.settle();
+    await r.settleAnswers();
+    if (r.log.calls.length === source.calls.length) return;
+    r.log.keepRemaining(source);
+    const spent = fmt(r.log.totalCost, "0.00");
+    const meta = `Seed ${r.state.seed}, interrupted at ${dateLabel(r.state.turn)}, $${spent} spent`;
+    if (!(await saveLog(id, meta, exportJsonl(r.log)))) throw new Error(`Restoration stopped after $${spent} in spending. This browser could not save the new charges.`);
+    const advice = budget.reached ? "Set a higher limit before continuing." : "Check the game before continuing.";
+    throw new Error(`Restoration stopped after $${spent} in spending. Find the interrupted game under Saved games and replays. ${advice}`);
+  }
+
+  /** No provider sees a game that is already at its cap. Before spending again, run the usual setup checks once. */
+  private async checkedForRaise(r: GameRunner, amount: number): Promise<boolean> {
+    if (this.deferredCheck === null || amount <= r.log.totalCost) return true;
+    this.busy = true;
+    const ok = await this.deferredCheck();
+    if (this.runner !== r) return false;
+    this.busy = false;
+    if (ok) this.deferredCheck = null;
+    else this.notify();
+    return ok;
   }
 
   // ---------------------------------------------------------------- playing
@@ -463,6 +566,7 @@ export class SessionCore {
   async step(): Promise<void> {
     const r = this.runner;
     if (r === null || this.busy || this.readOnly || r.state.ended) return;
+    if (this.pauseAtLimit(r)) return;
     this.busy = true;
     this.notify();
     let played = false;
@@ -485,8 +589,16 @@ export class SessionCore {
     // The season is shown first; the save (the whole log, to IndexedDB) follows.
     if (played && this.runner === r) {
       await sleep(1);
-      await this.save();
+      if (this.runner === r) await this.save();
     }
+  }
+
+  private pauseAtLimit(r: GameRunner): boolean {
+    if (!this.budget?.reached) return false;
+    this.notice = `Paused: this game has spent $${fmt(r.log.totalCost, "0.00")}, reaching its budget of $${fmt(this.settings.budgetUsd, "0.00")}. Raise the budget to continue.`;
+    this.auto = false;
+    this.notify();
+    return true;
   }
 
   /** Plays on into an open age after the age has ended ("An open age"); the game then never ends by itself. */
@@ -501,10 +613,28 @@ export class SessionCore {
         this.notify();
         return;
       }
-      this.settings = { ...this.settings, budgetUsd };
     }
-    if (!(await r.playOn())) return;
+    if (!canPlayOn(r.state)) return;
+    if (budgetUsd !== null && (!(await this.checkedForRaise(r, budgetUsd)) || this.runner !== r)) return;
+    if (!(await r.playOn()) || this.runner !== r) return;
+    if (budgetUsd !== null && handLimitNeeded(this.settings)) this.setLimit(budgetUsd);
     this.changed();
+    await this.save();
+  }
+
+  private setLimit(budgetUsd: number): void {
+    this.settings = { ...this.settings, budgetUsd };
+    this.budget?.setLimit(budgetUsd);
+  }
+
+  private async raiseBudget(by: number): Promise<void> {
+    const r = this.runner;
+    const amount = this.settings.budgetUsd + by;
+    if (this.readOnly || this.busy || r === null || !Number.isFinite(amount) || by <= 0) return;
+    if (!(await this.checkedForRaise(r, amount)) || this.runner !== r) return;
+    this.setLimit(amount);
+    this.notice = null;
+    this.notify();
     await this.save();
   }
 
@@ -523,11 +653,6 @@ export class SessionCore {
 
   private async loop(): Promise<void> {
     while (this.auto && this.runner !== null && !this.runner.state.ended && !this.readOnly) {
-      if (usesModels(this.settings) && this.runner.log.totalCost >= this.settings.budgetUsd) {
-        this.notice = `Paused: this game has spent $${fmt(this.runner.log.totalCost, "0.00")}, reaching its budget of $${fmt(this.settings.budgetUsd, "0.00")}. Raise the budget to continue.`;
-        this.auto = false;
-        break;
-      }
       const turn = this.runner.state.turn;
       await this.step();
       if (!this.auto) break;
@@ -564,28 +689,44 @@ export class SessionCore {
     if (r === null) return this.post({ type: "threads", id, tellings: [] });
     const tellings = anew && !this.readOnly ? await r.tellThreadsAnew(turn, this.abort.signal) : r.tellings(turn);
     this.post({ type: "threads", id, tellings: tellings.map((told) => threadsFor(told, viewer)) });
-    if (anew && !this.readOnly) await this.save();
+    if (anew && !this.readOnly && this.runner === r) await this.save();
   }
 
   /** Item 17+++: the annals told anew at the game's owner's asking, beside the first telling. */
   private async chroniclesAnew(): Promise<void> {
     const r = this.runner;
-    if (r === null || this.readOnly || r.chronicles.size === 0) return;
-    await r.tellChroniclesAnew(this.abort.signal);
+    const budget = this.budget;
+    if (r === null || this.readOnly || r.chronicles.size === 0 || budget === null) return;
+    if (budget.paidNarrator && this.pauseAtLimit(r)) return;
+    budget.retellings++;
+    try {
+      await r.tellChroniclesAnew(this.abort.signal);
+    } catch (e) {
+      if (this.runner !== r) return;
+      if (!(e instanceof UnsentCallError) || !this.pauseAtLimit(r)) throw e;
+    } finally {
+      budget.retellings--;
+    }
+    if (this.runner !== r) return;
     this.notify();
     await this.save();
+  }
+
+  private writeGame(r: GameRunner, id: string, kind: "ordinary" | "recovered" = "ordinary"): Promise<boolean> {
+    const seats = groupBy([...r.log.header.seats.values()], (x) => x)
+      // "Script bot for 47 seats, Human (you) for 1 seat": who plays, then how many seats, never "47 Script bot".
+      .map(([k, g]) => `${k} for ${g.length} ${g.length === 1 ? "seat" : "seats"}`)
+      .join(", ");
+    const recovery = kind === "recovered" ? "recovered at " : "";
+    const meta = `Seed ${r.state.seed}, ${recovery}${dateLabel(r.state.turn)}${r.state.ended ? " (ended)" : ""}, ${seats}`;
+    return saveLog(id, meta, r.log.toJsonl());
   }
 
   async save(): Promise<void> {
     const r = this.runner;
     if (r === null || this.readOnly) return;
-    const seats = groupBy([...r.log.header.seats.values()], (x) => x)
-      // "Script bot for 47 seats, Human (you) for 1 seat": who plays, then how many seats, never "47 Script bot".
-      .map(([k, g]) => `${k} for ${g.length} ${g.length === 1 ? "seat" : "seats"}`)
-      .join(", ");
     const turn = r.state.turn;
-    const meta = `Seed ${r.state.seed}, ${dateLabel(turn)}${r.state.ended ? " (ended)" : ""}, ${seats}`;
-    if (await saveLog(this.gameId, meta, r.log.toJsonl())) {
+    if ((await this.writeGame(r, this.gameId)) && this.runner === r) {
       this.savedTurn = turn;
       this.notifySoon();
     }
@@ -610,9 +751,7 @@ export class SessionCore {
         if (m.generation === this.generation) this.page.told(m.index);
         return;
       case "budget":
-        this.settings = { ...this.settings, budgetUsd: this.settings.budgetUsd + m.by };
-        this.notice = null;
-        return this.notify();
+        return this.raiseBudget(m.by);
       case "playOn":
         return this.playOn(m.budgetUsd);
       case "stop":

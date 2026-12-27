@@ -22,6 +22,7 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   });
 
 export class FileExchange implements JsonAsker {
+  readonly fileExchange = true;
   static readonly PollMs = 400;
   static readonly EmptyGraceMs = 5000;
   readonly folder: string;

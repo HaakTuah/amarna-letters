@@ -32,6 +32,8 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
     const req = fn(t.objectStore(store));
     t.oncomplete = () => resolve(req ? req.result : undefined);
     t.onerror = () => reject(t.error);
+    // The commit can fail after every request succeeded, with only an abort event.
+    t.onabort = t.onerror;
   });
 }
 

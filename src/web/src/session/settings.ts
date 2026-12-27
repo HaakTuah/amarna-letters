@@ -208,10 +208,13 @@ export function toConfig(s: GameSettings): GameConfig {
   });
 }
 
-/** The table's own settings a saved log does not keep, carried over from the page when a game is continued. */
-export type TableSettings = Pick<GameSettings, "providers" | "prices" | "pauseFallbackShare" | "bridgeCharacters"> & Partial<Pick<GameSettings, "background">>;
+/** Only the page knows where a game came from and whether the table entered a limit for this continuation. */
+export type TableSettings = Pick<GameSettings, "providers" | "prices" | "pauseFallbackShare" | "bridgeCharacters"> &
+  Partial<Pick<GameSettings, "background" | "budgetUsd" | "simulateApi">> & { savedHere?: boolean };
 
-export function settingsFromHeader(header: LogHeader, table: TableSettings | null = null): GameSettings {
+export function settingsFromHeader(header: LogHeader, table: TableSettings | null = null, continuing = false): GameSettings {
+  const choices = choicesFromHeader(header, table?.providers ?? []);
+  choices.prices = { ...table?.prices };
   const s = withChoices(
     {
       ...newSettings(),
@@ -229,11 +232,14 @@ export function settingsFromHeader(header: LogHeader, table: TableSettings | nul
       capMin: header.config.capMin,
       capMax: header.config.capMax,
       openAge: header.config.openAge,
-      ...(table !== null ? { prices: { ...table.prices }, pauseFallbackShare: table.pauseFallbackShare, bridgeCharacters: [...(table.bridgeCharacters ?? [])], background: table.background ?? false } : {}),
+      ...(table !== null ? { pauseFallbackShare: table.pauseFallbackShare, bridgeCharacters: [...(table.bridgeCharacters ?? [])], background: table.background ?? false } : {}),
     },
-    choicesFromHeader(header, table?.providers ?? []),
+    choices,
   );
-  s.budgetUsd = CostEstimate.suggestedBudget(estimate(s));
+  const saved = choices.spending.limitUsd;
+  if (Number.isFinite(saved) && saved > 0) s.budgetUsd = saved;
+  // A suggestion for an old record is never the table's authorization to spend.
+  else if (!continuing && !s.openAge) s.budgetUsd = CostEstimate.suggestedBudget(estimate(s));
   return s;
 }
 
