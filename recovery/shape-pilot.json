@@ -1,0 +1,128 @@
+{
+  "baseline": "checks/shape-baseline.json",
+  "code": [".", ":!core/"],
+  "tests": [":(glob)**/*.test.*", ":(glob)**/*.spec.*", ":(glob)**/*-test.*", ":(glob)**/test/**", ":(glob)**/tests/**", ":(glob)**/__tests__/**", ":(glob)**/test_*.py", ":(glob)**/*_test.py", ":(glob)**/*Tests.cs", ":(glob)**/*.Tests/**"],
+  "aliases": {"@amarna/llm/node": "src/llm/src/node/index.ts"},
+  "platform": ["node:worker_threads", "worker_threads"],
+  "systems": {
+    "primitives": {
+      "paths": ["src/engine/src/core/"],
+      "domain": "rules",
+      "uses": []
+    },
+    "model": {
+      "paths": ["src/engine/src/model/"],
+      "domain": "saved-data",
+      "uses": ["primitives"]
+    },
+    "resolution": {
+      "paths": ["src/engine/src/rules/", "src/engine/src/turn/"],
+      "domain": "rules",
+      "uses": ["primitives", "model"]
+    },
+    "engine": {
+      "paths": ["src/engine/src/"],
+      "domain": "rules",
+      "uses": ["primitives", "model", "resolution"],
+      "entrance": "src/engine/src/index.ts"
+    },
+    "threads": {
+      "paths": ["src/game/src/threads.ts"],
+      "domain": "rules",
+      "uses": ["engine"],
+      "entrance": "src/game/src/threads.ts"
+    },
+    "seats": {
+      "paths": ["src/game/src/contracts.ts"],
+      "domain": "rules",
+      "uses": ["engine", "threads"],
+      "entrance": "src/game/src/contracts.ts"
+    },
+    "players": {
+      "paths": ["src/game/src/bots/"],
+      "domain": "computer-players",
+      "uses": ["engine", "seats", "threads"],
+      "kinds": {"Script strategies": "src/game/src/bots/"}
+    },
+    "play": {
+      "paths": ["src/game/src/"],
+      "domain": "rules",
+      "uses": ["engine", "seats", "threads", "players"]
+    },
+    "game": {
+      "paths": ["src/game/src/index.ts"],
+      "domain": "rules",
+      "uses": ["play", "players", "seats", "threads"],
+      "entrance": "src/game/src/index.ts"
+    },
+    "providers": {
+      "paths": ["src/llm/src/endpoints.ts"],
+      "domain": "network",
+      "uses": [],
+      "entrance": "src/llm/src/endpoints.ts",
+      "kinds": {"Known providers": "src/llm/src/endpoints.ts"}
+    },
+    "models": {
+      "paths": ["src/llm/src/"],
+      "domain": "network",
+      "uses": ["engine", "game", "providers"],
+      "wraps": ["@anthropic-ai/sdk", "zod"]
+    },
+    "llm": {
+      "paths": ["src/llm/src/index.ts"],
+      "domain": "network",
+      "uses": ["models", "providers"],
+      "entrance": "src/llm/src/index.ts"
+    },
+    "adapter": {
+      "paths": ["src/llm/src/node/"],
+      "domain": "platform",
+      "uses": ["engine", "game", "models"],
+      "entrance": "src/llm/src/node/index.ts"
+    },
+    "batch": {
+      "paths": ["src/batch/src/"],
+      "domain": "platform",
+      "uses": ["engine", "game", "llm", "adapter"],
+      "entrance": "src/batch/src/main.ts"
+    },
+    "storage": {
+      "paths": ["src/web/src/session/storage.ts"],
+      "domain": "storage",
+      "uses": ["llm"],
+      "entrance": "src/web/src/session/storage.ts"
+    },
+    "web": {
+      "paths": ["src/web/src/", "src/web/service-worker.template.js"],
+      "domain": "display",
+      "uses": ["engine", "game", "llm", "storage"],
+      "wraps": ["react", "react-dom"],
+      "kinds": {"Pages": "src/web/src/pages/"}
+    },
+    "tools": {
+      "paths": ["eslint.config.js", "vitest.config.ts", "scripts/", "sim/", "src/web/csp.ts", "src/web/measure.mjs", "src/web/script-game.mjs", "src/web/scrub.mjs", "src/web/season-shots.mjs", "src/web/serve-dist.mjs", "src/web/shots.mjs", "src/web/smoke.mjs", "src/web/soak.mjs", "src/web/vite.config.ts"],
+      "domain": "tools",
+      "uses": ["model", "engine", "game", "providers", "web"]
+    },
+    "engine-tests": {
+      "paths": ["src/engine/test/"],
+      "domain": "tests",
+      "uses": ["engine", "model", "resolution", "players"]
+    },
+    "game-tests": {
+      "paths": ["src/game/test/"],
+      "domain": "tests",
+      "uses": ["engine", "game", "seats", "players", "play", "llm", "models", "adapter", "engine-tests"]
+    },
+    "web-tests": {
+      "paths": ["src/web/test/"],
+      "domain": "tests",
+      "uses": ["engine", "game", "llm", "web", "tools", "engine-tests", "game-tests"]
+    },
+    "batch-tests": {
+      "paths": ["src/batch/test/"],
+      "domain": "tests",
+      "uses": []
+    }
+  }
+}
