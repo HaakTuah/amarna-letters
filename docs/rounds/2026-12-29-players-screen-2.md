@@ -62,6 +62,11 @@ After a web build, `node src/web/first-game.mjs` checks the first game through t
 It checks the quiet line for Egypt before and after two orders are drafted, the return to the same audience,
 and the turn of Arwad before playing to the end.
 
+After adding an envoy or a toll, players looked to the seal for confirmation. The draft now has its
+[own count](../design/62-the-players-screen.md#part-2-the-seal-button-that-knows-what-waits) beside the news.
+The tests compare the count with the orders to submit, including two equal sales and removal down to zero.
+The screen check adds a toll, opens it from Inbox and removes it by keyboard before sealing.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

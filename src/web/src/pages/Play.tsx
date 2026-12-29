@@ -743,7 +743,7 @@ export function Play() {
           {(s.godView || !s.hasHumans) && <FallbackNotice live={live} />}
         </div>
         {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.orders!} onLine={briefLine} />}
-        {request && <SealBar key={aKey ?? draftRef.current!.key} ask={request} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
+        {request && <SealBar key={aKey ?? draftRef.current!.key} ask={request} draft={draft} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
         {other !== null && <button onClick={() => s.setViewAs(other)}>Return to {powerName(other)} to answer</button>}
         <div className="panelbody">
           {panel()}

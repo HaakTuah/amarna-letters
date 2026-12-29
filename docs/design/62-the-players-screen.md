@@ -83,6 +83,12 @@ names whose orders the seal will send, using the active seat's display name. On 
 leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
 table the player switches to the seat whose answer is wanted before seeing its list.
 
+The separate **queued orders** button shows this season's complete unit orders beyond Hold and each entry in
+“This season's other orders”, including repeated entries. It opens that list for removal, or goes straight to a
+unit when only unit orders are queued. It disappears when the last one goes. A queued envoy still awaits the
+seal. The count leaves out standing orders, standing answers, council settings and private notes. This is the
+ruler's own draft, written after the request, so it adds nothing to what a seat is told.
+
 ### What counts
 
 `SealRecord` in `src/engine/src/rules/waiting.ts` compares the ruler's successive views. The opening positions

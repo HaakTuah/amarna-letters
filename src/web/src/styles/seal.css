@@ -6,16 +6,20 @@
     background: var(--paper);
 }
 .seal-bar p {
-    margin: 0 .35rem .35rem;
+    flex: 1;
+    margin: 0 .35rem;
     line-height: 1.3;
     overflow-wrap: anywhere;
     max-height: 3.9em;
     overflow: auto;
 }
 .seal-bar > div { display: flex; align-items: stretch; gap: .4rem; }
+.seal-bar .seal-status { align-items: center; margin-bottom: .35rem; gap: 0; }
+.seal-status button { max-width: 8rem; text-wrap: balance; overflow-wrap: anywhere; }
+.seal-status small { display: block; }
+.seal-bar button, #orders-other button { min-height: max(44px, 2.75rem); }
 .seal-bar button {
     flex: 1 1 auto;
-    min-height: max(44px, 2.75rem);
     padding: .35rem;
     white-space: normal;
     line-height: 1.15;
@@ -37,7 +41,10 @@
 @media (max-height: 560px) {
     .side:has(.seal-bar) .brief { flex: none; max-height: 3rem; padding-block: 0; }
     .seal-bar { padding: .2rem .3rem; }
-    .seal-bar p { margin: 0 .2rem .15rem; font-size: .86rem; max-height: 2.6em; }
+    .seal-bar p { margin: 0 .2rem; font-size: .86rem; max-height: 2.6em; }
+    .seal-bar .seal-status { margin-bottom: .15rem; }
+    .seal-status:has(button) p { max-height: 3.9em; }
+    .seal-status button { max-width: 7rem; }
     .seal-bar button { padding: .15rem; font-size: .9rem; }
     .seal-bar > div { gap: .2rem; }
 }

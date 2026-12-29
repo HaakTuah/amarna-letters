@@ -48,8 +48,9 @@ rumours, which can be late, shaded or false. Each season:
 6. **Reports.** News of the season reaches each court the next season.
 
 When it is your turn, **Next** (N) takes you through what has changed since your last seal. A visiting envoy
-waits for an answer at the audience. When orders open, **Seal** (Enter) sends them from any panel. You can seal
-without giving a single new order. Where sleep is enabled, **Seal and sleep** lets the seasons pass until you wake.
+waits for an answer at the audience. When orders open, the **queued orders** count takes you back to what you
+added this season. **Seal** (Enter) sends your orders from any panel. You can seal without giving a single new
+order. Where sleep is enabled, **Seal and sleep** lets the seasons pass until you wake.
 
 Every power and every person ends on one scoreboard, and the highest score wins. Any season may be the last: the end
 grows likelier every year, and nobody can read when it comes.
