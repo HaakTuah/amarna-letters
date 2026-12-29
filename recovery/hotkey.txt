@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {realpathSync,statSync,readFileSync} from 'node:fs'
+import {resolve,sep} from 'node:path'
+import {createRequire} from 'node:module'
+const [dist,workspace='.',captures]=process.argv.slice(2)
+const base=realpathSync(dist)
+const sha=x=>createHash('sha256').update(x).digest('hex')
+assert.equal(sha(readFileSync(resolve(base,'index.html'))),'ea9b1a0a32057a7b59b9e97cb53598f4e5c729d48e4c7f9bf5979d3f08bc68bf')
+const {chromium}=createRequire(resolve(workspace,'package.json'))('playwright')
+const origin='https://offline.invalid',marker='Cedar gate 731',viewport={width:1064,height:716}
+const browser=await chromium.launch({args:['--mute-audio','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+let external=0,sockets=0,audio=0,errors=0,dialogs=0,baseline
+async function serve(route){
+  const r=route.request(),u=new URL(r.url())
+  if(u.origin!==origin || r.method()!=='GET'){external++;return route.abort()}
+  if(r.resourceType()==='media'||/\/audio\/|\.(?:mp3|opus|wav|ogg|aac|flac|m4a|webm)$/i.test(u.pathname)){audio++;return route.abort()}
+  const file=resolve(base,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)))
+  if(!file.startsWith(base+sep)||!statSync(file,{throwIfNoEntry:false})?.isFile()||!realpathSync(file).startsWith(base+sep))return route.abort()
+  return route.fulfill({path:file})
+}
+async function exercise(mode){
+  const context=await browser.newContext({viewport,serviceWorkers:'block',acceptDownloads:false})
+  try{
+    await context.route('**/*',serve)
+    await context.routeWebSocket('**/*',ws=>{sockets++;return ws.close()})
+    const p=await context.newPage()
+    p.setDefaultTimeout(12000)
+    p.on('pageerror',()=>errors++)
+    p.on('dialog',d=>{dialogs++;return d.dismiss()})
+    await p.goto(origin)
+    const button=name=>p.getByRole('button',{name,exact:true}), press=k=>p.keyboard.press(k)
+    if(mode==='remap'){
+      await p.getByRole('link',{name:'Keys',exact:true}).click()
+      const row=p.locator('tr').filter({hasText:"Seal your season's orders"})
+      await row.getByText('Change',{exact:true}).click()
+      await row.getByText(/press a key/).waitFor()
+      await press('q')
+      assert.equal(await row.locator('kbd').innerText(),'Q')
+      await p.getByRole('link',{name:'New game',exact:true}).click()
+    }
+    await p.getByRole('radio',{name:/^The first game/i}).click()
+    const free=p.getByRole('radio',{name:/^Free:/i})
+    await free.click()
+    await p.locator('label.field').filter({hasText:'Your seat'}).locator('select').selectOption('Hatti')
+    await p.locator('summary').filter({hasText:'Customize the table'}).click()
+    await p.getByLabel('Seed',{exact:true}).fill('1')
+    assert.equal(await free.getAttribute('aria-checked'),'true')
+    assert(await p.getByLabel(/Sleeping seats for model/).isChecked())
+    assert.equal(await p.locator('input[type=password]').count(),0)
+    await button('Begin the age').click()
+    const heading=p.locator('.orders h3').first()
+    await heading.waitFor({timeout:30000})
+    const first=await heading.innerText()
+    const [worker]=p.workers()
+    // Observe Hatti submissions on receipt only. No access to saves or other seats.
+    const receipt=await worker.evaluateHandle(()=>{
+      const rows=[]
+      self.addEventListener('message',({data:d})=>{
+        if(d.type!=='orders'||d.power!=='Hatti')return
+        const {orders,stayAwake,notes}=JSON.parse(d.json)
+        rows.push({orders,stayAwake,notes})
+      })
+      return rows
+    })
+    const read=()=>receipt.evaluate(xs=>xs.slice())
+    const troop=p.locator('#orders-troops .unitrow').filter({hasText:'Army Hattusa'}).locator('select')
+    const notes=p.locator('.orders .field').filter({hasText:'Private notes'}).locator('textarea')
+    const seal=button('Seal the orders for this season')
+    const inbox=async()=>{await press('F6');await p.getByText("Hatti's court",{exact:true}).waitFor()}
+    const body=async()=>{await p.locator('.ghead .date').click();assert.equal(await p.evaluate(()=>document.activeElement.tagName),'BODY')}
+    const snapshot=async(name,snap=false)=>{
+      const view=await p.evaluate(()=>{
+        const val=s=>document.querySelector(s)?.innerText
+        return [val('.ghead .date'),val('.phase'),val('.tabs .on'),val('.tabs .alert'),val('.panelbody h3'),document.activeElement.tagName,val('.notices')]
+      })
+      console.log(mode,name,JSON.stringify(view),(await read()).length)
+      if(snap&&captures)await p.screenshot({path:resolve(captures,mode+'-'+name+'.png')})
+    }
+    const retained=async()=>{
+      await button('Your orders').click()
+      assert.equal(await heading.innerText(),first)
+      assert.deepEqual(await troop.evaluateAll(xs=>xs.map(x=>x.value)),['support','nesa',''])
+      assert.equal(await notes.inputValue(),marker)
+      assert.equal((await read()).length,0)
+    }
+    await troop.first().selectOption('support')
+    await troop.nth(1).selectOption('nesa')
+    await troop.nth(2).waitFor()
+    if(mode==='inbox'){await troop.nth(2).scrollIntoViewIfNeeded();await snapshot('draft',true)}
+    await notes.fill(marker)
+    console.log(mode,await seal.getAttribute('title'))
+    if(mode==='controls'){
+      await press('Enter')
+      assert.equal(await notes.inputValue(),marker+'\n')
+      await notes.fill(marker)
+      await button('Your orders').click()
+      await inbox()
+      await snapshot('button',true)
+      await press('Enter')
+      await heading.waitFor()
+      await snapshot('returned')
+      await retained()
+      await body()
+      await inbox()
+      await p.getByLabel('Earlier seasons').click()
+      await snapshot('checkbox')
+      await press('Enter')
+      await snapshot('input')
+      await retained()
+    }
+    if(['inbox','remap'].includes(mode)){
+      await body()
+      await inbox()
+      assert.equal(await p.evaluate(()=>document.activeElement.tagName),'BODY')
+      if(mode==='remap'){
+        await press('Enter')
+        await snapshot('unbound')
+        await retained()
+        await body()
+        await inbox()
+      }
+    }
+    if(mode==='controls')await body()
+    if(['sleep','seal'].includes(mode))await seal.scrollIntoViewIfNeeded()
+    await snapshot('before',mode!=='remap')
+    if(mode==='sleep')await button('Seal and sleep until something concerns me').click()
+    else if(mode==='seal')await seal.click()
+    else if(mode==='inbox')await p.keyboard.down('Enter')
+    else await press(mode==='remap'?'q':'Enter')
+    await p.waitForFunction(initial=>document.querySelector('.tabs .on')?.innerText==='Audience!'||
+      (document.querySelector('.orders h3')&&document.querySelector('.orders h3').innerText!==initial)||
+      document.querySelector('.notices')?.innerText.includes('sleeps'),first,{timeout:30000})
+    await snapshot('after',true)
+    const received=await read()
+    assert.equal(received.length,1)
+    const input=received[0]
+    assert.equal(input.notes,marker)
+    assert.equal(input.stayAwake,mode!=='sleep')
+    assert.deepEqual(input.orders.filter(o=>o.type!=='hold'),[{type:'support',unit:'hattusa',supported:'nesa'}])
+    const signature=sha(JSON.stringify(input.orders))
+    console.log(mode,input.orders.length,input.stayAwake,signature)
+    baseline??=signature
+    assert.equal(signature,baseline)
+    if(mode==='inbox'){
+      await p.keyboard.down('Enter')
+      await p.keyboard.up('Enter')
+      await snapshot('repeat')
+      assert.equal((await read()).length,1)
+      if(await button('Audience!').isVisible()){
+        await press('Enter')
+        await snapshot('fresh',true)
+        assert.equal((await read()).length,1)
+      }
+    }
+  }catch(e){if(captures)await context.pages()[0]?.screenshot({path:resolve(captures,mode+'-interrupted.png')});throw e}finally{await context.close()}
+}
+try{
+  console.log(browser.version())
+  for(const mode of ['inbox','controls','seal','sleep','remap'])await exercise(mode)
+}finally{
+  await browser.close()
+  console.log({external,sockets,audio,errors,dialogs})
+}
+assert.equal(external+sockets+errors+dialogs,0)
