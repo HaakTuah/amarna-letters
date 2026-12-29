@@ -1,0 +1,217 @@
+// Item 18b, "The seal button knows what waits". Play the first game through the screen alone.
+// After building src/web, run node src/web/first-game.mjs [dist directory] [picture directory].
+import assert from "node:assert/strict";
+import { readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join, relative, resolve, sep } from "node:path";
+import { dist } from "./serve-dist.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const site = resolve(process.argv[2] ?? dist);
+const pictures = process.argv[3];
+const origin = "https://offline.invalid";
+const files = new Map();
+for (const entry of await readdir(site, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const path = join(entry.parentPath, entry.name);
+  files.set("/" + relative(site, path).split(sep).join("/"), path);
+}
+
+async function offline(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const path = files.get(url.pathname === "/" ? "/index.html" : url.pathname);
+  if (url.origin !== origin || request.method() !== "GET" || !path || request.resourceType() === "media" || url.pathname.startsWith("/audio/"))
+    return route.abort();
+  await route.fulfill({ path });
+}
+
+const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+const seal = (page) => button(page, "Seal the orders for this season");
+const bar = (page) => page.locator(".seal-bar");
+
+async function open(page, seat, seed) {
+  await page.goto(origin);
+  await page.getByLabel("Your seat").selectOption(seat);
+  const customize = page.getByText("Customize the table", { exact: true });
+  await customize.click();
+  await page.getByLabel("Seed", { exact: true }).fill(String(seed));
+  await customize.click();
+  assert(await page.getByRole("radio", { name: /^The first game/, checked: true }).isVisible(), "Expected the first game");
+  assert(await page.getByRole("radio", { name: /^Free:/, checked: true }).isVisible(), "Expected Free");
+  await button(page, "Begin the age").click();
+  await page.locator(".orders").waitFor();
+  await page.keyboard.press("3"); // Fast, while still stopping for every decision.
+}
+
+async function shot(page, name) {
+  if (pictures) await page.screenshot({ path: join(pictures, name + ".png") });
+}
+
+// Playwright would scroll an offscreen button into view before clicking it. Test its actual position first.
+async function reachable(control) {
+  assert(await control.isVisible(), `Missing ${control}`);
+  const issue = await control.evaluate((el) => {
+    const { top, bottom, left, right, width, height } = el.getBoundingClientRect();
+    if (top < 0 || left < 0 || bottom > innerHeight || right > innerWidth)
+      return `outside the viewport at (${Math.round(left)}, ${Math.round(top)})`;
+    const size = matchMedia("(pointer: coarse)").matches ? 44 : 24;
+    if (width < size || height < size) return `smaller than ${size}px`;
+    for (const x of [left + 3, left + width / 2, right - 3])
+      for (const y of [top + 3, top + height / 2, bottom - 3])
+        if (!el.contains(document.elementFromPoint(x, y))) return "covered or clipped";
+    return "";
+  });
+  assert(!issue, `${control} ${issue}`);
+}
+
+const next = (page) => bar(page).getByRole("button", { name: /^(Next of |0 waiting)/ });
+const date = (page) => page.locator(".when .date");
+const tab = (page, name) => button(page.locator(".tabs"), name);
+const winner = (page) => page.locator(".ending .long:visible, .ending .short:visible").filter({ hasText: /winner:? .+/i });
+
+async function checkBar(page) {
+  await reachable(seal(page));
+  assert(await seal(page).isEnabled());
+  await reachable(button(bar(page), "Seal and sleep until something concerns me"));
+  await reachable(next(page));
+}
+
+// The worker can bring another envoy before returning to orders. Wait for a fresh decision or the actual ending.
+async function submit(page, control) {
+  const old = await bar(page).elementHandle();
+  await control.click();
+  await page.waitForFunction((previous) => !previous.isConnected, old);
+  await old.dispose();
+  await bar(page).or(winner(page)).waitFor();
+}
+
+async function audience(page) {
+  const heading = page.getByRole("heading", { name: /^An envoy of .+ before your throne/ });
+  const title = await heading.innerText();
+  const court = title.match(/^An envoy of (.+) before your throne/)[1];
+  assert.equal(await tab(page, "Audience!").count(), 0);
+  await tab(page, "Season").click();
+  assert(!(await heading.isVisible()));
+  assert.equal(await seal(page).count(), 0);
+  await reachable(next(page));
+  assert((await next(page).getAttribute("aria-label")).includes(`envoy of ${court}`));
+  await next(page).click();
+  await heading.and(page.locator(":focus")).waitFor();
+  assert.equal(await heading.innerText(), title);
+}
+
+// Egypt faces an envoy and a border incursion. Add two orders whose expiry should also be shown.
+async function orders(page, name) {
+  await checkBar(page);
+  assert(await button(bar(page), "0 waiting").isDisabled());
+  for (const [from, to] of [["Akhetaten", "Men-nefer"], ["Men-nefer", "Akhetaten"]]) {
+    const unit = page.locator("#orders-troops .unitrow").filter({ hasText: "Army " + from }).locator("select");
+    await unit.first().selectOption({ label: "Support" });
+    await unit.nth(1).selectOption({ label: "Egypt A " + to });
+  }
+  const body = page.locator(".panelbody");
+  await body.locator(".orders button").last().scrollIntoViewIfNeeded();
+  assert(await body.evaluate((el) => el.scrollTop > 0));
+  await checkBar(page);
+  await tab(page, "Season").click();
+  await checkBar(page);
+  await submit(page, seal(page));
+  await audience(page);
+  await answerEnvoys(page);
+  await checkBar(page);
+  await shot(page, name + "-waiting");
+  await cycle(page, name);
+}
+
+// End each audience with the form's default answer.
+async function answerEnvoys(page) {
+  for (let n = 0; !await winner(page).isVisible() && !await seal(page).isVisible(); n++) {
+    assert(n < 100, "No return from audiences");
+    await submit(page, button(page, "Answer"));
+  }
+}
+
+async function cycle(page, name) {
+  const before = await date(page).innerText();
+  const threat = "This season · Army of Seir seen at Hazzatu.";
+  const orders = ["Men-nefer", "Akhetaten"].map((place) => `Last season · Your army at ${place} finished its support order.`);
+  await tab(page, "Inbox").click();
+  for (const [i, text] of [threat, ...orders, threat].entries()) {
+    await checkBar(page);
+    const n = next(page);
+    assert.equal(await n.getAttribute("aria-label"), "Next of 3 waiting · " + text);
+    await n.click();
+    const target = page.locator(".panelbody :focus");
+    await target.waitFor();
+    assert.equal(await bar(page).locator("p").innerText(), `${1 + i % 3} of 3 · ${text}`);
+    assert.equal(await date(page).innerText(), before);
+    if (text === threat) {
+      assert.equal(await target.locator("h3").first().innerText(), "Troops");
+      const town = page.locator(".mapview .plabel:not(.off)").filter({ hasText: /^Hazzatu$/ });
+      await town.waitFor();
+    } else {
+      const place = text.match(/army at (.+) finished/)[1];
+      assert((await target.locator("span").first().innerText()).includes("Army " + place));
+    }
+    const order = target.locator("select").first();
+    await order.waitFor();
+    assert(await order.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), "The next order is out of reach");
+    if (i === 1) await shot(page, name + "-next");
+  }
+  await checkBar(page);
+  await seal(page).click();
+  await date(page).filter({ hasNotText: before }).waitFor();
+}
+
+// A small seat and a short age exercise every turn without changing the ending settings.
+async function finish(page, name) {
+  await open(page, "Arwad", 3);
+  let sealed = 0;
+  while (!await winner(page).isVisible()) {
+    await checkBar(page);
+    const before = await date(page).innerText();
+    await submit(page, seal(page));
+    ++sealed;
+    await answerEnvoys(page);
+    if (!await winner(page).isVisible()) assert.notEqual(await date(page).innerText(), before);
+    assert(sealed <= 32, "The first game went past its cap");
+  }
+  assert.equal(await bar(page).count(), 0);
+  await shot(page, name + "-ending");
+  console.log(`${name}: first game ended after ${sealed} seals`);
+}
+
+const browser = await chromium.launch({ args: ["--mute-audio"] });
+try {
+  for (const [name, viewport, colorScheme] of [
+    ["desktop", { width: 1366, height: 921 }, "light"],
+    ["phone", { width: 390, height: 844 }, "dark"],
+  ]) {
+    const phone = name === "phone";
+    const context = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone, colorScheme, serviceWorkers: "block" });
+    try {
+      await context.route("**/*", offline);
+      await context.routeWebSocket("**/*", (socket) => socket.close());
+      const page = await context.newPage();
+      page.setDefaultTimeout(120000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.name));
+      await open(page, "Egypt", 76546);
+      await shot(page, name + "-opening");
+      await orders(page, name);
+      await finish(page, name);
+      assert.deepEqual(errors, []);
+    } catch (error) {
+      process.exitCode = 1;
+      console.error(`${name}: ${error.message.split("\n").slice(0, 3).join(" ")}`);
+    } finally {
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+}
