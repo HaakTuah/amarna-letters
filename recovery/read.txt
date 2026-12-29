@@ -1,0 +1,102 @@
+"""Read only pinned public TSVs. Supply local Git stores for the two dates."""
+import csv
+import subprocess
+import sys
+from statistics import mean
+
+if not __debug__ or len(sys.argv) != 3:
+    raise SystemExit("Use python3 -I -S -B read.txt DEC27_STORE DEC29_STORE")
+old = sys.argv[1], "3213af33de7e78f97fc84c99093c9843452b6480"
+early = sys.argv[1], "2bc5c5ee75b75aac543f752f5fd740b0cb8f05c8"
+new = sys.argv[2], "e0df96c0a9109ab815bc42351a66ab7067ad1314"
+
+
+def rows(source, name):
+    repo, rev = source
+    table = subprocess.check_output(["git", "-C", repo, "--no-replace-objects", "--no-lazy-fetch",
+                                     "cat-file", "blob", rev + ":recovery/" + name + ".tsv"])
+    return list(csv.DictReader(table.decode().splitlines(), delimiter="\t"))
+
+
+def key(r):
+    return r["id"], r["attempt"]
+
+
+def counts(data):
+    return [sum(int(r[k]) for r in data) for k in ("passed", "failed", "skipped")]
+
+
+totals, groups, files = {}, {}, {}
+for source in old, new:
+    for t in rows(source, "totals"):
+        i = t["id"]
+        if i in totals:
+            assert t["tested_tree"] == totals[i]["tested_tree"]
+        totals[i] = t
+    for g in rows(source, "groups"):
+        assert key(g) not in groups
+        groups[key(g)] = g
+    for f in rows(source, "files"):
+        g = groups[key(f)]
+        if g["role"] == "control":
+            assert key(f) == ("1091", "decision.1")
+            continue
+        assert g["role"] == "suite"
+        paths = files.setdefault(f["id"], {})
+        assert f["path"] not in paths
+        paths[f["path"]] = f
+
+for i, t in totals.items():
+    assert len(files[i]) == int(t["observed_files"])
+    assert counts(files[i].values()) == counts([t])
+partial = {i for i, t in totals.items() if t["observed_files"] != t["planned_files"]}
+assert partial == {"1100"}
+del files["1100"]
+targets = ["src/game/test/" + s + ".test.ts" for s in ("runner", "who-decides", "preset")]
+common = set.intersection(*(set(v) for v in files.values()))
+long = [{p for p, f in v.items() if not f["attempt"].startswith("short.")} for v in files.values()]
+assert all(s == long[0] for s in long) and set(targets) <= long[0]
+ms = {i: {p: int(f["file_ms"]) for p, f in v.items()} for i, v in files.items()}
+assert len(files) == 15 and len(common) == 228 and len(long[0]) == 42
+for i, v in ms.items():
+    print(i, len(v), sum(v.values()), *(v[p] for p in targets))
+for label, scope in [("all", None), ("common", common), ("long", long[0])]:
+    den = [sum(v[p] for p in (v if scope is None else scope)) for v in ms.values()]
+    nums = [[v[p] for v in ms.values()] for p in targets]
+    print(label, sum(map(len, ms.values())) if scope is None else len(scope)*len(ms), sum(den))
+    for name, values in zip(targets + ["three"], nums + [list(map(sum, zip(*nums)))]):
+        print(name, sum(values), "pooled %.2f%% mean %.2f%%" %
+              (100 * sum(values) / sum(den), mean(100*x/y for x, y in zip(values, den))))
+for i, j in [("1077", "1074"), ("1085", "1095")]:
+    others = long[0].difference(targets)
+    print(i, "longer than", j, sum(ms[i][p] > ms[j][p] for p in others), "of", len(others))
+
+for obs in rows(early, "observations"):
+    if obs["role"] == "suite":
+        assert obs["report_sha256"] == groups[key(obs)]["report_sha256"]
+        assert files[obs["id"]][obs["path"]]["attempt"] == obs["attempt"]
+title = "Script games finish and replay exactly"
+cases = {}
+for c in rows(early, "cases") + rows(new, "cases"):
+    if c["path"] != targets[0] or c["id"] not in files:
+        continue
+    i = c["id"]
+    assert key(c) == key(files[i][targets[0]])
+    batch = cases.setdefault(i, {})
+    assert c["case_title"] not in batch
+    batch[c["case_title"]] = c
+assert set(files).difference(cases) == {"1074", "1095", "1096"}
+for i, batch in cases.items():
+    assert len(batch) == 7 and batch.keys() == cases["H"].keys()
+    assert all(c["outcome"] == "passed" for k, c in batch.items() if k != title)
+    assert batch[title]["limit_ms"] == "600000"
+    x = int(batch[title]["elapsed_ms"])
+    y = sum(int(c["elapsed_ms"]) for k, c in batch.items() if k != title)
+    print(i, batch[title]["outcome"], x, y, "%.2f%%" % (100*x/(x+y)))
+
+failures = [(i, p) for i, v in files.items() for p, f in v.items() if int(f["failed"])]
+assert sum(counts(v.values())[1] for v in files.values()) == len(failures) == 5
+for i, p in failures:
+    c, = [r for r in rows(early if i in {"1110", "1091"} else new, "cases")
+          if r["path"] == p and key(r) == key(files[i][p]) and r["outcome"] == "timeout"]
+    print(i, p, c["elapsed_ms"], "limit", c["limit_ms"], "file", ms[i][p])

@@ -1,0 +1,53 @@
+"""Synthetic checkpoint experiment only. The caller supplies the clock and operations."""
+steps = [(seed, op) for seed in range(1, 6)
+         for op in ("playGame", "replayMatches", "turns", "winners")]
+
+
+def observe(clock, operation, marks):
+    marks.append(clock())  # handler entry
+    for step in steps:
+        operation(step)
+        marks.append(clock())  # only on successful return
+
+
+def report(snapshot):
+    if not snapshot:
+        return "unknown"
+    done = len(snapshot) - 1
+    return steps[done] if done < len(steps) else "all recorded"
+
+
+if not __debug__:
+    raise SystemExit("Run with assertions enabled")
+assert report(()) == "unknown"
+for n in range(len(steps)):
+    marks, calls = [], []
+    failure = ValueError("synthetic failure")
+
+    def stop(step):
+        calls.append(step)
+        if len(calls) == n + 1:
+            raise failure
+
+    try:
+        observe(iter(range(21)).__next__, stop, marks)
+    except ValueError as e:
+        assert e is failure
+    else:
+        raise AssertionError("lost exception")
+    assert calls == steps[:n+1] and report(marks) == steps[n]
+
+marks, snapshots, calls = [], [], []
+
+
+def pending(step):
+    calls.append(step)
+    if step == (3, "playGame"):
+        snapshots.append(tuple(marks))  # simulated observation during an operation
+
+
+observe(iter([0] + [k * 31_000 for k in range(1, 21)]).__next__, pending, marks)
+assert calls == steps and report(snapshots[0]) == (3, "playGame")
+assert marks[-1] == 620_000 and report(marks) == "all recorded"
+print("20 exception positions preserved. At snapshot:", report(snapshots[0]))
+print("Later:", report(marks), "after", marks[-1], "synthetic ms. No verdict inferred.")
