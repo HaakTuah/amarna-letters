@@ -1,0 +1,266 @@
+// Exercise closed Troops menus and shipping conflicts in a real, unsealed Free draft.
+import assert from 'node:assert/strict'
+import {lstatSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {resolve, sep} from 'node:path'
+import {chromium} from 'playwright'
+
+const root=resolve(process.argv[2])
+assert.equal(realpathSync(root),root)
+const origin='https://offline.invalid'
+const screens=process.env.SCREENS
+const problems=[]
+const cases=[[1440,960],[320,568,true],[390,844,true],[568,320,true],[844,390,true],[1064,716],[720,480,false,2]]
+function local(dir,name) {
+  assert(/^[\w./-]+\.(html|css|js|woff2?|png|jpg|svg|ico|webp|json|webmanifest)$/i.test(name))
+  let file=dir
+  for(const part of name.split('/')){
+    assert(part && part!=='.' && part!=='..')
+    file=resolve(file,part)
+    assert(file.startsWith(dir+sep) && !lstatSync(file).isSymbolicLink())
+  }
+  assert(realpathSync(file)===file && lstatSync(file).isFile())
+  return file
+}
+const tmp=mkdtempSync(resolve(realpathSync(tmpdir()),'labels-'))
+const fixture=resolve(tmp,'site')
+mkdirSync(fixture)
+writeFileSync(resolve(tmp,'outside.js'),'')
+symlinkSync('../outside.js',resolve(fixture,'file.js'))
+symlinkSync('..',resolve(fixture,'folder'))
+try {
+  for(const name of ['file.js','folder/outside.js','../outside.js','/outside.js','folder//outside.js'])
+    assert.throws(()=>local(fixture,name),assert.AssertionError)
+}finally{
+  for(const path of ['file.js','folder','../outside.js'])unlinkSync(resolve(fixture,path))
+  rmdirSync(fixture)
+  rmdirSync(tmp)
+}
+const browser=await chromium.launch({headless:true,
+  args:['--host-resolver-rules=MAP * ~NOTFOUND','--mute-audio','--disable-background-networking']})
+async function play(width,height,touch=false,scale=1){
+  const id=width+'x'+height
+  const check=(ok,note)=>{if(!ok)problems.push(id+' '+note)}
+  const context=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,
+    viewport:{width,height},deviceScaleFactor:scale,hasTouch:touch,isMobile:touch,
+    reducedMotion:'reduce',locale:'en-GB'})
+  try {
+    let workers=0,workerScripts=0
+    await context.routeWebSocket('**/*',ws=>{check(false,'WebSocket');return ws.close()})
+    await context.route('**/*',async route=>{
+      try{
+        const request=route.request(),u=new URL(request.url())
+        assert(u.origin===origin && u.protocol==='https:' && !u.username && !u.password && request.method()==='GET')
+        const name=u.pathname==='/'?'index.html':decodeURIComponent(u.pathname.slice(1))
+        if(request.resourceType()==='media'||/(^|\/)audio\/|\.(mp3|mp4|ogg|m4a|webm|flac|wav|opus|aac)$/i.test(name))return await route.abort()
+        assert(!/worker/i.test(request.headers()['sec-fetch-dest']||''))
+        assert(!/worker/i.test(request.resourceType()))
+        if(/worker/i.test(name))assert(/^assets\/worker-[\w-]+\.js$/.test(name) && ++workerScripts===1)
+        return await route.fulfill({path:local(root,name)})
+      }catch{
+        check(false,'rejected request')
+        return route.abort().catch(()=>{})
+      }
+    })
+    const page=await context.newPage()
+    page.setDefaultTimeout(30000)
+    page.on('pageerror',()=>check(false,'page error'))
+    page.on('worker',worker=>{
+      if(!worker.url().startsWith('blob:'+origin+'/')||++workers>1){
+        check(false,'unexpected worker')
+        void context.close()
+      }
+    })
+    await page.goto(origin)
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const click=el=>touch?el.tap():el.click()
+    async function choose(menu,value){
+      const options=await menu.locator('option').evaluateAll(list=>list.map(o=>o.value))
+      const index=options.indexOf(value)
+      assert(index>=0,'Missing option '+value)
+      const last=options.length-1
+      const end=index>last/2 && last>8
+      await menu.press(end?'End':'Home')
+      for(let n=0;n<(end?last-index:index);n++)await menu.press(end?'ArrowUp':'ArrowDown')
+      assert.equal(await menu.inputValue(),value)
+    }
+    await click(page.getByRole('radio',{name:/^The first game/}))
+    await click(page.getByRole('radio',{name:/^Free/}))
+    await choose(page.getByLabel('Your seat'),'Ugarit')
+    await click(page.getByText('Customize the table',{exact:true}))
+    const seed=page.getByLabel('Seed',{exact:true})
+    await seed.press('Control+a')
+    await seed.press('7')
+    assert.equal(await seed.inputValue(),'7')
+    await click(button('Begin the age'))
+    const troops=page.locator('#orders-troops')
+    for(let i=0;i<15;i++){
+      const answer=button('Answer')
+      await troops.or(answer).first().waitFor()
+      if(await troops.isVisible())break
+      const old=await answer.elementHandle()
+      await click(answer)
+      await old.waitForElementState('hidden')
+    }
+    await troops.waitFor()
+    assert.equal(workers,1)
+    assert.equal(workerScripts,1)
+    const fleet=troops.locator('.unitrow').filter({hasText:/Fleet /})
+    const army=troops.locator('.unitrow').filter({hasText:/Army /})
+    const action=fleet.locator('select').first(),land=army.locator('select').first()
+    const other=page.locator('.section').filter({hasText:"This season's other orders"})
+    const preview=other.locator('.row small')
+    const row=page.locator('#orders-treasury .row').filter({has:page.locator('option[value=shipDeliver]')})
+    const fields=row.locator('select'),add=row.getByRole('button',{name:'Add',exact:true})
+    const remove=other.getByRole('button',{name:'Remove',exact:true})
+    const shot=async(name,target)=>{
+      if(!screens||['removed','retained','reopened','rotated-back'].includes(name))return
+      await target.scrollIntoViewIfNeeded()
+      writeFileSync(resolve(screens,id+'-'+name+'.png'),await page.screenshot(),{flag:'wx'})
+    }
+    const widths={}
+    async function audit(name,wanted,warning=false){
+      assert.equal(await action.locator('option:checked').innerText(),wanted)
+      assert.equal(await preview.locator('strong').count(),Number(warning))
+      if(warning)check(/Arwada\. The fleet in Ugarit waters has more than one order\./.test(await preview.innerText()),name+' punctuation')
+      const result=await troops.evaluate(section=>{
+        const font=new OffscreenCanvas(1,1).getContext('2d')
+        const rows=[...section.querySelectorAll('.unitrow')]
+        const menus=[...section.querySelectorAll('select')].map(el=>{
+          const style=getComputedStyle(el), box=el.getBoundingClientRect()
+          font.font=style.font
+          const label=el.selectedOptions[0].label
+          const need=Math.ceil(font.measureText(label).width+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+22)
+          const longest=Math.ceil(Math.max(...[...el.options].map(o=>font.measureText(o.label).width))+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+22)
+          return {label,need,longest,w:Math.round(box.width),h:Math.round(box.height)}
+        })
+        return {menus,doc:document.documentElement.scrollWidth-innerWidth,
+          offset:section.closest('.panelbody').scrollLeft,panel:section.closest('.panelbody').clientHeight,width:section.clientWidth,
+          over:[section,...rows,...section.querySelectorAll('.row')].some(el=>el.scrollWidth>el.clientWidth+1)}
+      })
+      check(result.doc<=0&&!result.over&&result.offset===0,name+' overflow '+JSON.stringify(result))
+      for(const {label,need,longest,w,h} of result.menus){
+        widths[label]=w
+        check(longest<=w+1,name+' '+label+' longest available requires '+longest+' vs '+w)
+        check(w>=need,name+' '+label+' requires '+need+' vs '+w)
+        check(w>=(touch?44:24)&&h>=(touch?44:24),name+' '+label+' hit '+w+'x'+h)
+      }
+      if(name==='default')console.log(id,'panel',result.width,result.panel,'touch',touch)
+      await shot(name,name.startsWith('army')?land:action)
+    }
+    await audit('default','Hold unless assigned')
+    await choose(land,'hold')
+    await page.keyboard.press('Tab')
+    assert(await action.evaluate(el=>document.activeElement===el))
+    async function ship(){
+      await choose(fields.first(),'shipTrade')
+      await choose(fields.nth(1),'ugarit')
+      await choose(fields.nth(2),'arwad')
+      const measures=row.getByPlaceholder('measures')
+      await measures.press('Control+a')
+      await measures.pressSequentially('10')
+      await click(add)
+    }
+    await ship()
+    assert.equal(await preview.count(),1)
+    await audit('cargo','Ship cargo')
+    if(width===568){
+      const map=page.locator('.mapview'),camera=page.locator('.mapzoom')
+      const measure=async()=>({box:await map.boundingBox(),transform:await camera.evaluate(el=>getComputedStyle(el).transform)})
+      const start=await measure()
+      for(let i=0;i<2;i++){
+        await click(button('Inbox'))
+        await troops.waitFor({state:'hidden'})
+        assert.deepEqual(await measure(),start)
+        await click(button('Your orders'))
+        await troops.waitFor()
+        assert.deepEqual(await measure(),start)
+      }
+      console.log('map bounds and transform stable while switching tabs',start.box.width)
+      await audit('reopened','Ship cargo')
+      await page.setViewportSize({width:height,height:width})
+      await click(button('Enlarge the panel'))
+      await audit('rotated','Ship cargo')
+      await click(button('Show the map'))
+      await page.setViewportSize({width,height})
+      await audit('rotated-back','Ship cargo')
+      assert.equal((await measure()).box.width,start.box.width)
+      const waters=page.locator('.sea-hit[data-province="ugaritwaters"]')
+      const sea=await waters.boundingBox()
+      await page.mouse.move(sea.x+sea.width/2,sea.y+sea.height/2)
+      await page.mouse.wheel(0,-1800)
+      await page.locator('.mapview[data-zoom="24.00"]').waitFor()
+      const fleetMarker=page.locator('.map-upper .unit[data-province="ugaritwaters"] .tok-bg')
+      await fleetMarker.waitFor()
+      const marker=await fleetMarker.boundingBox()
+      const dx=start.box.width/2-marker.x-marker.width/2, dy=height/2-marker.y-marker.height/2
+      if(Math.abs(dx)>start.box.width/3 || Math.abs(dy)>height/3){
+        await page.mouse.move(start.box.width/2-dx/2,height/2-dy/2)
+        await page.mouse.down()
+        await page.mouse.move(start.box.width/2+dx/2,height/2+dy/2,{steps:15})
+        await page.mouse.up()
+      }
+      const onMap=await fleetMarker.boundingBox()
+      console.log('marker bounds',onMap)
+      assert(onMap.x>=0&&onMap.y>=0&&onMap.x+onMap.width<=start.box.width&&onMap.y+onMap.height<=height)
+      await shot('zoom',action)
+      await fleetMarker.tap({timeout:5000})
+      await audit('selected','Ship cargo')
+      await fleetMarker.tap({timeout:5000})
+      await audit('map-hold','Hold',true)
+      await choose(action,'default')
+      assert.equal(await preview.locator('strong').count(),0)
+    }
+    await click(remove)
+    await audit('removed','Hold unless assigned')
+    await choose(action,'hold')
+    await ship()
+    await audit('hold','Hold',true)
+    await shot('conflict',preview)
+    await click(remove)
+    await audit('retained','Hold')
+    await choose(action,'default')
+    for(const [kind,unit,target] of [['fleet',fleet,'enkomiwaters'],['army',army,null]]){
+      const selects=unit.locator('select'),menu=selects.first()
+      const tab=async n=>{
+        await page.keyboard.press('Tab')
+        assert(await selects.nth(n).evaluate(el=>document.activeElement===el))
+      }
+      await choose(menu,'move')
+      await tab(1)
+      await choose(selects.nth(1),target??await selects.nth(1).locator('option').nth(1).getAttribute('value'))
+      await audit(kind+'-move',target?'Move':'Hold unless assigned')
+      await choose(menu,'support')
+      await tab(1)
+      await choose(selects.nth(1),target?'ugarit':'ugaritwaters')
+      await tab(2)
+      await choose(selects.nth(2),await selects.nth(2).locator('option').nth(1).getAttribute('value'))
+      await audit(kind+'-support',target?'Support':'Hold unless assigned')
+      await shot(kind+'-target',selects.nth(2))
+      if(kind==='fleet'&&(width===320||width===568)){
+        const longest=await selects.nth(1).evaluate(el=>{
+          const font=new OffscreenCanvas(1,1).getContext('2d')
+          font.font=getComputedStyle(el).font
+          const best=[...el.options].sort((a,b)=>font.measureText(b.label).width-font.measureText(a.label).width)[0]
+          return {value:best.value,label:best.label}
+        })
+        console.log('longest',longest.label)
+        await selects.nth(1).pressSequentially(longest.label.split(' ')[0])
+        assert.equal(await selects.nth(1).inputValue(),longest.value)
+        await audit('long','Support')
+        await shot('longest-target',selects.nth(1))
+      }
+      await choose(menu,target?'default':'hold')
+    }
+    console.log(id,widths)
+  }finally{await context.close()}
+}
+try{
+  const chosen=cases.filter(c=>!process.env.WIDTH||process.env.WIDTH.split(',').includes(String(c[0])))
+  assert(chosen.length)
+  for(const c of chosen)await play(...c)
+}finally{await browser.close()}
+if(problems.length){
+  console.error([...new Set(problems)].join('\n'))
+  process.exitCode=1
+}else console.log('All checks passed')
