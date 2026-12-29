@@ -166,6 +166,13 @@ export function keepGone(s: GameState, u: Unit): void {
   s.unitsGone = u.trail.length > 0 ? [...kept, { ...u, trail: [...u.trail], goneTurn: s.turn }] : kept;
 }
 
+/** A command can be granted between checking the order and the march. */
+export function foldSourceRefusal(u: Unit): string | null {
+  if (u.commander !== null) return "it has a commander; relieve him first, or fold the other troops into his";
+  if (u.hiredMen > 0) return "the band hired into it serves on its own terms; it cannot be folded into other troops";
+  return null;
+}
+
 /** "A memphis", "F delta". */
 export function unitLabel(u: Unit): string {
   // Item 17+ ("Requests are rules too"): the unit by what it is and where it stands, by the place's own name, never "A memphis".

@@ -15,7 +15,8 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
   An empty set of orders is valid, and standing orders and waking conditions keep their existing meaning.
 - Part one's three lines for a single fight now combine entry, retreat or destruction and the threat there.
   Tapping word opens the actual report even when the previous season's snapshot lacks it.
-- The request changed. Version 98 keeps these saves distinct from versions 96 and 97.
+- The changed request first used version 98, distinct from versions 96 and 97. Version 99 fixed
+  [joining troops](../design/47-whom-a-province-obeys.md) separately. Version 100 includes both changes.
 - The live design document was unavailable. Following [the index](../intent/INDEX.md), I used the copy on
   main at `a2a599fd` and checked again against main. The intent files and builder rules had no changes.
 
@@ -30,7 +31,13 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
   Egypt, seed 76546, had reachable controls at least 44 pixels high at 12 sizes. The next audience could be
   reached from its button on a phone held sideways at 568 × 320. A long first battle line on desktop exposed
   the button's default single-line style, so brief lines now wrap.
-- No rule or script strategy changed. There is no new use-against-ignore comparison. No live model ran.
+- The seal alone changed no rule or script strategy. There is no new use-against-ignore comparison. No live model ran.
+
+## Joining troops at the seal
+
+A default Hold on the receiving army could cause the validator to refuse a later Join. Only the joining army
+spends its order on the march. A saved Hold followed by Join can therefore give a different result. The replay
+test checks the joined army and the full state, and checks that replay and continuation refuse versions 96 to 99.
 
 ## Follow-up on the seal
 

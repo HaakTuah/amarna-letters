@@ -122,4 +122,5 @@ list with the view. A link uses a position in the view, so names can change on s
 control opens. The brief also links word to the exact inbox report, and combines an entry into the realm with the
 loss or retreat there. A delayed notice says when it reached court.
 
-Save version 98 distinguishes these requests from both version 96 and the separate use of 97.
+Save version 98 introduced these requests after version 96 and the separate use of 97. Version 99 covered
+[joining troops](47-whom-a-province-obeys.md) without the new requests. Version 100 combines both changes.

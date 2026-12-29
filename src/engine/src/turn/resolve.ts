@@ -10,7 +10,7 @@ import { stormed as assaultStormed, strengthWords } from "../model/outcomes.ts";
 import { newFact } from "../model/people.ts";
 import { AllPowers, land, type Power } from "../model/power.ts";
 import { alive, isAlive, logEvent, newId, notify, ownedBy, unitAt, wallsOf } from "../model/state.ts";
-import { unitLabel, type Unit, loseUnit } from "../model/units.ts";
+import { foldSourceRefusal, unitLabel, type Unit, loseUnit } from "../model/units.ts";
 import { upper } from "../rules/wording.ts";
 import { newScoreRow } from "../model/records.ts";
 import { OneKingdomLeft } from "../rules/ending.ts";
@@ -368,6 +368,11 @@ P.foldUnit = function (p, o) {
   const into = unitAt(S, o.into);
   if (u === null || u.power !== p || into === null || into.power !== p || into.kind !== u.kind) {
     this.failed(p, o, "Fold failed", `The troops in ${this.map.get(o.unit).name} did not join those in ${this.map.get(o.into).name}: ${u === null || u.power !== p ? "they were gone when the moves were done" : "none of yours stood there when the moves were done"}.`, "the troops were gone", false);
+    return;
+  }
+  const refusal = foldSourceRefusal(u);
+  if (refusal !== null) {
+    this.tell(p, o.unit, "Rejected", "Fold failed", `Your ${unitLabel(u)} could not join the troops in ${this.map.get(o.into).name} because ${refusal}.`);
     return;
   }
   // Men, food and savings go with them: nothing appears or vanishes.
