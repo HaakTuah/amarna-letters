@@ -5,6 +5,7 @@ import { unitOf } from "../model/order-reading.ts";
 import { asSeenBy, powerNameFor } from "../model/power.ts";
 import type { InboxItem } from "../model/records.ts";
 import type { SeatView, UnitView, WaitLine } from "../model/views.ts";
+import { conditionsMet } from "./conditions.ts";
 import { shortDate } from "./calendar.ts";
 
 const name = (at: string): string => WorldMap.default.get(at).name;
@@ -77,34 +78,58 @@ function threats(r: Reading, v: SeatView): void {
   }
 }
 
-const expires = (kind: string, at: string, turn: number) => `expires|${kind}|${at}|${turn}`;
+function commanded(v: SeatView, u: UnitView): boolean {
+  return u.commander !== null && u.commandFrom <= v.turn && u.mandate !== null && u.mandateFrom <= v.turn &&
+    (u.mandate.until === null || u.mandate.until >= v.turn);
+}
 
-function unitResult(r: Reading, v: SeatView, u: UnitView): string | null {
+function outcomeAt(v: SeatView, u: UnitView) {
+  return v.lastSeason.find(o => o.power === v.power && o.unitKind === u.kind && !o.destroyed &&
+    (o.fellBack ?? (o.order === "move" && o.succeeded ? o.target : o.province)) === u.province);
+}
+
+const command = (kind: string, at: string) => `command|${kind}|${at}`;
+
+function unitResult(r: Reading, v: SeatView, u: UnitView): Entry | null {
   const at = u.province;
-  const outcome = v.lastSeason.find(o => o.power === v.power && o.unitKind === u.kind && !o.destroyed &&
-    (o.fellBack ?? (o.order === "move" && o.succeeded ? o.target : o.province)) === at);
-  if (!outcome) return null;
+  const outcome = outcomeAt(v, u);
   const your = `Your ${u.kind.toLowerCase()}`;
-  if (r.before?.has(expires(u.kind, outcome.province, v.turn - 1))) return `${your} at ${name(at)} came to the end of its mandate.`;
-  if (outcome.order === "move" && outcome.target !== null)
-    return outcome.succeeded ? `${your} reached ${name(at)}.` : `${your} at ${name(at)} failed to reach ${name(outcome.target)}.`;
-  if (outcome.order === "support" || outcome.order === "convoy") return `${your} at ${name(at)} finished its ${outcome.order} order.`;
+  const since = v.turn - 1;
+  // A move stopped at the end of the road adjudicates as a move. A partial march holds for battle.
+  if (outcome?.order === "move" && outcome.target !== null) {
+    const text = outcome.succeeded ? `${your} reached ${name(at)}.` : `${your} at ${name(at)} failed to reach ${name(outcome.target)}.`;
+    return { since, text };
+  }
+  if (outcome?.order === "hold" && u.march !== null) {
+    const text = `${your} at ${name(at)} marched partway to ${name(u.march)}. Repeat the move to continue. Hold loses that progress.`;
+    return { since, text };
+  }
+  if (r.before?.has(command(u.kind, outcome?.province ?? at))) {
+    if (u.commander === null && u.mandate !== null)
+      return { since: v.turn, text: `${your} at ${name(at)} has no commander to carry out its mandate.` };
+    return { since, text: `${your} at ${name(at)} came to the end of its mandate.` };
+  }
+  if (outcome?.order === "support" || outcome?.order === "convoy")
+    return { since, text: `${your} at ${name(at)} finished its ${outcome.order} order.` };
   return null;
 }
 
 function units(r: Reading, v: SeatView): void {
-  const planned = new Set(v.scheduled.flatMap(s => s.orders.map(unitOf)));
+  // Only an order due now can continue a march or retry an attack. Standing orders that fired are spent.
+  const due = v.scheduled.filter(s => s.turn === v.turn && conditionsMet(s.conditions, v));
+  const planned = new Set(due.flatMap(s => s.orders.map(unitOf)));
   v.units.forEach((u, index) => {
     if (u.power !== v.power || u.reported !== 0) return;
     const at = u.province;
-    if (u.mandate?.until === v.turn && u.mandateFrom <= v.turn) r.seen.add(expires(u.kind, at, v.turn));
-    if (u.mandate !== null || planned.has(at)) return;
-    // A long march still on the road adjudicates as a hold. A move stopped at the far end
-    // keeps its progress too, but the move itself is over and a retry needs another order.
-    if (u.march !== null && !v.lastSeason.some(o => o.power === v.power && o.province === at &&
-        o.unitKind === u.kind && o.order === "move" && !o.succeeded && !o.destroyed && o.target === u.march)) return;
+    if (commanded(v, u)) {
+      r.seen.add(command(u.kind, at));
+      return;
+    }
+    if (planned.has(at)) return;
     const result = unitResult(r, v, u);
-    record(r, `unit|${u.kind}|${at}`, { kind: "Unit", at, index, text: result ?? "" }, v, result !== null, v.turn - 1);
+    // Once a road is abandoned, a warning about preserving its progress no longer applies.
+    const key = `unit|${u.kind}|${at}|${u.march ?? ""}`;
+    record(r, key, { kind: "Unit", at, index, text: result?.text ?? "" }, v, result !== null, result?.since);
   });
 }
 

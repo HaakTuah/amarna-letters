@@ -91,8 +91,9 @@ establish what is already there. At orders the list runs in this order.
 1. Foreign armies newly seen in or next to the ruler's land, including entry from a known border.
 2. The ruler's own servants newly free at court, including returning envoys.
 3. New letters of declaration, letters held or offered.
-4. A unit's arrival or failed move, an ended mandate, support or convoy, when the unit is still known there
-   with no continuing march, mandate or scheduled order. The usual hold adds nothing.
+4. A unit's arrival, failed move, spent order on a long road, ended command, support or convoy. A move that
+   made it partway must be repeated to keep its progress. A commander carrying out a mandate or a scheduled
+   order due now whose conditions hold keeps that unit off the list. The usual hold adds nothing.
 5. A letter delivered directly to the king in the inbox.
 
 The runner keeps track through sleep and rebuilds it by reading the recorded seasons when a saved game continues.

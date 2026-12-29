@@ -1,7 +1,7 @@
-// A seal counts changes in the ruler’s knowledge. Static obligations, secrets and unfinished journeys must stay out.
+// A seal counts changes in the ruler’s knowledge. Static obligations, secrets and continuing orders must stay out.
 import { expect, test } from "vitest";
 import {
-  SealRecord, move, newCharacterView, newHeldLetterView, newInboxItem, newMandate,
+  SealRecord, move, newCharacterView, newCondition, newHeldLetterView, newInboxItem, newMandate,
   newOrderOutcome, newScheduledOrders, newSeatView, newStandingOrderView, newUnitView,
 } from "@amarna/engine";
 
@@ -79,20 +79,21 @@ test("no repeat of old letters, and an outgoing letter, standing answer or finis
   expect(r.read(v)).toEqual([]);
 });
 
-test("only a finished order counts, never an ordinary hold, an active plan, a march, a lost unit or a stale report", () => {
+test("only a finished order counts, never an ordinary hold, an active plan, a scheduled march, a lost unit or a stale report", () => {
   const r = new SealRecord();
   const v = court();
   v.units = ["gaza", "sippar", "babylon", "ur", "suhu", "ashkelon"].map(province => newUnitView({ province }));
+  v.units[0].commander = "officer";
   v.units[0].mandate = newMandate({ until: v.turn });
   v.units[2].march = "nippur";
   v.units[3].reported = 2;
-  v.scheduled = [newScheduledOrders({ turn: 7, orders: [move("suhu", "sippar")] })];
+  v.scheduled = [newScheduledOrders({ turn: 6, orders: [move("suhu", "sippar"), move("babylon", "nippur")] })];
   v.standing = [newStandingOrderView({ orders: [move("sippar", "babylon")] })];
   r.read(v);
   r.seal();
   v.turn++;
   v.units[0].mandate = null;
-  v.lastSeason = v.units.map(({ province }, i) => newOrderOutcome({ province, order: i < 2 ? "hold" : "support", destroyed: i === 5 }));
+  v.lastSeason = v.units.map(({ province }, i) => newOrderOutcome({ province, order: i < 3 ? "hold" : "support", destroyed: i === 5 }));
   const [row] = r.read(v);
   expect(row.text).toMatch(/mandate/);
   expect(r.read(v)).toEqual([row]);
@@ -128,11 +129,31 @@ test("a continuing road, a scheduled retry and an active mandate keep a stopped 
   const unit = newUnitView({ power: v.power, province: "nippur", march: "babylon" });
   v.units = [unit];
   v.lastSeason = [newOrderOutcome({ power: v.power, province: "nippur", order: "hold" })];
+  v.scheduled = [newScheduledOrders({ turn: v.turn, orders: [move("nippur", "babylon")] })];
   expect(new SealRecord().read(v)).toEqual([]);
   v.lastSeason = [newOrderOutcome({ power: v.power, province: "nippur", order: "move", target: "babylon", succeeded: false })];
-  v.scheduled = [newScheduledOrders({ turn: v.turn + 1, orders: [move("nippur", "babylon")] })];
+  expect(new SealRecord().read(v)).toEqual([]);
+  v.scheduled[0].turn++;
+  expect(new SealRecord().read(v)[0].text).toContain("failed to reach");
+  v.scheduled[0].turn--;
+  v.scheduled[0].conditions = [newCondition({ kind: "TreasuryAtLeast", amount: 1 })];
+  expect(new SealRecord().read(v)[0].text).toContain("failed to reach");
+  v.scheduled[0].conditions = [];
   expect(new SealRecord().read(v)).toEqual([]);
   v.scheduled = [];
   unit.mandate = newMandate({ until: v.turn + 1 });
+  expect(new SealRecord().read(v)[0].text).toContain("failed to reach");
+  unit.commander = "officer";
+  expect(new SealRecord().read(v)).toEqual([]);
+});
+
+test("a later instruction cannot continue a march now, and stale progress promises nothing", () => {
+  const v = court();
+  const unit = newUnitView({ province: "tuwanuwa", march: "mira", marchDays: 12 });
+  v.units = [unit];
+  v.lastSeason = [newOrderOutcome({ province: unit.province, order: "hold" })];
+  v.scheduled = [newScheduledOrders({ turn: v.turn + 1, orders: [move(unit.province, "nesa")] })];
+  expect(new SealRecord().read(v)).toMatchObject([{ kind: "Unit", at: unit.province }]);
+  unit.reported = v.turn - 1;
   expect(new SealRecord().read(v)).toEqual([]);
 });
