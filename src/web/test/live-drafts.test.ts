@@ -19,6 +19,7 @@ import { LettersSection } from "../src/components/orders/LettersSection.tsx";
 import { TreasurySection } from "../src/components/orders/TreasurySection.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
 import { TroopsSection } from "../src/components/orders/TroopsSection.tsx";
+import { SeasonPanel } from "../src/components/SeasonPanel.tsx";
 import { SeasonBrief } from "../src/components/SeasonBrief.tsx";
 import { selection } from "../src/map/ways.ts";
 import { Play } from "../src/pages/Play.tsx";
@@ -88,6 +89,67 @@ function editor() {
   return { ...find(page, OrdersPanel), submit: find(page, SealBar).props.submit };
 }
 const court = () => find(visit(), AudiencePanel);
+
+// Before its first request, the worker lists the human seat but has no draft for it.
+const idle: Pending = { power: "Hatti", ordersId: null, orders: null, answerId: null, audience: null };
+function openingUpdate(pending: Pending[] = [idle], phase = "Ready") {
+  Object.assign(s.live, { phase, busy: true, auto: true });
+  update(pending);
+  s.live.turn = 1;
+  s.frames = [frame(0)];
+}
+function openingText() {
+  return renderToStaticMarkup(find(visit(), SeasonPanel));
+}
+
+test("the opening tells a human to wait until the worker asks, then changes again at Seal", () => {
+  openingUpdate();
+  expect(openingText()).toMatch(/role="status"[^>]*>Please wait.*automatically/);
+  expect(s.canPlay).toBe(false);
+  const ask = orders("Hatti", 1);
+  const phase = "Turn 1: orders";
+  openingUpdate([ask], phase);
+  const first = editor();
+  first.submit(false);
+  expect(sent).toHaveLength(1);
+  expect(openingText()).toContain("Sending your orders");
+  for (const step of [phase, "Turn 1: resolution"]) {
+    openingUpdate([idle], step);
+    expect(openingText()).toContain("The season is in progress");
+    expect(openingText()).not.toMatch(/Step forward|Sending|first decision|Your orders/);
+  }
+  expect(sent).toHaveLength(1);
+});
+
+test("manual stepping and recorded seasons keep their own opening, without a live wait", () => {
+  openingUpdate();
+  Object.assign(s.live, { auto: false, busy: false });
+  expect(openingText()).toContain("Step forward");
+  openingUpdate([]);
+  Object.assign(s.live, { humans: [], auto: false, busy: false });
+  expect(openingText()).toContain("Step forward");
+  openingUpdate();
+  s.frames.push(frame(1));
+  s.showTurn(0);
+  expect(openingText()).toContain("Step forward");
+  s.replaying = true;
+  expect(openingText()).not.toMatch(/Step forward|Please wait|in progress/);
+});
+
+test("the opening never asks someone to wait through an error, seat switch or replaced game", () => {
+  for (const change of [{ error: "Stopped" }, { readOnly: true }, { ended: true }, { notice: "Replaying the saved seasons…" }]) {
+    openingUpdate();
+    const previous = s.live;
+    s.live = { ...previous, ...change };
+    expect(openingText()).not.toMatch(/Please wait|in progress/);
+    s.live = previous;
+  }
+  openingUpdate([idle, orders("Arwad", 1)]);
+  expect(s.waitingFor).toBe("Arwad");
+  expect(openingText()).not.toMatch(/Please wait|in progress/);
+  s.load("", true, {});
+  expect(openingText()).not.toMatch(/Please wait|in progress/);
+});
 
 test("A pending move, added sale, selection and note survive a fresh page and a trip to history", () => {
   const ask = orders("Hatti");

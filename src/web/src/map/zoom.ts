@@ -84,6 +84,7 @@ export function attach(view: HTMLElement, onSettle: ZoomState["onSettle"], onVie
     if (st.swallow && performance.now() - st.swallow < 400) { e.stopPropagation(); e.preventDefault(); st.swallow = 0; }
   };
   const onWheel = (e: WheelEvent) => {
+    if (e.target instanceof Element && e.target.closest(".mapcard")) return;
     e.preventDefault();
     const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018));
     zoomAt(st, factor, e.clientX, e.clientY, false);

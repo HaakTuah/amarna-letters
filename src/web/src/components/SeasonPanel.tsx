@@ -1,6 +1,7 @@
 import { WorldMap, powerOrdinal, type Power } from "@amarna/engine";
 import { memo } from "react";
 import { captureLine, unitKindName, type MapScene, type MoveStyle } from "../map/scene.ts";
+import type { Session } from "../session/client.ts";
 import type { FrameNews, FrameSleep } from "../session/frames.ts";
 import type { LedgerLine } from "../session/ledger.ts";
 import { cap, winnerName, dated, powerName, provinceName, shekels, when, whenCap } from "../ui/format.ts";
@@ -41,7 +42,7 @@ export const SeasonPanel = memo(function SeasonPanel({
   onPerson,
 }: {
   scene: MapScene;
-  opening?: "orders" | "audience" | "step";
+  opening?: Session["opening"];
   ledger: readonly LedgerLine[];
   onProvince: (id: string) => void;
   onPerson: (id: string) => void;
@@ -64,6 +65,9 @@ export const SeasonPanel = memo(function SeasonPanel({
       {scene.index === 0 ? (
         <>
           <h3>The opening positions</h3>
+          {opening === "starting" && <p role="status">Please wait. Your first decision opens automatically.</p>}
+          {opening === "sending" && <p role="status">Sending your orders…</p>}
+          {opening === "playing" && <p role="status">The season is in progress. No action needed now.</p>}
           <p className="muted">
             {opening === "orders" && "Open Your orders to make changes. Seal ends your turn. "}
             {opening === "audience" && "Return to the audience to answer the envoy. "}

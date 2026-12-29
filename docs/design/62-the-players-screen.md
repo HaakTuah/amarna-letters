@@ -75,14 +75,21 @@ action or the report, gives it keyboard focus, and shows the place on the map wh
 changes neither the count nor an order. Seal sends the orders even if the player has visited nothing and added
 nothing. Seal and sleep is available at tables with sleeping seats. An open audience comes before orders.
 **Return to audience** or N goes back to the same envoy without answering, as does F1. The tabs keep their places.
-“This audience” names the encounter now
-open. The king cannot yet tell how many more visitors will come.
+“1 answer due” counts the current exchange. Ending the audience applies only to this envoy. Another may follow.
+
+On the opening board a human sees that the first decision opens automatically. Season distinguishes an
+available manual step, an open decision and a season in progress. It says orders are being sent only while
+the submitted request remains with the page. The phase alone cannot tell whether a player has acted.
 
 The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
 leaves out the empty brief. “0 new matters” counts changes since the last seal, even with orders queued. The line above
 names whose orders the seal will send, using the active seat's display name. On short upright phones the map
 leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
 table the player switches to the seat whose answer is wanted before seeing its list.
+
+On short upright phones, a [map card](32-the-map-at-a-glance.md) can use the full height left to the map.
+On a phone the name and Close stay pinned while the other names, History and Learn more scroll with the facts.
+A swipe or wheel over the card scrolls it independently of the map and orders.
 
 The separate **queued orders** button shows this season's complete unit orders beyond Hold and each entry in
 “This season's other orders”, including repeated entries. It opens that list for removal, or goes straight to a
@@ -124,4 +131,6 @@ control opens. The brief also links word to the exact inbox report, and combines
 loss or retreat there. A delayed notice says when it reached court.
 
 Save version 98 introduced these requests after version 96 and the separate use of 97. Version 99 covered
-[joining troops](47-whom-a-province-obeys.md) without the new requests. Version 100 combines both changes.
+[joining troops](47-whom-a-province-obeys.md) without the new requests. Version 100 combined both changes.
+Version 101 covered the [recorded wording of replies](14-structured-press.md#clauses) alone. Version 102
+combines that wording with version 100. Replay and Continue require the same version as the saved game.

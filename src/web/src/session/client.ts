@@ -470,6 +470,20 @@ export class Session {
     return this.asks.find((a) => a.orders?.draft || a.audience?.draft)?.power ?? null;
   }
 
+  /** What can happen on the opening board. A submitted draft proves dispatch only until the worker retires the request. */
+  get opening(): "audience" | "orders" | "step" | "starting" | "sending" | "playing" | undefined {
+    if (this.shownIndex !== 0 || this.replacing || this.replaying) return;
+    if (this.pendingAudience) return "audience";
+    if (this.pendingOrders) return "orders";
+    if (this.historyTurn !== null || this.canPlay) return "step";
+    if (this.live.readOnly || this.live.ended) return;
+    const seat = this.current;
+    const { error, notice, humansAsleep, phase } = this.live;
+    if (!seat || this.waitingFor !== null || error !== null || notice !== null || humansAsleep.includes(seat.power)) return;
+    if (seat.orders?.draft === null) return "sending";
+    return phase === "Ready" && this.autoPlaying ? "starting" : "playing";
+  }
+
   // ---------------------------------------------------------------- what the player does
 
   /** Retire the old editors immediately, even before the worker has delivered the new game's reset. */

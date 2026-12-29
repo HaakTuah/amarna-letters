@@ -97,7 +97,7 @@ async function audience(page) {
   await tab(page, "Season").click();
   assert(!(await heading.isVisible()));
   assert.equal(await seal(page).count(), 0);
-  const action = "Return to audience · 1 waiting";
+  const action = "Return to audience · 1 answer due";
   const label = action + before.slice("This audience".length);
   const back = button(bar(page), label);
   await reachable(back);
@@ -183,7 +183,7 @@ async function orders(page, name) {
   await checkBar(page);
   await tab(page, "Season").click();
   const opening = await page.locator(".season-panel p").first().innerText();
-  assert.match(opening, /Your orders.*Seal ends your turn/);
+  assert(opening.startsWith("Open Your orders to make changes. Seal ends your turn. "));
   assert.doesNotMatch(opening, /Step forward/);
   assert(await button(page, "Play one season").isDisabled());
   await checkBar(page);
@@ -238,10 +238,52 @@ async function cycle(page, name) {
   await date(page).filter({ hasNotText: before }).waitFor();
 }
 
+// A card can scroll even when its heading covers every line. Hit-test the words before any action could reveal them.
+async function checkMapCard(page) {
+  const original = page.viewportSize();
+  await tab(page, "Search").tap();
+  await page.getByRole("searchbox", { name: "Search" }).fill("Arwada");
+  await page.getByLabel("Kind", { exact: true }).selectOption("province");
+  const result = page.locator(".prow").filter({ has: page.getByText("Arwada", { exact: true }) });
+  const card = page.getByRole("dialog", { name: "Arwada", exact: true });
+  const close = button(card, "Close");
+  for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }, original]) {
+    await page.setViewportSize(size);
+    await button(result, "On the map").tap();
+    await card.waitFor();
+    assert(await card.evaluate(el => !el.scrollLeft && !el.scrollTop && el.scrollWidth === el.clientWidth), "Map card overflows");
+    await reachable(close);
+    await reachable(button(card, "History"));
+    await reachable(card.getByRole("link", { name: /^Learn more/ }));
+    assert(await card.locator(":scope > p").first().evaluate(p => {
+      const range = document.createRange();
+      range.selectNodeContents(p.firstChild);
+      const line = range.getBoundingClientRect();
+      const box = p.parentElement.getBoundingClientRect();
+      return line.bottom <= box.bottom && p.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2));
+    }), "The province holder is hidden");
+    await checkBar(page);
+    const box = await card.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 15);
+    await page.mouse.wheel(0, await card.evaluate(el => el.scrollHeight));
+    await page.waitForFunction(el => {
+      const end = el.lastElementChild;
+      const line = [...end.getClientRects()].at(-1);
+      return el.scrollTop > 0 && end.contains(document.elementFromPoint(line.x + line.width / 2, line.y + line.height / 2));
+    }, await card.elementHandle());
+    await reachable(close);
+    await close.tap();
+    await card.waitFor({ state: "hidden" });
+    assert(await page.evaluate(() => !scrollX && !scrollY), "The card scrolled the page");
+  }
+  await tab(page, "Your orders").tap();
+}
+
 // A small seat and a short age exercise every turn without changing the ending settings.
 async function finish(page, name) {
   await open(page, "Arwad", 3);
   await quiet(page, "Arwad");
+  if (name === "phone") await checkMapCard(page);
   let sealed = 0;
   while (!await winner(page).isVisible()) {
     await checkBar(page);

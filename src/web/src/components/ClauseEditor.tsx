@@ -1,4 +1,4 @@
-import { AllPowers, WorldMap, clause, renderClause, type Clause, type ClauseKind, type Power } from "@amarna/engine";
+import { AllPowers, AnswerKinds, WorldMap, answerName, clause, renderClause, type Clause, type ClauseKind, type Power } from "@amarna/engine";
 import { useRef } from "react";
 import { clauseDraft } from "../ui/audience-draft.ts";
 import { useDraftEdit } from "./use-draft-edit.ts";
@@ -65,8 +65,6 @@ const Groups: [string, [ClauseKind, string][]][] = [
   ["News", [["newsTroops", "troops stand in"], ["newsStrength", "troops are few or many"], ["newsTaken", "has taken"], ["newsSiege", "besieges"]]],
   ["Answers", [["accept", "I accept"], ["refuse", "I refuse"], ["counter", "not that, but this"]]],
 ];
-
-const Answerable: ClauseKind[] = ["peace", "noAttack", "alliance", "against", "support", "tribute", "cede", "passage", "basing", "tollFree", "fugitives", "askGold", "askSupport", "askWithdraw", "askCede", "askTribute", "askHelp", "askOath", "askPassage", "askBasing", "askTollFree", "gift"];
 
 // A choice can outlive the menu in which it was made. Apply the same filters when changing the menu and drawing it.
 const placeAllowed = (kind: ClauseKind, id: string): boolean => Uses[kind].includes("into") || !WorldMap.default.get(id).isSea;
@@ -150,9 +148,9 @@ export function ClauseEditor({
         </select>
         {uses.includes("answers") && (
           <select value={answers} onChange={(e) => edit({ answers: e.target.value as ClauseKind })} title="What it answers">
-            {Answerable.map((k) => (
+            {AnswerKinds.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {answerName(k)}
               </option>
             ))}
           </select>

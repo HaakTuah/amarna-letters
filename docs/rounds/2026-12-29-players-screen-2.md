@@ -16,7 +16,9 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
 - Part one's three lines for a single fight now combine entry, retreat or destruction and the threat there.
   Tapping word opens the actual report even when the previous season's snapshot lacks it.
 - The changed request first used version 98, distinct from versions 96 and 97. Version 99 fixed
-  [joining troops](../design/47-whom-a-province-obeys.md) separately. Version 100 includes both changes.
+  [joining troops](../design/47-whom-a-province-obeys.md) separately. Version 100 included both changes.
+  Version 101 corrected [the words recorded for replies](../design/14-structured-press.md#clauses) separately.
+  Version 102 combines those replies with version 100. Earlier saves do not migrate.
 - The live design document was unavailable. Following [the index](../intent/INDEX.md), I used the copy on
   main at `a2a599fd` and checked again against main. The intent files and builder rules had no changes.
 
@@ -37,7 +39,15 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
 
 A default Hold on the receiving army could cause the validator to refuse a later Join. Only the joining army
 spends its order on the march. A saved Hold followed by Join can therefore give a different result. The replay
-test checks the joined army and the full state, and checks that replay and continuation refuse versions 96 to 99.
+test checks the joined army and the full state on replay and continuation. Both refuse versions 96 to 101.
+
+## Spoken answers
+
+The same 60 shekels can mean either court pays. When an envoy offers 20 in yearly tribute, a counter to that
+offer asks his king to send 60. A counter to a demand for tribute proposes to pay 60 instead. The reply
+picker names both and includes protection and service in either direction. The test saves the first counter
+and spoken acceptance of a plea for protection, then checks the reply and game state on replay and Continue.
+Neither clause signs a tablet.
 
 ## Follow-up on the seal
 
@@ -95,6 +105,10 @@ new matters since the last seal. Season used to suggest stepping forward while +
 orders open. It now points to the open decision and suggests stepping only when available. “Return to
 audience” takes the ruler back to the same visitor, leaving the answer open. Five focused tests failed
 before the wording changed.
+
+The opening now tells a human when to wait for the first decision. “1 answer due” counts this exchange.
+Ending it leaves another envoy free to appear. On short phones the map card keeps its name and Close
+in view while the facts scroll. The first-game check reaches the first and last lines as well as the links.
 
 ## Still to check
 

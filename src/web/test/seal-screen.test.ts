@@ -66,7 +66,7 @@ test("the audience queue belongs to the still-open exchanges only", () => {
   const html = renderToStaticMarkup(createElement(SealBar, { ask: { view, court }, canSleep: true, jump: empty, submit: empty }));
   expect(html).toContain("This audience");
   expect(html).toContain("Maya");
-  const action = "Return to audience · 1 waiting";
+  const action = "Return to audience · 1 answer due";
   const label = action + " · " + rows[0].text;
   expect(html).toContain(`aria-label="${label}"`);
   expect(html).toContain(`title="${label} (N)">${action}</button>`);

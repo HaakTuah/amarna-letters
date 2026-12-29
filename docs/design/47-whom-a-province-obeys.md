@@ -94,7 +94,8 @@ including a Hold. After moves and gifts the named province must still contain th
 even if a different unit arrived there. A disband there follows the join. Several units may join one, but the
 first accepted fold rules out a second that would send its receiver on or make its source receive other troops.
 A command granted before the march also prevents the source from joining. Save version 99 covered this repair
-alone. Version 100 includes it with [the seal's waiting list](62-the-players-screen.md).
+alone. Version 100 paired it with [the seal's waiting list](62-the-players-screen.md).
+Version 102 keeps both and adds the [recorded replies](14-structured-press.md#clauses) of version 101.
 
 ## The people of 1346 in their posts (`Governors1346`, `Residents1346` in `rules/cast.ts`)
 

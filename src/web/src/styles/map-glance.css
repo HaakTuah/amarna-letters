@@ -2,13 +2,33 @@
    new version, and the map's own light colours in dark mode. */
 
 /* A card over the map keeps its title and close button at its top however far it is scrolled. */
-.mapcard { padding-top: 0; }
-.mapcard-head {
+.mapcard { padding-top: 0; overscroll-behavior: contain; }
+.mapcard-banner, .mapcard-head {
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: .45rem;
     margin: 0 -.75rem .3rem; padding: .5rem .75rem .35rem; background: var(--surface); border-bottom: 1px solid var(--line);
 }
+.mapcard-head, .mapcard-details { display: contents; }
+.mapcard-head button { order: 1; }
 .mapcard-head h3 { flex: 1; margin: 0; font-size: 1.05rem; }
 .mapcard-head strong { flex: 1; }
+
+@media (pointer: coarse) {
+    .mapcard button, .mapcard .learn a { min-width: 44px; min-height: 44px; }
+    .mapcard .learn a { display: inline-flex; align-items: center; }
+}
+
+/* On a small map pin only the name and Close. The other names and links scroll with the facts. */
+@media (max-width: 899px), (max-height: 560px) {
+    .mapcard-banner { display: contents; }
+    .mapcard-head { display: flex; padding-block: .15rem; margin-bottom: 0; line-height: 1.15; }
+    .mapcard-details { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45rem; line-height: 1.2; }
+    .mapcard-details > small { flex: 1 1 3.5rem; }
+    .mapcard-details .learn { flex: 2 1 6rem; margin: 0; }
+    .mapcard { scroll-padding-top: 4rem; overflow-wrap: anywhere; }
+}
+@media (orientation: portrait) and (max-height: 740px) {
+    .mapcard { bottom: 0; max-height: 100%; }
+}
 
 /* The names of the land give way last (svg-renderer.ts, placeNames). */
 .map .geo.off { visibility: hidden; }

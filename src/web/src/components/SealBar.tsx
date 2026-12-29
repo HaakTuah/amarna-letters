@@ -32,7 +32,7 @@ export function SealBar({ ask, draft, canSleep, jump, submit }: {
   const { power } = requestView(ask);
   const audience = "court" in ask;
   const returning = audience && n === 1;
-  const caption = returning ? "Return to audience · 1 waiting" : `${n ? "Next · " : ""}${n} new matter${n === 1 ? "" : "s"}`;
+  const caption = returning ? `Return to audience · ${n} answer due` : `${n ? "Next · " : ""}${n} new matter${n === 1 ? "" : "s"}`;
   const count = returning ? caption : caption + " since the last seal";
   const label = n ? `${count} · ${shown(rows[next].text)}` : count;
   const position = audience ? "This audience" : current < 0 ? "First" : `${current + 1} of ${n}`;

@@ -38,14 +38,14 @@ describe("SaveVersionTests", () => {
   }
 
   test("New games are saved under the current version", async () => {
-    Assert.equal(100, CURRENT_VERSION);
+    Assert.equal(102, CURRENT_VERSION);
     Assert.equal(CURRENT_VERSION, newGame(1).version);
     let log = await playedLog(4, 1);
     Assert.equal(CURRENT_VERSION, log.header.version);
     Assert.null(GameRunner.versionProblem(log.header));
   });
 
-  test("A Hold before a join replays exactly here and cannot replay or resume under versions 96 through 99", async () => {
+  test("A Hold before a join replays exactly here and cannot replay or resume under versions 96 through 101", async () => {
     const orders = [hold("ashur"), fold("nineveh", "ashur")];
     const seats = smallSeats(() => ({
       label: "Joining troops",
@@ -56,13 +56,15 @@ describe("SaveVersionTests", () => {
     const runner = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator());
     await runner.playTurn();
     const log = GameLog.fromJsonl(runner.log.toJsonl());
+    Assert.equal(102, log.header.version);
     Assert.equal(orders, log.tryGet<TurnSubmission>("t1/orders/Assyria", TurnSubmissionSchema)!.orders);
-    const replay = GameRunner.forReplay(log);
-    await replay.playTurn();
-    Assert.equal(3000, unitAt(replay.state, "ashur")!.men);
-    Assert.equal(serialize(GameStateSchema, state), serialize(GameStateSchema, replay.state));
+    for (const replay of [GameRunner.forReplay(log), GameRunner.resume(log, seats, new ScriptMind(), new TemplateNarrator())]) {
+      await replay.playTurn();
+      Assert.equal(3000, unitAt(replay.state, "ashur")!.men);
+      Assert.equal(serialize(GameStateSchema, state), serialize(GameStateSchema, replay.state));
+    }
 
-    for (const version of [96, 97, 98, 99]) {
+    for (const version of [96, 97, 98, 99, 100, 101]) {
       log.header.version = version;
       const old = GameLog.fromJsonl(log.toJsonl());
       Assert.contains("an earlier version", Assert.throws(() => GameRunner.forReplay(old)).message);
@@ -74,7 +76,7 @@ describe("SaveVersionTests", () => {
   // 4 the one before the fix pass after item 4, when kings could name a season to be woken in and script envoys kept
   // nothing from small lots of gold; version 5 the one before the siege package (Build order item 5), when free cities'
   // walls held with strength 1 and nothing else had walls.
-  test.each([[1], [3], [4], [5], [96], [97], [98], [99]] as const)("A log saved under an earlier version is neither replayed nor continued %s", async (version: number) => {
+  test.each([[1], [3], [4], [5], [96], [97], [98], [99], [100], [101]] as const)("A log saved under an earlier version is neither replayed nor continued %s", async (version: number) => {
     let log = await playedLog(4, 2);
     log.header.version = version;
     let old = GameLog.fromJsonl(log.toJsonl());
