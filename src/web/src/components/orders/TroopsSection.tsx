@@ -11,6 +11,9 @@ import { StandingAnswersPanel } from "../StandingAnswersPanel.tsx";
 import { map, unitLetter } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
+// A select uses the empty string for its placeholder. Only actual provinces can be arrow endpoints.
+const provinceChoice = (value: string): string | null => value === "" ? null : value;
+
 /** The orders panel's Troops, standing answers and standing orders. */
 export function TroopsSection({ c }: { c: OrdersContext }) {
   const { draft, onChanged, v, me, f, set, structured, visibleUnits, others, addStandingOrder, addStanding, add } = c;
@@ -51,7 +54,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
               </select>
               <span className="row" style={{ gap: ".3rem" }}>
                 {d.kind === "fold" && (
-                  <select value={d.target ?? ""} onChange={(e) => change({ target: e.target.value })}>
+                  <select value={d.target ?? ""} onChange={(e) => change({ target: provinceChoice(e.target.value) })}>
                     <option value="">— which? —</option>
                     {foldsInto(at).map((to) => (
                       <option key={to} value={to}>
@@ -61,7 +64,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                   </select>
                 )}
                 {(d.kind === "move" || d.kind === "force") && (
-                  <select value={d.target ?? ""} onChange={(e) => change({ target: e.target.value })}>
+                  <select value={d.target ?? ""} onChange={(e) => change({ target: provinceChoice(e.target.value) })}>
                     <option value="">— where? —</option>
                     {draft.movesFor(at).map((to) => (
                       <option key={to} value={to}>
@@ -73,7 +76,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                 )}
                 {d.kind === "support" && (
                   <>
-                    <select value={d.target ?? ""} onChange={(e) => change({ target: e.target.value, to: null })}>
+                    <select value={d.target ?? ""} onChange={(e) => change({ target: provinceChoice(e.target.value), to: null })}>
                       <option value="">— whom? —</option>
                       {visibleUnits
                         .filter((u) => u.province !== at)
@@ -84,7 +87,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                         ))}
                     </select>
                     {d.target !== null && (
-                      <select value={d.to ?? ""} onChange={(e) => change({ to: e.target.value })}>
+                      <select value={d.to ?? ""} onChange={(e) => change({ to: provinceChoice(e.target.value) })}>
                         <option value="">to hold</option>
                         {map()
                           .movesFrom(unit.kind, at)
@@ -100,7 +103,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                 )}
                 {d.kind === "convoy" && (
                   <>
-                    <select value={d.target ?? ""} onChange={(e) => change({ target: e.target.value })}>
+                    <select value={d.target ?? ""} onChange={(e) => change({ target: provinceChoice(e.target.value) })}>
                       <option value="">— which army? —</option>
                       {visibleUnits
                         .filter((u) => u.kind === "Army" && map().get(u.province).isCoastal)
@@ -110,7 +113,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                           </option>
                         ))}
                     </select>
-                    <select value={d.to ?? ""} onChange={(e) => change({ to: e.target.value })}>
+                    <select value={d.to ?? ""} onChange={(e) => change({ to: provinceChoice(e.target.value) })}>
                       <option value="">— to? —</option>
                       {map().landProvinces
                         .filter((p) => p.isCoastal)

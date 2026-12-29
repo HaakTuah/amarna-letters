@@ -1,10 +1,13 @@
 import { NewsKinds, WorldMap, authorityText, nameFrom, newTabletProposal, renderClause, type AudienceView, type HostReply, type SeatView } from "@amarna/engine";
+import { useState } from "react";
 import type { AudienceDraft } from "../ui/audience-draft.ts";
 import { useDraftEdit } from "./use-draft-edit.ts";
 import { powerName, shekels, when } from "../ui/format.ts";
 import { arrivalId } from "../ui/waiting.ts";
 import { ClauseEditor } from "./ClauseEditor.tsx";
-import { num } from "./orders/form.ts";
+import { clamp, num } from "./orders/form.ts";
+
+const amount = (text: string): number => Math.max(0, num(text));
 
 
 /** A foreign envoy stands before you. You hear the envoy, never the king who sent it. The form is new for every round (keyed by the caller). */
@@ -16,7 +19,14 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
   onAnswer: (r: HostReply) => void;
 }) {
   const edit = useDraftEdit(draft.reply);
-  const { speech, clauses, bribe, bribeAsk, bribeClauses, jobOffer, sealProposal, detain, goldBack, goldBackPurity, end, counter } = draft.reply;
+  const { speech, clauses, bribe, bribeAsk, bribeClauses, jobOffer, sealProposal, detain, goldBack, goldBackPurity, counter } = draft.reply;
+  // A leading digit may still become e.g. 50%. Keep it in the input until blur, and only the effective value in the draft.
+  const [prefix, setPrefix] = useState<string | null>(null);
+  const purity = (text: string): void => {
+    const n = num(text);
+    setPrefix(n >= 0 && n < 10 ? text : null);
+    edit({ goldBackPurity: clamp(n, 10, 100) });
+  };
   const answer = (): void => onAnswer(draft.build(structured, a.sealCarried));
 
   return (
@@ -148,11 +158,11 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
         )}
         <div className="row" style={{ marginTop: ".4rem" }}>
           <label>
-            Gift to the envoy <input type="number" min="0" value={bribe} onChange={(e) => edit({ bribe: num(e.target.value) })} /> shekels
+            Gift to the envoy <input type="number" min="0" value={bribe} onChange={(e) => edit({ bribe: amount(e.target.value) })} /> shekels
           </label>
           {!structured && <input value={bribeAsk} onChange={(e) => edit({ bribeAsk: e.target.value })} placeholder="…in return for" style={{ flex: 1 }} />}
         </div>
-        {structured && bribe > 0 && (
+        {draft.asksForNews(structured) && (
           <>
             <small className="muted">In return for the gift, news the envoy is to tell his lord as what he saw:</small>
             <ClauseEditor draft={draft.news} clauses={bribeClauses} onChange={(bribeClauses) => edit({ bribeClauses })} from={a.host} to={a.from} turn={a.turn} only={NewsKinds} />
@@ -160,13 +170,13 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
         )}
         <div className="row" style={{ marginTop: ".4rem" }}>
           <label>
-            Offer them service at <input type="number" min="0" value={jobOffer} onChange={(e) => edit({ jobOffer: num(e.target.value) })} /> shekels a season
+            Offer them service at <input type="number" min="0" value={jobOffer} onChange={(e) => edit({ jobOffer: amount(e.target.value) })} /> shekels a season
           </label>
           <label>
-            Send gold back <input type="number" min="0" value={goldBack} onChange={(e) => edit({ goldBack: num(e.target.value) })} /> shekels
+            Send gold back <input type="number" min="0" value={goldBack} onChange={(e) => edit({ goldBack: amount(e.target.value) })} /> shekels
           </label>
           <label>
-            of purity <input type="number" min="10" max="100" value={goldBackPurity} onChange={(e) => edit({ goldBackPurity: num(e.target.value) })} /> %
+            of purity <input type="number" min="10" max="100" value={prefix ?? goldBackPurity} onChange={(e) => purity(e.target.value)} onBlur={() => setPrefix(null)} /> %
           </label>
         </div>
         <div className="row" style={{ marginTop: ".4rem" }}>
@@ -175,7 +185,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
           </label>
           {a.round < a.maxRounds && (
             <label>
-              <input type="checkbox" checked={end} onChange={(e) => edit({ end: e.target.checked })} /> End the audience after this
+              <input type="checkbox" checked={draft.endsAudience} disabled={detain} onChange={(e) => edit({ end: e.target.checked })} /> End the audience after this
             </label>
           )}
         </div>

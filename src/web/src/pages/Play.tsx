@@ -24,7 +24,7 @@ import { MarkInfo } from "../components/MarkInfo.tsx";
 import { OrdersPanel } from "../components/OrdersPanel.tsx";
 import { SeasonBrief } from "../components/SeasonBrief.tsx";
 import { SealBar } from "../components/SealBar.tsx";
-import { showDestination, type Destination } from "../ui/waiting.ts";
+import { requestView, showDestination, type Destination } from "../ui/waiting.ts";
 import { PeoplePanel } from "../components/PeoplePanel.tsx";
 import { ProvinceInfo } from "../components/ProvinceInfo.tsx";
 import { ProvinceList } from "../components/ProvinceList.tsx";
@@ -419,6 +419,8 @@ export function Play() {
     s.playOn(Number(answer));
   };
   const localAgents = choicesOf(live.settings).usesLocalAgents;
+  // The scroll position belongs to the visible tab and its question or subject. A later jump to a named row still wins.
+  const content = panel();
 
   return (
     <div className={`game${sheet ? " sheet" : ""} tab-${tab}`}>
@@ -745,9 +747,7 @@ export function Play() {
         </div>
         {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.view} onLine={briefLine} />}
         {request && <SealBar key={request.key} ask={request} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
-        <div className="panelbody">
-          {panel()}
-        </div>
+        <div className="panelbody" key={`${tab}:${content.key}`}>{content}</div>
       </aside>
 
       <footer className="timebar">
@@ -833,7 +833,7 @@ export function Play() {
           />
         );
       case "inbox":
-        return <InboxPanel state={displayed} power={viewer!} view={pendingOrders?.view ?? pendingAudience?.court ?? null} />;
+        return <InboxPanel state={displayed} power={viewer!} view={requestView(request)} />;
       case "mind":
         return <MindPanel power={viewer!} turn={s.shownIndex} session={s} />;
       case "trail":
@@ -864,7 +864,7 @@ export function Play() {
       case "people":
         return <PeoplePanel state={displayed} viewer={viewer} onPerson={follow} onHistory={showHistory} />;
       case "follow":
-        return <FollowPanel record={lifeRecord()} viewer={viewer} onProvince={clicked} onClose={stopFollowing} onTrack={tracking ? null : () => setTracking(true)} />;
+        return <FollowPanel key={followId} record={lifeRecord()} viewer={viewer} onProvince={clicked} onClose={stopFollowing} onTrack={tracking ? null : () => setTracking(true)} />;
       case "provinces":
         return <ProvinceList scene={scene} selected={useDraft ? draft!.selected : selectedProvince} onProvince={fromList} />;
       case "standings":
@@ -900,7 +900,7 @@ export function Play() {
       case "search":
         return <SearchPanel state={displayed} viewer={viewer} record={viewer === null || state.ended} scene={scene} onHistory={showHistory} onProvince={fromList} onPerson={follow} />;
       case "history":
-        return <HistoryPanel state={displayed} of={ledger!} viewer={viewer} record={viewer === null || state.ended} onProvince={fromList} onHistory={showHistory} onClose={() => setLedger(null)} />;
+        return <HistoryPanel key={`${ledger!.kind}:${ledger!.id}`} state={displayed} of={ledger!} viewer={viewer} record={viewer === null || state.ended} onProvince={fromList} onHistory={showHistory} onClose={() => setLedger(null)} />;
       case "events":
         return <EventsPanel state={state} upTo={s.historyTurn} viewer={viewer} />;
       default:

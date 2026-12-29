@@ -20,6 +20,14 @@ export function destination(line: WaitLine): Destination {
 /** Only the views from the current decision belong on the bar, never its unfinished draft. */
 export type WaitingView = { view: SeatView } | { view: AudienceView; court: SeatView };
 
+/** Both kinds of request have their own up-to-date inbox for the ruler. */
+export function requestView(ask: WaitingView): SeatView;
+export function requestView(ask: WaitingView | null): SeatView | null;
+export function requestView(ask: WaitingView | null): SeatView | null {
+  if (ask === null) return null;
+  return "court" in ask ? ask.court : ask.view;
+}
+
 export function waitingRows(ask: WaitingView): WaitLine[] {
   return "court" in ask ? audienceWaits(ask.court, [ask.view]) : whatWaits(ask.view);
 }

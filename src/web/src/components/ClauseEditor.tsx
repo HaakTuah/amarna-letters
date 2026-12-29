@@ -68,6 +68,19 @@ const Groups: [string, [ClauseKind, string][]][] = [
 
 const Answerable: ClauseKind[] = ["peace", "noAttack", "alliance", "against", "support", "tribute", "cede", "passage", "basing", "tollFree", "fugitives", "askGold", "askSupport", "askWithdraw", "askCede", "askTribute", "askHelp", "askOath", "askPassage", "askBasing", "askTollFree", "gift"];
 
+// A choice can outlive the menu in which it was made. Apply the same filters when changing the menu and drawing it.
+const placeAllowed = (kind: ClauseKind, id: string): boolean => Uses[kind].includes("into") || !WorldMap.default.get(id).isSea;
+const targetAllowed = (from: string, to: string): boolean => from === "" || WorldMap.default.areAdjacent(from, to);
+
+function changeKind(kind: ClauseKind, province: string) {
+  const invalid = province !== "" && Uses[kind].includes("province") && !placeAllowed(kind, province);
+  return { kind, province: invalid ? "" : province };
+}
+
+function changeSource(province: string, into: string) {
+  return { province, into: into !== "" && !targetAllowed(province, into) ? "" : into };
+}
+
 /**
  * Builds a letter's, a tablet's or an answer's clauses from the templates (build order item 8). Each clause shows its words
  * as the recipient will read them. `only`: the kinds offered (news only, for what a bribed envoy is to say).
@@ -96,7 +109,7 @@ export function ClauseEditor({
   const uses = Uses[kind];
   // Passage and basing (item 9) stand until a season named, or until revoked (turn 0); passage may open all the land.
   const grant = kind === "passage" || kind === "basing" || kind === "askPassage" || kind === "askBasing";
-  const land = WorldMap.default.provinces.filter((p) => !p.isSea || uses.includes("into"));
+  const land = WorldMap.default.provinces.filter((p) => placeAllowed(kind, p.id));
   const add = (): void => {
     const c = clause(kind, {
       power: uses.includes("king") && king !== "" ? king : null,
@@ -121,7 +134,7 @@ export function ClauseEditor({
         </div>
       ))}
       <div className="row" style={{ marginTop: ".3rem", flexWrap: "wrap" }}>
-        <select value={kind} onChange={(e) => edit({ kind: e.target.value as ClauseKind })}>
+        <select value={kind} onChange={(e) => edit(changeKind(e.target.value as ClauseKind, province))}>
           {Groups.map(([group, kinds]) => {
             const shown = kinds.filter(([k]) => only === null || only.includes(k));
             return shown.length === 0 ? null : (
@@ -155,7 +168,7 @@ export function ClauseEditor({
           </select>
         )}
         {uses.includes("province") && (
-          <select value={province} onChange={(e) => edit({ province: e.target.value })}>
+          <select value={province} onChange={(e) => edit(changeSource(e.target.value, into))}>
             <option value="">{uses.includes("into") ? "(from)" : kind === "passage" || kind === "askPassage" ? "(all the land)" : "(land)"}</option>
             {land.map((p) => (
               <option key={p.id} value={p.id}>
@@ -168,7 +181,7 @@ export function ClauseEditor({
           <select value={into} onChange={(e) => edit({ into: e.target.value })}>
             <option value="">(into)</option>
             {land
-              .filter((p) => province === "" || WorldMap.default.areAdjacent(province, p.id))
+              .filter((p) => targetAllowed(province, p.id))
               .map((p) => (
                 <option key={p.id} value={p.id}>
                   {provinceName(p.id)}

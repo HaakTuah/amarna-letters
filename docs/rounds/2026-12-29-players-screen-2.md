@@ -32,6 +32,25 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
   the button's default single-line style, so brief lines now wrap.
 - No rule or script strategy changed. There is no new use-against-ignore comparison. No live model ran.
 
+## Follow-up on the seal
+
+- Babylonia's army trying to enter occupied Babylon from Nippur kept its road progress after the failed move.
+  It now appears at the seal. A hold while still marching, an active mandate and a scheduled retry stay quiet.
+- The ruler keeps a delivered letter until sealing, even when a stand-in answers or the sleep digest has dropped
+  it. The inbox and the model receive the earlier report once, with its delivery date.
+- The brief and seal use the ruler's own names even when another court is reading the map. In a test where
+  Egypt knew Hatti by its house, both the entry and the sighting named Bit-Suppiluliuma.
+
+## Reading the controls
+
+At a shared table a player read “0 waiting” as zero orders to send. “0 to review” stays at zero when the player
+drafts orders. The quiet line names the seat whose orders will be sent. The current envoy now has “This audience”
+in place of a position that could suggest how many more visitors will come. Next still returns to that envoy.
+
+After a web build, `node src/web/first-game.mjs` checks the first game through the controls at both sizes.
+It checks the quiet line for Egypt before and after two orders are drafted, the return to the same audience,
+and the turn of Arwad before playing to the end.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

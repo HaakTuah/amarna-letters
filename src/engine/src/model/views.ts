@@ -838,9 +838,11 @@ export interface WaitLine {
   at: string | null;
   index: number;
   text: string;
+  /** A delivered letter still awaiting a seal, when neither the inbox nor the sleep digest carries it. */
+  report?: InboxItem;
 }
 
-const WaitLineSchema: ObjSchema<WaitLine> = obj("WaitLine", () => ({ kind: "News", at: null, index: 0, text: "" }), { kind: S, at: opt(S), index: I, text: S });
+const WaitLineSchema: ObjSchema<WaitLine> = obj("WaitLine", () => ({ kind: "News", at: null, index: 0, text: "" }), { kind: S, at: opt(S), index: I, text: S, report: opt(() => InboxItemSchema) });
 
 export interface SeatView {
   turn: number;
@@ -1094,6 +1096,10 @@ export const NameClaimViewSchema: ObjSchema<NameClaimView> = obj("NameClaimView"
   heard: list(() => HeardClaimViewSchema),
 });
 
+function seasonNews(): Pick<SeatView, "inbox" | "lastSeason" | "waiting"> {
+  return { inbox: [], lastSeason: [], waiting: null };
+}
+
 export function newSeatView(init: Partial<SeatView> = {}): SeatView {
   return {
     greetings: [],
@@ -1162,10 +1168,8 @@ export function newSeatView(init: Partial<SeatView> = {}): SeatView {
     tablets: [],
     letters: [],
     unheardHere: [],
-    inbox: [],
+    ...seasonNews(),
     travelTimes: [],
-    lastSeason: [],
-    waiting: null,
     sleeps: false,
     wokenBecause: [],
     lastCalled: 0,

@@ -1,7 +1,7 @@
 // #1079: looking back or leaving Play must neither lose the draft nor give it to another seat or question.
 import {
-  AudienceViewSchema, HostReplySchema, SeatViewSchema, TurnSubmissionSchema, clause, deserialize, move, newAudienceView,
-  newGameState, newSeatView, newTabletView, newUnitView, sell, serialize, type HostReply, type Power, type TurnSubmission,
+  AudienceViewSchema, HostReplySchema, SeatViewSchema, TurnSubmissionSchema, WorldMap, clause, deserialize, hold, move, newAudienceView,
+  newGameState, newSeatView, newTabletView, newUnitView, sell, serialize, support, type HostReply, type Power, type TurnSubmission,
 } from "@amarna/engine";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +11,9 @@ import { ClauseEditor } from "../src/components/ClauseEditor.tsx";
 import { GameMap } from "../src/components/GameMap.tsx";
 import { OrdersPanel } from "../src/components/OrdersPanel.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
+import { TroopsSection } from "../src/components/orders/TroopsSection.tsx";
 import { SeasonBrief } from "../src/components/SeasonBrief.tsx";
+import { selection } from "../src/map/ways.ts";
 import { Play } from "../src/pages/Play.tsx";
 import type { Session } from "../src/session/client.ts";
 import type { FromWorker, Pending, ToWorker } from "../src/session/protocol.ts";
@@ -121,7 +123,9 @@ test("Two humans on the same turn see their own editor, brief and map, and can r
   const page = visit();
   const arwad = find(page, OrdersPanel);
   expect(s.pendingOrders).toBe(s.asks[1].orders);
-  expect(find(page, SealBar).props.ask).toBe(s.pendingOrders);
+  const bar = find(page, SealBar);
+  expect(bar.props.ask).toBe(s.pendingOrders);
+  expect(renderToStaticMarkup(createElement(SealBar, bar.props))).toContain("Seal sends Arwad’s orders and ends your turn.");
   expect(arwad.props.draft.view.power).toBe("Arwad");
   expect(arwad.props.draft.notes).toBe("");
   expect(find(page, SeasonBrief).props.view.power).toBe("Arwad");
@@ -349,4 +353,174 @@ test("An audience withdrawn and reissued between redraws cannot inherit the old 
   answer(old);
   expect(sent).toEqual([]);
   expect(fields(reply(), "textarea")[0].props.value).toBe("");
+});
+
+test("Removing the gift hides the news without losing it or sending it", () => {
+  s.state!.config.pressMode = "structured";
+  const ask = audience("Hatti");
+  update([ask]);
+  const gift = () => fields(reply(), "input")[1];
+  change(gift(), "4");
+  const line = clause("newsStrength", { amount: 1 });
+  clauses(reply())[2].props.onChange([line]);
+  change(gift(), "0");
+  update([ask]);
+  expect(clauses(reply())).toHaveLength(2);
+  change(gift(), "2");
+  expect(clauses(reply())[2].props.clauses).toEqual([line]);
+  change(gift(), "0");
+  answer(reply());
+  expect(sent[0]).toMatchObject({ type: "answer" });
+  if (sent[0].type === "answer") expect(deserialize<HostReply>(HostReplySchema, sent[0].json).bribeClauses).toEqual([]);
+});
+
+test("Detention shows the compulsory end, releasing restores the choice", () => {
+  update([audience("Hatti")]);
+  const boxes = () => fields(reply(), "input").slice(-2);
+  change(boxes()[1], false);
+  change(boxes()[0], true);
+  expect(boxes()[1].props).toMatchObject({ checked: true, disabled: true });
+  change(boxes()[0], false);
+  expect(boxes()[1].props).toMatchObject({ checked: false, disabled: false });
+});
+
+test("The amounts on returning are the amounts Answer sends", () => {
+  update([audience("Hatti")]);
+  const amounts = () => fields(reply(), "input").filter((x) => x.props.type === "number");
+  for (const field of amounts()) change(field, "-1");
+  const purity = () => amounts()[3];
+  for (const [value, expected] of [["5", 10], ["54", 54], ["100", 100], ["101", 100]] as const) {
+    change(purity(), value);
+    expect(purity().props.value).toBe(expected);
+  }
+  expect(amounts().map((x) => x.props.value)).toEqual([0, 0, 0, 100]);
+  answer(reply());
+  const m = sent[0];
+  if (m.type !== "answer") throw new Error("Expected answer");
+  expect(deserialize<HostReply>(HostReplySchema, m.json)).toMatchObject({ bribe: 0, jobOffer: 0, goldBack: 0, goldBackPurity: 100 });
+});
+
+test("Changing a clause's source or kind keeps only locations still in the picker", () => {
+  update([audience("Hatti")]);
+  const picker = () => {
+    const props = clauses(reply())[0].props;
+    return visit(() => ClauseEditor(props));
+  };
+  const select = (i: number, value: string) => change(fields(picker(), "select")[i], value);
+  const add = () => answer(picker().filter((e) => e.type === "button").slice(-1));
+  const added = () => clauses(reply())[0].props.clauses.at(-1);
+  select(0, "support");
+  select(1, "hattusa");
+  select(2, "nesa");
+  select(1, "tuwanuwa");
+  add();
+  expect(added()).toMatchObject({ province: "tuwanuwa", to: "nesa" });
+  select(1, "ugarit");
+  add();
+  expect.soft(added()).toMatchObject({ province: "ugarit", to: null });
+  select(1, WorldMap.default.provinces.find((p) => p.isSea)!.id);
+  select(0, "cede");
+  add();
+  expect(added()).toMatchObject({ province: null, to: null });
+});
+
+function troops() {
+  const panel = editor();
+  const section = find(visit(() => OrdersPanel(panel.props)), TroopsSection);
+  return fields(visit(() => TroopsSection(section.props)), "select");
+}
+
+test("Returning Move to its placeholder withdraws its arrow and the order", () => {
+  update([orders("Hatti")]);
+  const { draft } = editor().props;
+  change(troops()[0], "move");
+  change(troops()[1], "nesa");
+  expect(draft.build().orders).toEqual([move("hattusa", "nesa")]);
+  change(troops()[1], "");
+  expect.soft(() => selection(find(visit(), GameMap).props.input)).not.toThrow();
+  expect.soft(draft.arrows()).toEqual([]);
+  expect(draft.build().orders).toEqual([hold("hattusa")]);
+});
+
+test("Support to hold points to the supported troop, clearing that troop withdraws support", () => {
+  const units = [newUnitView({ province: "hattusa", power: "Hatti" }), newUnitView({ province: "nesa", power: "Egypt" })];
+  const view = newSeatView({ power: "Hatti", turn: 2, units });
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  const { draft } = editor().props;
+  change(troops()[0], "support");
+  change(troops()[1], "nesa");
+  change(troops()[2], "tuwanuwa");
+  expect(draft.arrows()[0].to).toBe("tuwanuwa");
+  change(troops()[2], "");
+  expect.soft(draft.arrows()[0].to).toBe("nesa");
+  expect(draft.build().orders).toEqual([support("hattusa", "nesa")]);
+  change(troops()[1], "");
+  expect.soft(() => selection(find(visit(), GameMap).props.input)).not.toThrow();
+  expect.soft(draft.arrows()).toEqual([]);
+  expect(draft.build().orders).toEqual([hold("hattusa")]);
+});
+
+test.each([1, 2])("Clearing convoy field %i leaves the fleet holding", (blank) => {
+  const at = WorldMap.default.provinces.find((p) => p.isSea)!.id;
+  const units = [newUnitView({ province: at, kind: "Fleet", power: "Hatti" }), newUnitView({ province: "ugarit", power: "Egypt" })];
+  const view = newSeatView({ power: "Hatti", turn: 2, units });
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  const { draft } = editor().props;
+  change(troops()[0], "convoy");
+  change(troops()[1], "ugarit");
+  change(troops()[2], "tyre");
+  expect(draft.arrows()[0]).toMatchObject({ from: "ugarit", to: "tyre" });
+  change(troops()[blank], "");
+  expect(draft.arrows()).toEqual([]);
+  expect(draft.build().orders).toEqual([hold(at)]);
+});
+
+// The DOM element that owns the scroll offset is the panel body, outside the editor. React reuses it for the same key.
+function scrollBody(open?: string) {
+  const tree = visit(() => {
+    const page = Play();
+    if (open !== undefined) {
+      const button = elements(page).find((e) => e.type === "button" && (e.props as { children: string }).children === open);
+      open = undefined;
+      (button!.props as { onClick: () => void }).onClick();
+    }
+    return page;
+  });
+  const body = tree.find((e) => e.type === "div" && (e.props as { className: string }).className === "panelbody");
+  if (!body) throw new Error("Expected the scrollable panel");
+  return body.key;
+}
+
+test("New visitors, rounds and seats get fresh scroll containers. Edits and repeated updates keep the reader's place", () => {
+  const seal = orders("Hatti");
+  update([seal]);
+  const original = scrollBody();
+  editor().props.draft.click("hattusa");
+  update([seal]);
+  expect(scrollBody()).toBe(original);
+
+  const visitor = audience("Hatti");
+  update([visitor]);
+  const first = scrollBody();
+  expect.soft(first).not.toBe(original);
+  change(fields(reply(), "textarea")[0], "cedar");
+  update([visitor]);
+  expect(scrollBody()).toBe(first);
+
+  update([audience("Hatti", 2, 4)]);
+  const second = scrollBody();
+  expect.soft(second).not.toBe(first);
+  update([audience("Hatti", 1, 5), audience("Arwad", 1, 6)]);
+  const next = scrollBody();
+  expect.soft(next).not.toBe(second);
+  s.setViewAs("Arwad");
+  expect(scrollBody()).not.toBe(next);
+});
+
+test("The season and inbox start at their own headings even when no decision is open", () => {
+  update([]);
+  const season = scrollBody();
+  const inbox = scrollBody("Inbox");
+  expect(inbox).not.toBe(season);
+  expect(scrollBody("Inbox")).toBe(inbox);
 });

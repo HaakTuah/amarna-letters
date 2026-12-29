@@ -1,6 +1,6 @@
 // The worker round trip, the seal’s destinations and the actual model requests must agree, including their order.
 import {
-  SeatViewSchema, SealRecord, deserialize, inboxOf, newAudienceView, newCharacterView, newGame,
+  SeatViewSchema, SealRecord, asSeenBy, setNameClaims, deserialize, inboxOf, newAudienceView, newCharacterView, newGame,
   newHeldLetterView, newInboxItem, newOrderOutcome, newSeatView, newUnitView, serialize, type SeatView,
 } from "@amarna/engine";
 import { LlmLeaderSeat } from "@amarna/llm";
@@ -10,7 +10,8 @@ import { expect, test } from "vitest";
 import { ModelRecorder, Quiet } from "../../game/test/sleep-support.ts";
 import { InboxPanel } from "../src/components/InboxPanel.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
-import { destination, waitingRows } from "../src/ui/waiting.ts";
+import { destination, requestView, waitingRows } from "../src/ui/waiting.ts";
+import { nameSettings, setNames } from "../src/ui/names.ts";
 import { briefRows } from "../src/ui/brief.ts";
 
 function requested(text: string) {
@@ -24,21 +25,45 @@ const empty = () => {};
 test("an empty seal is always available at orders", () => {
   const ask = { view: newSeatView({ power }) };
   const html = renderToStaticMarkup(createElement(SealBar, { ask, canSleep: false, jump: empty, submit: empty }));
-  expect(html).toContain("Seal to send orders and end your turn.");
-  expect(html).toMatch(/disabled=""[^>]*>0 waiting/);
+  expect(html).toContain("Seal sends Egypt’s orders and ends your turn.");
+  expect(html).toMatch(/disabled="" aria-label="0 to review"[^>]*>0 to review/);
+  const explanation = html.match(/<p id="([^"]+)"/)?.[1];
+  expect(explanation).toBeTruthy();
+  expect(html).toContain(`aria-describedby="${explanation}"`);
   expect(html).toContain('class="primary" aria-label="Seal the orders for this season"');
   expect(html).not.toContain("Seal and sleep");
+});
+
+test("a quiet turn names the active seat at a shared table, including its chosen realm name", () => {
+  const settings = nameSettings();
+  const ask = { view: newSeatView({ power: "Arwad" }) };
+  const render = () => renderToStaticMarkup(createElement(SealBar, { ask, canSleep: true, jump: empty, submit: empty }));
+  try {
+    expect(render()).toContain("Seal sends Arwad’s orders and ends your turn.");
+    setNames({ realms: "period" });
+    expect(render()).toContain("Seal sends Arwada’s orders and ends your turn.");
+    setNameClaims([["Arwad", "Tunip"]], []);
+    expect(asSeenBy(null, render)).toContain("Seal sends Tunip’s orders and ends your turn.");
+  } finally {
+    setNameClaims([], []);
+    setNames(settings);
+  }
 });
 
 test("the audience queue belongs to the still-open exchanges only", () => {
   const court = newSeatView({ power, turn: 4, courtAt: "gaza" });
   const view = newAudienceView({ turn: 4, host: power, from: "Hatti", envoy: newCharacterView({ name: "Maya", id: "hidden-envoy" }) });
-  const rows = waitingRows({ view, court });
+  const ask = { view, court };
+  expect(requestView(ask)).toBe(court);
+  expect(requestView(null)).toBeNull();
+  const rows = waitingRows(ask);
   expect(rows.map(l => l.text)).toEqual(requested(model().audienceCall(view, court).user));
   expect(rows[0].text).not.toContain("hidden-envoy");
   expect(destination(rows[0])).toMatchObject({ tab: "audience", at: "gaza" });
   const html = renderToStaticMarkup(createElement(SealBar, { ask: { view, court }, canSleep: true, jump: empty, submit: empty }));
+  expect(html).toContain("This audience");
   expect(html).toContain("Maya");
+  expect(html).not.toMatch(/First|1 of 1/);
   expect(html).not.toContain("Seal");
   court.inbox = [newInboxItem({ kind: "Audience", title: "Audience with Maya" })];
   expect(waitingRows({ view: court })).toEqual([]);
@@ -77,4 +102,66 @@ test("the word in the brief opens its own fresh notice, even if the page's last 
   expect(line.section).not.toBeNull();
   expect(html.split('id="' + line.section + '"')[1].split("</div>")[0]).toContain("My report");
   expect(html).not.toContain("Undelivered");
+});
+
+test("the disputed name in an entry, the seal and both requests belongs to the ruler", () => {
+  const v = newSeatView({ power, turn: 2, visible: ["gaza"] });
+  v.owner.set("gaza", power);
+  v.units = [newUnitView({ power: "Hatti", province: "gaza" })];
+  v.lastSeason = [newOrderOutcome({ power: "Hatti", order: "move", province: "ashkelon", target: "gaza", targetOwner: power, succeeded: true })];
+  const reader = model();
+  const memory = new SealRecord();
+  memory.read(v);
+  setNameClaims([], [], [], [["Egypt", [["Hatti", { name: "Egypt" }]]]]);
+  try {
+    const brief = asSeenBy(null, () => briefRows(v));
+    expect(brief).toEqual(asSeenBy(power, () => briefRows(v)));
+    expect(brief[0].text).toContain("Bit-Suppiluliuma");
+    const [stop] = waitingRows({ view: v });
+    expect(stop.text).toContain("Bit-Suppiluliuma");
+    const request = asSeenBy("Hatti", () => reader.ordersCall(v).user);
+    expect(request).toContain(brief[0].text);
+    expect(request).toContain(stop.text);
+    v.turn++;
+    v.lastSeason = [];
+    expect(memory.read(v)[0].text).toMatch(/Last season.*Bit-Suppiluliuma/);
+  } finally {
+    setNameClaims([], []);
+  }
+});
+
+test("a delivered letter outlasts the digest and remains reachable once, with its age, for both readers", () => {
+  const state = newGame(4);
+  const book = new SealRecord();
+  const v = newSeatView({ power, turn: 2 });
+  book.read(v);
+  book.seal();
+  const note = newInboxItem({ turn: 3, kind: "Notice", title: "A letter from a captive king", body: "Let my sons come home." });
+  inboxOf(state, power).push(note);
+  v.turn++;
+  v.inbox = [note];
+  book.read(v);
+  v.inbox = [];
+  v.whileAsleep = [{ ...note }];
+  for (const age of ["Last season", "2 seasons ago"]) {
+    v.turn++;
+    v.waiting = book.read(v);
+    const copy = deserialize<SeatView>(SeatViewSchema, serialize(SeatViewSchema, v));
+    const ask = { view: copy };
+    expect(requestView(ask)).toBe(copy);
+    const rows = waitingRows(ask);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].text).toContain(age);
+    const request = model().ordersCall(copy).user;
+    expect(requested(request)).toEqual([rows[0].text]);
+    expect(request.split(note.body)).toHaveLength(2);
+    const html = renderToStaticMarkup(createElement(InboxPanel, { state, power, view: copy }));
+    expect(html.split(note.body)).toHaveLength(2);
+    expect(html.split('id="' + destination(rows[0]).section + '"')[1].split("</div>")[0]).toContain(note.body);
+    v.whileAsleep = Array.from({ length: 40 }, () => newInboxItem({ turn: 4, kind: "Notice", body: "Other news." }));
+    v.whileAsleepLeftOut = 1;
+  }
+  book.seal();
+  v.turn++;
+  expect(book.read(v)).toEqual([]);
 });

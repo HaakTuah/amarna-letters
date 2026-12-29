@@ -65,7 +65,7 @@ async function reachable(control) {
   assert(!issue, `${control} ${issue}`);
 }
 
-const next = (page) => bar(page).getByRole("button", { name: /^(Next of |0 waiting)/ });
+const next = (page) => bar(page).getByRole("button", { name: /^(Next of |0 to review)/ });
 const date = (page) => page.locator(".when .date");
 const tab = (page, name) => button(page.locator(".tabs"), name);
 const winner = (page) => page.locator(".ending .long:visible, .ending .short:visible").filter({ hasText: /winner:? .+/i });
@@ -90,6 +90,9 @@ async function audience(page) {
   const heading = page.getByRole("heading", { name: /^An envoy of .+ before your throne/ });
   const title = await heading.innerText();
   const court = title.match(/^An envoy of (.+) before your throne/)[1];
+  const line = bar(page).locator("p");
+  const before = await line.innerText();
+  assert(before.startsWith("This audience · "));
   assert.equal(await tab(page, "Audience!").count(), 0);
   await tab(page, "Season").click();
   assert(!(await heading.isVisible()));
@@ -99,17 +102,29 @@ async function audience(page) {
   await next(page).click();
   await heading.and(page.locator(":focus")).waitFor();
   assert.equal(await heading.innerText(), title);
+  assert.equal(await line.innerText(), before);
+}
+
+async function quiet(page, ruler) {
+  const count = button(bar(page), "0 to review");
+  assert(await count.isDisabled());
+  assert.equal(await count.innerText(), "0 to review");
+  const line = bar(page).locator("p");
+  assert.equal(await line.innerText(), `Seal sends ${ruler}’s orders and ends your turn.`);
+  assert(await line.getAttribute("id"));
+  assert.equal(await seal(page).getAttribute("aria-describedby"), await line.getAttribute("id"));
 }
 
 // Egypt faces an envoy and a border incursion. Add two orders whose expiry should also be shown.
 async function orders(page, name) {
   await checkBar(page);
-  assert(await button(bar(page), "0 waiting").isDisabled());
+  await quiet(page, "Egypt");
   for (const [from, to] of [["Akhetaten", "Men-nefer"], ["Men-nefer", "Akhetaten"]]) {
     const unit = page.locator("#orders-troops .unitrow").filter({ hasText: "Army " + from }).locator("select");
     await unit.first().selectOption({ label: "Support" });
     await unit.nth(1).selectOption({ label: "Egypt A " + to });
   }
+  await quiet(page, "Egypt");
   const body = page.locator(".panelbody");
   await body.locator(".orders button").last().scrollIntoViewIfNeeded();
   assert(await body.evaluate((el) => el.scrollTop > 0));
@@ -170,6 +185,7 @@ async function cycle(page, name) {
 // A small seat and a short age exercise every turn without changing the ending settings.
 async function finish(page, name) {
   await open(page, "Arwad", 3);
+  await quiet(page, "Arwad");
   let sealed = 0;
   while (!await winner(page).isVisible()) {
     await checkBar(page);

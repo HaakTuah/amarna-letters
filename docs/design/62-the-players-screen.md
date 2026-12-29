@@ -74,12 +74,14 @@ list, one entry per tap, and wraps. The first line names the first stop, then sh
 action or the report, gives it keyboard focus, and shows the place on the map when there is one. Reading a line
 changes neither the count nor an order. Seal sends the orders even if the player has visited nothing and added
 nothing. Seal and sleep is available at tables with sleeping seats. An open audience comes before orders. Next
-returns to the envoy, as does F1, and the player answers there. This keeps the other tabs in place.
+returns to the envoy, as does F1, and the other tabs keep their places. “This audience” names the encounter now
+open. The king cannot yet tell how many more visitors will come.
 
 The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
-leaves out the empty brief. On short upright phones the map leaves room for the panel. Looking back, watching or
-reading a finished game gives no power to seal. At a shared table the player switches to the seat whose answer
-is wanted before seeing its list.
+leaves out the empty brief. “0 to review” counts new business even when orders have been drafted. The line above
+names whose orders the seal will send, using the active seat's display name. On short upright phones the map
+leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
+table the player switches to the seat whose answer is wanted before seeing its list.
 
 ### What counts
 
