@@ -53,11 +53,13 @@ class PageSeat implements ISeat {
   }
   /** Set when the player asks to wake: read once, by the runner's next season. */
   wakeNow = false;
-  orders: { view: SeatView; resolve: (s: TurnSubmission) => void } | null = null;
-  audience: { view: AudienceView; court: SeatView; resolve: (r: HostReply) => void } | null = null;
+  orders: { request: number; view: SeatView; resolve: (s: TurnSubmission) => void } | null = null;
+  audience: { request: number; view: AudienceView; court: SeatView; resolve: (r: HostReply) => void } | null = null;
   private readonly changed: () => void;
   private readonly heir: ISeat;
-  constructor(changed: () => void, heir: ISeat) {
+  private readonly nextRequest: () => number;
+  constructor(changed: () => void, heir: ISeat, nextRequest: () => number) {
+    this.nextRequest = nextRequest;
     this.changed = changed;
     this.heir = heir;
   }
@@ -67,16 +69,25 @@ class PageSeat implements ISeat {
     // Asked for orders, it is awake: a wish to wake made in the same season is spent.
     this.wakeNow = false;
     return new Promise((resolve) => {
-      this.orders = { view, resolve };
+      this.orders = { request: this.nextRequest(), view, resolve };
       this.changed();
     });
   }
   hostAudience(view: AudienceView, court: SeatView): Promise<HostReply> {
     if (this.out) return this.heir.hostAudience(view, court);
     return new Promise((resolve) => {
-      this.audience = { view, court, resolve };
+      this.audience = { request: this.nextRequest(), view, court, resolve };
       this.changed();
     });
+  }
+  pending(power: Power): Pending {
+    return {
+      power,
+      ordersId: this.orders?.request ?? null,
+      orders: this.orders === null ? null : serialize(SeatViewSchema, this.orders.view),
+      answerId: this.audience?.request ?? null,
+      audience: this.audience === null ? null : { view: serialize(AudienceViewSchema, this.audience.view), court: serialize(SeatViewSchema, this.audience.court) },
+    };
   }
   wakeRequested(): boolean {
     const w = this.wakeNow;
@@ -118,6 +129,7 @@ export class SessionCore {
   private notice: string | null = null;
   private gameId = "";
   private generation = 0;
+  private lastRequest = 0;
   private stateVersion = 0;
   /** The stream of the state not yet sent to the page (protocol.ts, Live.states). */
   private states: SnapshotDelta[] = [];
@@ -170,12 +182,7 @@ export class SessionCore {
   private notify(): void {
     const r = this.runner;
     const pending: Pending[] = [];
-    for (const [power, seat] of this.humans)
-      pending.push({
-        power,
-        orders: seat.orders !== null ? serialize(SeatViewSchema, seat.orders.view) : null,
-        audience: seat.audience !== null ? { view: serialize(AudienceViewSchema, seat.audience.view), court: serialize(SeatViewSchema, seat.audience.court) } : null,
-      });
+    for (const [power, seat] of this.humans) pending.push(seat.pending(power));
     const live: Live = {
       hasRunner: r !== null,
       generation: this.generation,
@@ -301,7 +308,7 @@ export class SessionCore {
     const seats = new Dict<Power, ISeat>();
     for (const [p, seat] of set.seats) {
       if (seat.label === "Human") {
-        const h = new PageSeat(() => this.changed(), new ScriptLeader(state.seed));
+        const h = new PageSeat(this.changed, new ScriptLeader(state.seed), () => ++this.lastRequest);
         this.humans.set(p, h);
         seats.set(p, h);
       } else seats.set(p, seat);
@@ -311,6 +318,11 @@ export class SessionCore {
 
   private fresh(): void {
     this.stop();
+    // A rejected start or load may report an error before a new table is built.
+    for (const seat of this.humans.values()) {
+      seat.orders = null;
+      seat.audience = null;
+    }
     this.error = null;
     this.notice = null;
     this.frames = [];
@@ -624,7 +636,7 @@ export class SessionCore {
       case "orders": {
         const seat = this.humans.get(m.power);
         const pending = seat?.orders;
-        if (seat === undefined || pending === null || pending === undefined) return;
+        if (seat === undefined || !pending || pending.request !== m.request) return;
         seat.orders = null;
         pending.resolve(deserialize<TurnSubmission>(TurnSubmissionSchema, m.json));
         return this.changed();
@@ -637,7 +649,7 @@ export class SessionCore {
       case "answer": {
         const seat = this.humans.get(m.power);
         const pending = seat?.audience;
-        if (seat === undefined || pending === null || pending === undefined) return;
+        if (seat === undefined || !pending || pending.request !== m.request) return;
         seat.audience = null;
         pending.resolve(deserialize<HostReply>(HostReplySchema, m.json));
         return this.changed();

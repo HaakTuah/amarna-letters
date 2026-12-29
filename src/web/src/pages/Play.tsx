@@ -36,7 +36,6 @@ import { pathOf } from "../map/scene.ts";
 import { buildLifeRecord } from "../session/life-record.ts";
 import { choicesOf, handLimitNeeded, newSettings, usesModels, withChoices } from "../session/settings.ts";
 import { cap, winnerName, powerName, when, whenCap } from "../ui/format.ts";
-import { OrderDraft } from "../ui/order-draft.ts";
 import { sideScroll } from "../ui/side-scroll.ts";
 import { navigate } from "../ui/router.ts";
 import { getTheme, setTheme } from "../ui/theme.ts";
@@ -131,8 +130,8 @@ export function Play() {
   const [theme, setThemeState] = useState(getTheme);
   const [, bump] = useState(0);
   const map = useRef<MapHandle>(null);
-  const draftRef = useRef<{ draft: OrderDraft; key: string } | null>(null);
-  const audienceKey = useRef<string | null>(null);
+  const ordersKey = useRef<number | null>(null);
+  const audienceKey = useRef<number | null>(null);
 
   // A free spectator game of script kings from a link (play?watch=SEED), for showing a game to someone.
   useEffect(() => {
@@ -242,22 +241,15 @@ export function Play() {
   const scene = s.scene(index, viewer);
   const frame = scene.frame;
   const history = s.historyTurn !== null;
-  const pendingOrders = !history ? (s.asks.find((a) => a.orders !== null) ?? null) : null;
-  const pendingAudience = !history ? (s.asks.find((a) => a.audience !== null) ?? null) : null;
+  const { pendingOrders, pendingAudience, waitingFor } = s;
+  const draft = pendingOrders?.draft ?? null;
 
-  // A new seat view for orders starts a new draft and opens the orders tab, once.
+  // Open a question once when it becomes visible. Its draft stays with the session while we look elsewhere.
   let tab = tabRaw;
-  if (pendingOrders === null) draftRef.current = null;
-  else {
-    const key = `${pendingOrders.power}:${pendingOrders.orders!.turn}`;
-    if (draftRef.current?.key !== key) {
-      draftRef.current = { draft: new OrderDraft(pendingOrders.orders!), key };
-      tab = "orders";
-    }
-  }
-  const draft = draftRef.current?.draft ?? null;
-  // A new envoy before the throne takes the panel, once.
-  const aKey = pendingAudience === null ? null : `${pendingAudience.audience!.view.audienceId}:${pendingAudience.audience!.view.round}`;
+  const oKey = pendingOrders?.key ?? null;
+  if (oKey !== null && oKey !== ordersKey.current) tab = "orders";
+  ordersKey.current = oKey;
+  const aKey = pendingAudience?.key ?? null;
   if (aKey !== null && aKey !== audienceKey.current) {
     tab = "audience";
     // Realm news is an event sound, the seat's own: never in god view, even with the board revealed.
@@ -300,6 +292,7 @@ export function Play() {
   };
   const chosen = (province: string): void => {
     if (ordering) {
+      if (s.pendingOrders !== pendingOrders) return;
       draft.click(province);
       bump((x) => x + 1);
     } else {
@@ -360,8 +353,7 @@ export function Play() {
   /** The season's orders sealed (item 19+++ plays the seal): by the orders' own button, or Enter. */
   const seal = (sleep: boolean): void => {
     if (pendingOrders === null || draft === null) return;
-    player.play("seal");
-    s.submitOrders(pendingOrders.power, { ...draft.build(), stayAwake: !sleep });
+    if (s.submitOrders(pendingOrders.key, { ...draft.build(), stayAwake: !sleep })) player.play("seal");
   };
   /** A window opened by its key: shown when the page offers it now (a tab it hides is left alone), never toggled. */
   const open = (t: string, offered: boolean): (() => void) => () => {
@@ -735,9 +727,16 @@ export function Play() {
               </button>
             </div>
           ))}
+          {waitingFor !== null && (
+            <div className="notice">
+              A decision is waiting.{" "}
+              <button className="small" onClick={() => s.setViewAs(waitingFor)}>Play as {powerName(waitingFor)}</button>
+            </div>
+          )}
           {/* Local play: nothing moves while the other kings' agents think. Which kings are asked is not said: it would tell who sleeps. */}
           {live.busy &&
             !history &&
+            waitingFor === null &&
             pendingOrders === null &&
             pendingAudience === null &&
             localAgents &&
@@ -746,7 +745,7 @@ export function Play() {
             )}
           {(s.godView || !s.hasHumans) && <FallbackNotice live={live} />}
         </div>
-        {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.orders!} onLine={briefLine} />}
+        {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.view} onLine={briefLine} />}
         <div className="panelbody">
           {panel()}
         </div>
@@ -810,17 +809,17 @@ export function Play() {
   function panel() {
     switch (tab) {
       case "audience": {
-        const a = pendingAudience!.audience!;
+        const a = pendingAudience!;
         return (
           <AudiencePanel
-            key={aKey!}
+            key={a.key}
+            draft={a.draft!}
             a={a.view}
             court={a.court}
             structured={state.config.pressMode === "structured"}
             onAnswer={(r) => {
               // The answer closed in its envelope and given to the envoy (item 19+++).
-              player.play("envelope");
-              s.answer(pendingAudience!.power, r);
+              if (s.answer(a.key, r)) player.play("envelope");
             }}
           />
         );
@@ -828,7 +827,7 @@ export function Play() {
       case "orders":
         return (
           <OrdersPanel
-            key={draftRef.current!.key}
+            key={oKey!}
             draft={draft!}
             state={state}
             onChanged={() => bump((x) => x + 1)}

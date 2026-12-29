@@ -3,10 +3,8 @@
  * frames, the state shown, the questions for the human seats), plus the spectator's own choices: whose eyes, which season.
  */
 import {
-  AudienceViewSchema,
   GameStateSchema,
   HostReplySchema,
-  SeatViewSchema,
   TurnSubmissionSchema,
   deserialize,
   setCrowned,
@@ -15,13 +13,12 @@ import {
   setRisen,
   WorldMap,
   serialize,
-  type AudienceView,
   type GameState,
   type HostReply,
   type Power,
-  type SeatView,
   type TurnSubmission,
 } from "@amarna/engine";
+import { questions, type HumanAsk } from "./questions.ts";
 import { SnapshotHistory, type ExportParts, type MindPage, type Thread } from "@amarna/game";
 import { buildScene, type MapScene } from "../map/scene.ts";
 import { seasonPlay, type SeasonPlay } from "../map/moments.ts";
@@ -48,13 +45,6 @@ export interface Playout {
   play: SeasonPlay;
   began: number;
   live: boolean;
-}
-
-/** A human seat's question, read back into the engine's types. */
-export interface HumanAsk {
-  power: Power;
-  orders: SeatView | null;
-  audience: { view: AudienceView; court: SeatView } | null;
 }
 
 const emptyLive = (): Live => ({
@@ -103,6 +93,8 @@ export class Session {
   frames: SeasonFrame[] = [];
   state: GameState | null = null;
   asks: HumanAsk[] = [];
+  private formKey = 0;
+  private replacing = false;
 
   viewAs: Power | null = null;
   reveal = false;
@@ -209,6 +201,8 @@ export class Session {
   /** Takes in an update: its frames, its stream of the state and the rest of the game as it stands. */
   private apply(m: Update, newGame: boolean): void {
     if (m.reset || newGame) {
+      this.asks = [];
+      this.replacing = false;
       this.frames = [];
       this.recent.clear();
       this.closings.clear();
@@ -253,11 +247,7 @@ export class Session {
       this.recent.clear();
     }
     if (!m.live.hasRunner) this.state = null;
-    this.asks = m.live.pending.map((p) => ({
-      power: p.power,
-      orders: p.orders === null ? null : deserialize<SeatView>(SeatViewSchema, p.orders),
-      audience: p.audience === null ? null : { view: deserialize<AudienceView>(AudienceViewSchema, p.audience.view), court: deserialize<SeatView>(SeatViewSchema, p.audience.court) },
-    }));
+    this.asks = this.readQuestions(m.live);
     if (newGame) {
       this.historyTurn = null;
       this.reveal = false;
@@ -458,17 +448,47 @@ export class Session {
     return st;
   }
 
+  private readQuestions(live: Live): HumanAsk[] {
+    if (this.replacing || !live.hasRunner || live.readOnly || live.ended) return [];
+    return questions(live.pending.filter((p) => live.humans.includes(p.power)), this.asks, () => ++this.formKey);
+  }
+
+  /** A map can be viewed through other eyes. Only the live human seat looking through its own can act. */
+  private get current() {
+    return this.historyTurn === null ? this.asks.find((a) => a.power === this.viewer) : undefined;
+  }
+  get pendingOrders() {
+    const q = this.current?.orders;
+    return q?.draft ? q : null;
+  }
+  get pendingAudience() {
+    const q = this.current?.audience;
+    return q?.draft ? q : null;
+  }
+  get waitingFor(): Power | null {
+    if (this.historyTurn !== null || this.pendingOrders || this.pendingAudience) return null;
+    return this.asks.find((a) => a.orders?.draft || a.audience?.draft)?.power ?? null;
+  }
+
   // ---------------------------------------------------------------- what the player does
+
+  /** Retire the old editors immediately, even before the worker has delivered the new game's reset. */
+  private replaceGame(): void {
+    this.replaying = false;
+    this.replacing = true;
+    this.asks = [];
+    this.notify();
+  }
 
   /** `keys`: the API key of each provider in use, by provider id. */
   start(settings: GameSettings, keys: Keys): void {
-    this.replaying = false;
+    this.replaceGame();
     this.send({ type: "start", settings, keys });
   }
   /** `table`: the providers, prices and pause share set on the page, which a saved log does not keep. */
   /** `id`: the saved game's own id, kept when a game is resumed after an update (else a loaded game is a new one). */
   load(text: string, continuePlay: boolean, keys: Keys, table: TableSettings | null = null, id: string | null = null): void {
-    this.replaying = false;
+    this.replaceGame();
     this.send({ type: "load", text, continuePlay, keys, table, id });
   }
   step(): void {
@@ -528,14 +548,24 @@ export class Session {
   clearMessages(): void {
     this.send({ type: "clear" });
   }
-  submitOrders(power: Power, s: TurnSubmission): void {
-    this.send({ type: "orders", power, json: serialize(TurnSubmissionSchema, s) });
+  submitOrders(key: number, s: TurnSubmission): boolean {
+    const q = this.pendingOrders;
+    if (q === null || q.key !== key) return false;
+    this.send({ type: "orders", power: q.view.power, request: q.request, json: serialize(TurnSubmissionSchema, s) });
+    q.draft = null;
+    this.notify();
+    return true;
   }
   wake(power: Power): void {
     this.send({ type: "wake", power });
   }
-  answer(power: Power, r: HostReply): void {
-    this.send({ type: "answer", power, json: serialize(HostReplySchema, r) });
+  answer(key: number, r: HostReply): boolean {
+    const q = this.pendingAudience;
+    if (q === null || q.key !== key) return false;
+    this.send({ type: "answer", power: q.view.host, request: q.request, json: serialize(HostReplySchema, r) });
+    q.draft = null;
+    this.notify();
+    return true;
   }
   setViewAs(p: Power | null): void {
     this.viewAs = p;

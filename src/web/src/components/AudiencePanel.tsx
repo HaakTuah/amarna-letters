@@ -1,44 +1,22 @@
-import { NewsKinds, WorldMap, authorityText, nameFrom, newHostReply, newTabletProposal, renderClause, type AudienceView, type Clause, type HostReply, type SeatView } from "@amarna/engine";
-import { useState } from "react";
+import { NewsKinds, WorldMap, authorityText, nameFrom, newTabletProposal, renderClause, type AudienceView, type HostReply, type SeatView } from "@amarna/engine";
+import type { AudienceDraft } from "../ui/audience-draft.ts";
+import { useDraftEdit } from "./use-draft-edit.ts";
 import { powerName, shekels, when } from "../ui/format.ts";
 import { ClauseEditor } from "./ClauseEditor.tsx";
 import { num } from "./orders/form.ts";
 
 
 /** A foreign envoy stands before you. You hear the envoy, never the king who sent it. The form is new for every round (keyed by the caller). */
-export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceView; court: SeatView; structured: boolean; onAnswer: (r: HostReply) => void }) {
-  const [speech, setSpeech] = useState("");
-  // The answer in clauses (item 8), and in structured press what a bribed envoy is to tell his lord, as news.
-  const [clauses, setClauses] = useState<Clause[]>([]);
-  const [bribeNews, setBribeNews] = useState<Clause[]>([]);
-  const [bribeAsk, setBribeAsk] = useState("");
-  const [bribe, setBribe] = useState(0);
-  const [job, setJob] = useState(0);
-  const [goldBack, setGoldBack] = useState(0);
-  const [goldPurity, setGoldPurity] = useState(100);
-  const [seal, setSeal] = useState(false);
-  const [detain, setDetain] = useState(false);
-  const [end, setEnd] = useState(true);
-  // A tablet of our own for an envoy that carries his king's seal (item 9).
-  const [counter, setCounter] = useState<Clause[]>([]);
-
-  const answer = (): void =>
-    onAnswer(
-      newHostReply({
-        speech: structured ? "" : speech.trim(),
-        clauses,
-        bribe: Math.max(0, bribe),
-        bribeAsk: structured ? "" : bribeAsk.trim(),
-        bribeClauses: structured ? bribeNews : [],
-        jobOffer: Math.max(0, job),
-        sealProposal: seal,
-        detain,
-        goldBack: Math.max(0, goldBack),
-        goldBackPurity: Math.min(Math.max(goldPurity, 10), 100),
-        end: end || detain,
-        counter: a.sealCarried && counter.length > 0 ? newTabletProposal({ clauses: [...counter] }) : null,
-      }),
-    );
+export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
+  a: AudienceView;
+  court: SeatView;
+  draft: AudienceDraft;
+  structured: boolean;
+  onAnswer: (r: HostReply) => void;
+}) {
+  const edit = useDraftEdit(draft.reply);
+  const { speech, clauses, bribe, bribeAsk, bribeClauses, jobOffer, sealProposal, detain, goldBack, goldBackPurity, end, counter } = draft.reply;
+  const answer = (): void => onAnswer(draft.build(structured, a.sealCarried));
 
   return (
     <>
@@ -140,56 +118,63 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
       <div className="section">
         <h4>Your answer</h4>
         {!structured && (
-          <textarea maxLength={1500} value={speech} onChange={(e) => setSpeech(e.target.value)} placeholder="Speak to the envoy; they will carry it home (in their own words)." />
+          <textarea maxLength={1500} value={speech} onChange={(e) => edit({ speech: e.target.value })} placeholder="Speak to the envoy; they will carry it home (in their own words)." />
         )}
         <small className="muted">
           {structured ? "Answer clause by clause: accept, refuse or offer something else for what the letter sets out." : "Your answer's clauses (kings who read only clauses read these):"}
         </small>
-        <ClauseEditor clauses={clauses} onChange={setClauses} from={a.host} to={a.from} turn={a.turn} />
+        <ClauseEditor draft={draft.answer} clauses={clauses} onChange={(clauses) => edit({ clauses })} from={a.host} to={a.from} turn={a.turn} />
         {a.sealCarried && (
           <>
             <small className="muted">A tablet of your own for {a.envoy.name} to seal in his king's name (optional), from you to {powerName(a.from)}:</small>
-            <ClauseEditor clauses={counter} onChange={setCounter} from={a.host} to={a.from} turn={a.turn} />
+            <ClauseEditor
+              draft={draft.tablet}
+              clauses={counter?.clauses ?? []}
+              onChange={(clauses) => edit({ counter: clauses.length ? newTabletProposal({ clauses }) : null })}
+              from={a.host}
+              to={a.from}
+              turn={a.turn}
+            />
           </>
         )}
         {/* The seal on a line of its own, and each amount with its unit, so no field reads as part of the next one's label. */}
         {a.proposal !== null && (
           <div className="row" style={{ marginTop: ".4rem" }}>
             <label>
-              <input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> Seal the tablet
+              <input type="checkbox" checked={sealProposal} onChange={(e) => edit({ sealProposal: e.target.checked })} /> Seal the tablet
             </label>
           </div>
         )}
         <div className="row" style={{ marginTop: ".4rem" }}>
           <label>
-            Gift to the envoy <input type="number" min="0" value={bribe} onChange={(e) => setBribe(num(e.target.value))} /> shekels
+            Gift to the envoy <input type="number" min="0" value={bribe} onChange={(e) => edit({ bribe: num(e.target.value) })} /> shekels
           </label>
-          {!structured && <input value={bribeAsk} onChange={(e) => setBribeAsk(e.target.value)} placeholder="…in return for" style={{ flex: 1 }} />}
+          {!structured && <input value={bribeAsk} onChange={(e) => edit({ bribeAsk: e.target.value })} placeholder="…in return for" style={{ flex: 1 }} />}
         </div>
         {structured && bribe > 0 && (
           <>
             <small className="muted">In return for the gift, news the envoy is to tell his lord as what he saw:</small>
-            <ClauseEditor clauses={bribeNews} onChange={setBribeNews} from={a.host} to={a.from} turn={a.turn} only={NewsKinds} />
+            <ClauseEditor draft={draft.news} clauses={bribeClauses} onChange={(bribeClauses) => edit({ bribeClauses })} from={a.host} to={a.from} turn={a.turn} only={NewsKinds} />
           </>
         )}
         <div className="row" style={{ marginTop: ".4rem" }}>
           <label>
-            Offer them service at <input type="number" min="0" value={job} onChange={(e) => setJob(num(e.target.value))} /> shekels a season
+            Offer them service at <input type="number" min="0" value={jobOffer} onChange={(e) => edit({ jobOffer: num(e.target.value) })} /> shekels a season
           </label>
           <label>
-            Send gold back <input type="number" min="0" value={goldBack} onChange={(e) => setGoldBack(num(e.target.value))} /> shekels
+            Send gold back <input type="number" min="0" value={goldBack} onChange={(e) => edit({ goldBack: num(e.target.value) })} /> shekels
           </label>
           <label>
-            of purity <input type="number" min="10" max="100" value={goldPurity} onChange={(e) => setGoldPurity(num(e.target.value))} /> %
+            of purity <input type="number" min="10" max="100" value={goldBackPurity} onChange={(e) => edit({ goldBackPurity: num(e.target.value) })} /> %
           </label>
         </div>
         <div className="row" style={{ marginTop: ".4rem" }}>
           <label>
-            <input type="checkbox" checked={detain} onChange={(e) => setDetain(e.target.checked)} /> Detain the envoy
+            <input type="checkbox" checked={detain} onChange={(e) => edit({ detain: e.target.checked })} /> Detain the envoy
           </label>
           {a.round < a.maxRounds && (
             <label>
-              <input type="checkbox" checked={end} onChange={(e) => setEnd(e.target.checked)} /> End the audience after this
+              <input type="checkbox" checked={end} onChange={(e) => edit({ end: e.target.checked })} /> End the audience after this
             </label>
           )}
         </div>

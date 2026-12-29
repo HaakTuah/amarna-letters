@@ -21,8 +21,8 @@ export type ToWorker =
   | { type: "playOn"; budgetUsd: number | null }
   | { type: "stop" }
   | { type: "clear" }
-  | { type: "orders"; power: Power; json: string }
-  | { type: "answer"; power: Power; json: string }
+  | { type: "orders"; power: Power; request: number; json: string }
+  | { type: "answer"; power: Power; request: number; json: string }
   /** A sleeping human seat wakes itself next season (item 9+a). */
   | { type: "wake"; power: Power }
   | { type: "export"; id: number; parts: ExportParts }
@@ -39,6 +39,9 @@ export type ToWorker =
 /** A human seat's question, as JSON the page reads with the engine's schemas. */
 export interface Pending {
   power: Power;
+  /** One number per decision in this worker, even if a replacement arrives before the page sees a withdrawal. */
+  ordersId: number | null;
+  answerId: number | null;
   /** The seat view it gives orders from (SeatView JSON), or null. */
   orders: string | null;
   /** The audience it holds (AudienceView JSON) and its court as it stands (SeatView JSON), or null. */
