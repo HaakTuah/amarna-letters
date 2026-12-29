@@ -1,0 +1,129 @@
+"""Run from the receipt directory with python3 -I -S -B check.txt <repository>."""
+import csv
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+source = '3213af33de7e78f97fc84c99093c9843452b6480'
+fields = ('passed', 'failed', 'skipped')
+
+
+def git(*args):
+    return subprocess.check_output(
+        ['git', '-C', sys.argv[1], '--no-replace-objects', '--no-lazy-fetch', *args])
+
+
+def rows(name, prior=False):
+    path = name + '.tsv'
+    data = git('show', source + ':recovery/' + path) if prior else Path(path).read_bytes()
+    return list(csv.DictReader(data.decode().splitlines(), delimiter='\t'))
+
+
+def total(data):
+    return [sum(int(r[k]) for r in data) for k in fields]
+
+
+def index(data, *keys):
+    items = {tuple(r[k] for k in keys): r for r in data}
+    assert len(items) == len(data)
+    return items
+
+
+def report_digest(data):
+    return sha256(b''.join(bytes.fromhex(r['report_sha256']) for r in data)).hexdigest()
+
+
+if not __debug__ or len(sys.argv) != 2:
+    raise SystemExit('Run without optimization and supply one repository')
+old_files, old_groups, old_totals = [rows(x, True) for x in ('files', 'groups', 'totals')]
+names = ('groups', 'files', 'windows', 'cases', 'missing')
+groups, files, windows, cases, missing = map(rows, names)
+snapshot = sha256(b''.join(sha256(Path(k + '.tsv').read_bytes()).digest() for k in names)).hexdigest()
+totals = rows('totals')
+ids = {'1085', '1095', '1077', '1100'}
+assert len(totals) == 4 and {r['id'] for r in totals} == ids
+assert all(r['id'] in ids for table in (groups, files, windows, cases, missing) for r in table)
+batches = index(groups, 'id', 'attempt')
+schedule = index(windows, 'id', 'attempt')
+assert batches.keys() == schedule.keys() == {(f['id'], f['attempt']) for f in files}
+index(files + missing, 'id', 'path')
+for key, g in batches.items():
+    part = [f for f in files if (f['id'], f['attempt']) == key]
+    assert g['role'] == 'suite' and len(part) == int(g['files'])
+    assert total(part) == total([g]) and int(g['exit']) == int(int(g['failed']) > 0)
+by_path = index(files, 'id', 'attempt', 'path')
+seen = set()
+failures = {}
+for c in cases:
+    key = c['id'], c['attempt'], c['path']
+    assert key in by_path and c['outcome'] in ('passed', 'failed', 'skipped', 'timeout')
+    assert c['elapsed_ms'] == '-' or 0 <= int(c['elapsed_ms']) <= int(by_path[key]['file_ms'])
+    assert int(c['limit_ms']) > 0
+    seen.add(key[:2])
+    if c['outcome'] in ('failed', 'timeout'):
+        failures[key] = failures.get(key, 0) + 1
+assert seen == set(batches)
+assert all(int(f['failed']) == failures.get(k, 0) for k, f in by_path.items())
+for w in windows:
+    start, end = w['start_utc'], w['end_utc']
+    assert start < end
+    peers = [v for v in windows if v != w and v['start_utc'] < end and start < v['end_utc']]
+    assert w['overlap'] == (','.join(v['id'] + '/' + v['attempt'] for v in peers) or '-')
+    assert all(set(w['cpus'].split(',')).isdisjoint(v['cpus'].split(',')) for v in peers)
+    if w['original'] != 'remaining' or w['attempt'] in {'remaining-07.1', 'remaining-08.1', 'remaining-09.1', 'remaining-11.1'}:
+        assert not peers
+for row in totals:
+    pr = row['id']
+    old, = [r for r in old_totals if r['id'] == pr]
+    assert row['snapshot_sha256'] == snapshot
+    for k in ('scope', 'published_commit', 'tested_commit', 'published_tree', 'tested_tree', 'planned_files'):
+        assert row[k] == old[k]
+    head = row['tested_commit']
+    assert git('rev-parse', head + '^{tree}').decode().strip() == row['tested_tree']
+    tracked = set(git('ls-tree', '-r', '--name-only', head).decode().splitlines())
+    tests = {p for p in tracked if re.fullmatch(r'src/[^/]+/test/.*\.test\.ts', p)}
+    assert len(tests) == int(row['planned_files'])
+    previous = [f for f in old_files if f['id'] == pr]
+    added = [f for f in files if f['id'] == pr]
+    left = [f for f in missing if f['id'] == pr]
+    assert {f['path'] for f in previous + added + left} == tests
+    assert len(previous + added + left) == len(tests)
+    for name in old['missing'].split(','):
+        original = {f['path'] for f in old_files if f['id'] == '1096' and f['attempt'] == name + '.1'}
+        found = {f['path'] for f in added if schedule[pr, f['attempt']]['original'] == name}
+        due = {f['path'] for f in left if f['group'] == name}
+        assert original == found | due
+    assert row['missing'] == (','.join(sorted({f['group'] for f in left})) or '-')
+    all_groups = [g for g in old_groups + groups if g['id'] == pr]
+    assert all(g['role'] == 'suite' for g in all_groups) and row['controls'] == '-'
+    assert row['reports_sha256'] == report_digest(all_groups)
+    summaries = [g['attempt'] + '=' + '/'.join(g[k] for k in ('files', *fields)) for g in all_groups]
+    assert row['attempts'] == ','.join(summaries)
+    assert row['failed_attempts'] == (','.join(g['attempt'] for g in all_groups if g['exit'] != '0') or '-')
+    assert total([row]) == total(all_groups) == total(previous + added)
+    assert int(row['observed_files']) == len(previous + added)
+    assert int(row['observed_cases']) == sum(total([row]))
+    assert row['status'] == ('failed' if int(row['failed']) else 'partial' if left else 'passed')
+    print(pr, len(added), 'new,', len(left), 'outstanding,', row['status'])
+assert len(files + missing) == 163
+print(len(files), 'new files, counts', total(files), 'and', len(missing), 'outstanding')
+
+# Verify all 16 selections, keeping the #1091 control separate.
+all_batches = index(old_groups + groups, 'id', 'attempt')
+suite = [f for f in old_files + files if all_batches[f['id'], f['attempt']]['role'] == 'suite']
+controls = [f for f in old_files + files if all_batches[f['id'], f['attempt']]['role'] == 'control']
+assert len(controls) == 1 and controls[0]['id'] == '1091' and total(controls) == [18, 0, 0]
+assert len(index(suite, 'id', 'path')) == 3695
+assert len(files) == 163 and not missing and total(files) == [1474, 4, 0]
+combined = [row for row in old_totals if row['id'] not in ids] + totals
+assert len(index(combined, 'id')) == 16
+for row in combined:
+    batch = [f for f in suite if f['id'] == row['id']]
+    assert len(batch) == int(row['planned_files']) == int(row['observed_files'])
+    assert total(batch) == total([row])
+    assert row['status'] == ('failed' if int(row['failed']) else 'passed')
+assert sum(row['status'] == 'failed' for row in combined) == 5
+assert total(suite) == [30460, 6, 16]
+print(len(suite), 'suite files, counts', total(suite), 'plus one separate control')
