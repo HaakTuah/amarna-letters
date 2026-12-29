@@ -1,0 +1,6 @@
+id	group	path
+1100	isolated	src/game/test/model-layer.test.ts
+1100	isolated	src/game/test/sleep-reading.test.ts
+1100	isolated	src/game/test/who-decides.test.ts
+1100	isolated	src/web/test/canary.test.ts
+1100	replay	src/game/test/runner.test.ts
