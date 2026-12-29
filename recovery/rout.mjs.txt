@@ -1,0 +1,299 @@
+// Read as an ES module from stdin at the repository root. Captures the defect on the named base.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import ts from "typescript";
+import { chromium } from "playwright";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  Dict, TurnEngine, Views, battleLosses, besiege, hold, inboxOf, move,
+  newGame, newGameConfig, newId, newTurnSubmission, newUnit
+} from "@amarna/engine";
+import { frameFrom, fromWire, toWire } from "./src/web/src/session/frames.ts";
+import { buildScene } from "./src/web/src/map/scene.ts";
+import { momentsOf, momentMarkup } from "./src/web/src/map/moments.ts";
+import { dated } from "./src/web/src/ui/format.ts";
+import { closingLedger } from "./src/web/src/session/ledger.ts";
+
+// Transpile the actual React components in memory. The unused relief image import gets a URL only.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith("/map/relief.jpg"))
+      return { format: "module", shortCircuit: true, source: "export default import.meta.url" };
+    if (!url.endsWith(".tsx")) return nextLoad(url, context);
+    const compilerOptions = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX };
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), "utf8"), { compilerOptions });
+    return { format: "module", shortCircuit: true, source: outputText };
+  }
+});
+const { moves } = await import("./src/web/src/map/ways.ts");
+const { Defs } = await import("./src/web/src/map/markup.ts");
+const { memoryLayer } = await import("./src/web/src/map/life.ts");
+const { SeasonPanel } = await import("./src/web/src/components/SeasonPanel.tsx");
+const { SeasonBrief } = await import("./src/web/src/components/SeasonBrief.tsx");
+const { HistoryPanel } = await import("./src/web/src/components/HistoryPanel.tsx");
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx");
+const render = (panel, props) => renderToStaticMarkup(createElement(panel, props));
+const panels = readFileSync("src/web/src/styles/panels.css", "utf8");
+const here = x => ["isuwa", "samuha"].includes(x);
+const local = u => here(u.province);
+const relevant = s => /Isuwa|Samuha/i.test(s);
+const detail = s => s.split("\n").filter(relevant);
+const seats = ["Mitanni", "Hatti", "Kaska", "Egypt"];
+
+function position(n, remote = false) {
+  const s = newGame(1, newGameConfig({ catastropheChance: 0 }));
+  s.units = s.units.filter(u => !local(u));
+  function army(power, province, home, men) {
+    const u = newUnit({ id: newId(s, "u"), power, province, home, men, kind: "Army" });
+    s.units.push(u);
+    return u;
+  }
+  const d = remote ? army("Egypt", "isuwa", "thebes", n) : army("Mitanni", "isuwa", "washukanni", n);
+  const a = army("Hatti", "samuha", "hattusa", 6500);
+  return {s, d, a};
+}
+
+function play(n) {
+  const {s, d, a} = position(n);
+  const frames = [];
+  const snapshot = () => {
+    new TurnEngine(s).beginTurn();
+    const prev = frames.at(-1) ?? null;
+    const frame = frameFrom(s, frames.length, prev);
+    frames.push(fromWire(structuredClone(toWire(frame, prev)), prev));
+  };
+  const submit = orders => new Dict(orders.map(([p, o]) => [p, newTurnSubmission({ orders: [o] })]));
+  snapshot();
+  const first = new TurnEngine(s).resolve(submit([["Mitanni", besiege("isuwa")]]));
+  snapshot();
+  assert(first.get("Mitanni").accepted.some(o => o.type === "besiege" && o.unit === "isuwa"));
+  assert.equal(s.sieges.find(x => x.unitId === d.id)?.progress, 1);
+  assert.deepEqual([d.men, a.men, d.commander, a.commander], [n, 6500, null, null]);
+  const before = structuredClone(frames[1]);
+  const reports = seats.map(p => structuredClone(inboxOf(s, p)));
+  const engine = new TurnEngine(s);
+  let battle;
+  // Observe this engine instance only. Return the original result, unchanged.
+  const original = engine.battles;
+  engine.battles = function(result, sight) {
+    const gone = original.call(this, result, sight);
+    const f = result.fights.find(f => f.attacker === a.id && f.defender === d.id);
+    const g = result.groundFights.find(g => g.to === "isuwa");
+    battle = {
+      attack: f.attack, own: f.own, defence: f.defence,
+      rawMargin: battleLosses(f.attack, f.own).margin, entry: f.won, terrainDecided: g.decided,
+      dislodged: result.dislodgedUnitIds.includes(d.id), removed: gone.includes(d),
+      menAfterLosses: [d.men, a.men]
+    };
+    return gone;
+  };
+  const next = engine.resolve(submit([["Mitanni", hold("isuwa")], ["Hatti", move("samuha", "isuwa")]]));
+  snapshot();
+  assert(next.get("Mitanni").accepted.some(o => o.type === "hold" && o.unit === "isuwa"));
+  assert(next.get("Hatti").accepted.some(o => o.type === "move" && o.unit === "samuha"));
+  assert.deepEqual(frames[1], before);
+  assert.equal(s.turn, 3);
+  for (const [i, p] of seats.entries())
+    assert.deepEqual(inboxOf(s,p).slice(0,reports[i].length),reports[i]);
+  assert.deepEqual(s.events.filter(e => e.turn === 2), frames[2].events);
+  for (const p of ["Mitanni", "Hatti"]) assert(!inboxOf(s, p).some(i => i.kind === "Rejected"));
+  return { s, frames, battle, d, a };
+}
+
+// Separate distant-court control. Thebes cannot see the outcome until the courier arrives.
+async function delayed(page, n) {
+  const {s, d} = position(n, true);
+  const gone = n === 1918;
+  const egypt = "Egypt";
+  const frames = [];
+  const start = () => new TurnEngine(s).beginTurn();
+  const snap = () => frames.push(frameFrom(s, frames.length, frames.at(-1) ?? null));
+  start();
+  snap();
+  new TurnEngine(s).resolve(new Dict());
+  start();
+  snap();
+  const e = new TurnEngine(s);
+  const due = e.heardAt(egypt, "isuwa");
+  assert(Number.isFinite(due) && due > 3 && due <= 12);
+  e.resolve(new Dict([["Hatti",newTurnSubmission({orders:[move("samuha","isuwa")]})]]));
+  assert.equal(s.units.includes(d), !gone);
+  start();
+  snap();
+  const early = await readScreen(page, s, frames, egypt);
+  console.log("Distant control", n, "turn", s.turn, "before delivery", JSON.stringify({...early,
+    inbox:early.inbox.filter(t => /army|attack|From Isuwa/.test(t))
+  }));
+  assert.equal(due, 4);
+  assert.deepEqual(early.units, [["Egypt","isuwa",n,false]]);
+  assert.deepEqual(early.events, ["terrain-held"]);
+  assert(early.season.some(t => t.includes("held against")));
+  assert(early.history.some(t => t.includes("held against")));
+  for (const k of ["sightBefore","orders","moment","brief","seal","clash","side","strike","memorial"]) assert.deepEqual(early[k], [], k);
+  const known = () => Views.for(s, egypt).units.filter(u => u.power === egypt && u.province === "isuwa");
+  const news = () => Views.for(s, egypt).inbox.filter(i => i.kind === "Battle").flatMap(i => detail(i.body));
+  const prior = structuredClone(frames[2]);
+  while (s.turn < due) {
+    assert.equal(known().length, 1);
+    assert(!news().some(line => /won|destroyed|of turn 2/.test(line)));
+    new TurnEngine(s).resolve(new Dict());
+    start();
+  }
+  assert.deepEqual(known().map(u => u.men), gone ? [] : [1820]);
+  console.log("Turn", s.turn, "known men", known().map(u => u.men), "delivered", news());
+  assert(news().some(line => (gone ? /won overwhelmingly/ : /thrown back/).test(line)));
+  assert(news().some(line => /held its ground/.test(line)));
+  assert.deepEqual(frames[2], prior);
+}
+
+// The only document is local static markup. No game server, navigation or fetched assets.
+async function readScreen(page, s, frames, viewer) {
+  const view = Views.for(s, viewer);
+  const scene = buildScene(frames, 2, viewer);
+  const ledger = closingLedger(frames, 2, viewer, new Map());
+  const f = frames[2];
+  const orders = view.lastSeason.filter(local);
+  const seen = f.seenBy.get(viewer).map(i => f.moves[i]).filter(o => here(o.from));
+  const fields = o => [o.power, o.province ?? o.from, o.order, o.target, o.succeeded, o.destroyed];
+  assert.deepEqual(orders.map(fields), seen.map(fields));
+  assert.deepEqual(s.lastSeen.get(viewer).filter(local), orders);
+  assert(orders.every(o => o.fellBack === null));
+  const report = view.inbox.flatMap(i => detail(dated(i.body, viewer)));
+  const history = render(HistoryPanel, {state:s, of:{kind:"province", id:"isuwa"}, viewer, record:false});
+  const battles = momentsOf(scene).filter(m => m.phase === "battle" && m.line === "Isuwa");
+  await page.setContent([
+    '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
+    "<style>", panels, "</style>",
+    render(SeasonBrief, {view}), render(SeasonPanel, {scene, ledger}),
+    render(InboxPanel, {state:s, power:viewer}), history,
+    '<svg viewBox="0 0 2000 1000">', Defs, memoryLayer(scene), moves(scene),
+    ...battles.map(m => momentMarkup(m, 0, 1000)), "</svg>"
+  ].join(""));
+  const dom = await page.evaluate(() => {
+    const elements = selector => Array.from(document.querySelectorAll(selector));
+    const texts = selector => elements(selector).map(e => e.innerText.trim());
+    const titles = selector => elements(selector).map(e => e.textContent);
+    const here = text => /Isuwa|Samuha/i.test(text);
+    return {
+      brief: texts(".brief-text").filter(here),
+      season: texts(".season-panel li").filter(here),
+      inbox: texts(".item .body").flatMap(t => t.split("\n").filter(here)),
+      history: texts(".life .what").filter(here),
+      clash: titles(".moves .clash title"),
+      side: elements(".moves .clash circle").map(e => e.getAttribute("class")),
+      seal: elements(".scene.clash .tok-em").map(e => e.getAttribute("href")),
+      strike: titles(".moves .destroyed title"),
+      memorial: titles(".memory .memorial title")
+    };
+  });
+  assert.deepEqual(dom.inbox.slice().sort(), report.slice().sort());
+  return {
+    sightBefore: ["samuha", "isuwa"].filter(place => frames[1].sight.get(viewer).has(place)),
+    orders: seen.map(fields),
+    events: f.events.filter(e => e.visibleTo.includes(viewer) && relevant(e.text)).map(e => e.signal ?? e.kind),
+    units: scene.units.filter(local).map(u => [u.power, u.province, u.men, u.ghost]),
+    moment: battles.map(m => m.side),
+    ...dom
+  };
+}
+
+const browser = await chromium.launch({args:["--disable-background-networking"]});
+try {
+  const context = await browser.newContext({offline:true, serviceWorkers:"block"});
+  let attempted = 0;
+  await context.route("**/*", route => { attempted++; return route.abort(); });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  console.log("Node", process.version, "Chromium", browser.version());
+  console.log("Order columns: power, origin, order, target, succeeded, destroyed.");
+  console.log("Unit columns: power, province, men, remembered. Army counts: defender, attacker.");
+  for (const [n, afterLosses, left, attacker] of [
+    [1918,1190,0,6399], [2200,1820,1820,5655],
+    [2149,1376,0,6377], [2150,1770,1770,5655],
+    [1499,1350,0,6427], [1500,900,0,6434]
+  ]) {
+    const {s, frames, battle, d, a} = play(n);
+    const entered = n === 1499;
+    const gone = left === 0;
+    const routed = gone && !entered;
+    assert.equal(battle.entry, entered);
+    assert.equal(battle.terrainDecided, !entered);
+    assert.equal(battle.dislodged, entered);
+    assert.equal(battle.removed, gone);
+    assert.equal(!entered && battle.rawMargin >= 67, routed);
+    assert.deepEqual(battle.menAfterLosses, [afterLosses, attacker]);
+    const survivors = [d, a].map(u => s.units.find(v => v.id === u.id)?.men ?? 0);
+    assert.deepEqual(survivors, [left, attacker]);
+    assert.equal(s.units.includes(d), !gone);
+    if (gone) assert.equal(d.men, 0);
+    else assert.equal(d.province, "isuwa");
+    assert.equal(a.province, entered ? "isuwa" : "samuha");
+    const siege = s.sieges.find(x => x.unitId === d.id)?.progress ?? 0;
+    assert.equal(siege, gone ? 0 : 2);
+    const events = frames[2].events.filter(e => relevant(e.text) && ["battle","terrain","siege"].includes(e.kind));
+    const winner = gone ? "Hatti" : "Mitanni";
+    assert(events.some(e => e.signal === "battle" && e.text.includes(winner+" won")));
+    assert.equal(events.some(e => e.text === "Mitanni's army in Isuwa was destroyed."), gone);
+    assert(events.some(e => e.signal === (entered ? "terrain-beaten" : "terrain-held")));
+    console.log("\n", n, JSON.stringify({...battle, survivors, siege, winner}));
+    if (n === 1918) for (const e of events) console.log(e.kind, e.signal, e.visibleTo.join(","), e.text);
+    for (const viewer of seats) {
+      const r = await readScreen(page, s, frames, viewer);
+      if (n === 1918) console.log(viewer, JSON.stringify(r));
+      if (n === 2200 && ["Mitanni","Hatti"].includes(viewer)) {
+        const {orders, units, inbox, clash, seal, strike} = r;
+        console.log(viewer, JSON.stringify({orders, units, inbox, clash, seal, strike}));
+      }
+      if (viewer === "Egypt") {
+        for (const [k, values] of Object.entries(r)) assert.deepEqual(values, [], k);
+        continue;
+      }
+      if (viewer === "Kaska") {
+        assert.deepEqual(r.sightBefore, ["samuha"]);
+        assert.deepEqual(r.orders.map(o => o[0]), ["Hatti"]);
+        assert(!r.strike.length && !r.clash.length && !r.moment.length && !r.seal.length && !r.memorial.length);
+        assert(!r.history.some(t => t.includes("was destroyed") || t.includes("rough ground")));
+        assert(r.history.some(t => t.includes(winner+" won")));
+        continue;
+      }
+      assert(r.sightBefore.includes("isuwa"));
+      const by = p => r.orders.find(o => o[0] === p);
+      assert.deepEqual(by("Hatti"), ["Hatti","samuha","move","isuwa",entered,false]);
+      assert.deepEqual(by("Mitanni"), ["Mitanni","isuwa","hold",null,!entered,entered]);
+      assert.equal(r.history.some(t => t.includes("was destroyed")), gone);
+      assert.equal(r.season.some(t => /destroyed/i.test(t)), entered);
+      assert.equal(r.strike.length, Number(entered));
+      assert.equal(r.memorial.length, 1);
+      const attributed = entered ? "Hatti" : "Mitanni";
+      assert.deepEqual(r.side, ["clash-bg f-"+attributed.toLowerCase()]);
+      assert.deepEqual(r.moment, [attributed]);
+      assert.deepEqual(r.seal, ["#em-"+attributed.toLowerCase()]);
+      if (!entered) {
+        assert(r.season.some(t => t.includes("held against")));
+        assert(r.clash.some(t => t.includes("held off by Mitanni")));
+        assert(r.inbox.some(t => /held (its|their) ground/.test(t)));
+        if (viewer === "Hatti") assert(r.inbox.some(t => t.includes("kept its place")));
+      }
+      if (viewer === "Mitanni") assert.equal(r.brief.some(t => t.includes("destroyed")), entered);
+      if (n === 1918 && viewer === "Mitanni") {
+        assert.deepEqual(r.units, [["Hatti","samuha",6500,true]]);
+        assert(r.inbox.some(t => t.includes("lost 728 men")));
+        assert(r.inbox.some(t => t.includes("besieging army is gone")));
+      }
+      if (n === 1918 && viewer === "Hatti") {
+        assert.deepEqual(r.units, [["Hatti","samuha",6399,false]]);
+        assert(r.inbox.some(t => t.includes("lost 101 men")));
+      }
+    }
+  }
+  await delayed(page, 1918);
+  await delayed(page, 2200);
+  assert.deepEqual(errors, []);
+  assert.equal(attempted, 0);
+  console.log("Reproduced the base behavior across six cases, four seats and two delayed controls. No network requests intercepted.");
+} finally {
+  await browser.close();
+}
