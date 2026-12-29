@@ -71,6 +71,18 @@ On a 320 × 568 phone, the heading and toll left only the top of Remove visible.
 it completely. The jump now starts at the first order, with Remove beside its text. The heading still
 names the group for a screen reader. The screen check tries both sizes before restoring the larger phone.
 
+Hatti's envoy to Karkamish, sent to ask for 17 shekels, showed only the envoy and destination in the
+queue. An order to carry 17 already showed the amount. Neither showed the greeting. Both drafts now
+open in place before the seal. The queue reads what the ruler drafted after the request, so nothing
+changes for another seat, the model or the save version.
+
+The first five regression tests failed on the earlier screen and passed with the change. A scripted check in the first
+game as Hatti (seed 76546) followed both drafts from Inbox at 390 × 844. At 568 × 320 the bottom of
+Remove was clipped under the three-line status. Tighter spacing left the whole button in reach.
+The same walk checked the jump and keyboard access to Remove at 320 × 568, 568 × 320, 390 × 844 and 1280 × 800.
+A long mandate, a separate limit of 23, a proposed alliance and a remaining unit order were checked by touch
+and keyboard on the larger upright phone.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

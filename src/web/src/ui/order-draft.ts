@@ -36,6 +36,19 @@ const newUnitDraft = (kind = "hold"): UnitDraft => ({ kind, target: null, to: nu
 /** Names in the order a reader looks for them. */
 export const byName = (a: string, b: string): number => provinceName(a).localeCompare(provinceName(b));
 
+// A cleared selector can leave a blank place in the submission. Support of a hold needs no destination.
+function completeUnitOrder(order: Order): boolean {
+  switch (order.type) {
+    case "move": return !!order.to;
+    case "support": return !!order.supported;
+    case "convoy": return !!order.army && !!order.to;
+    case "fold": return !!order.into;
+    case "besiege":
+    case "disband": return true;
+    default: return false;
+  }
+}
+
 export class OrderDraft {
   readonly view: SeatView;
   /** Unfinished controls never participate in build(). */
@@ -129,6 +142,10 @@ export class OrderDraft {
       if (d.kind === "convoy" && d.target !== null && d.to !== null) list.push({ from: d.target, to: d.to, support: true, kind: "Army" });
     }
     return list;
+  }
+
+  queuedUnits(): Order[] {
+    return this.build().orders.filter(completeUnitOrder);
   }
 
   build(): TurnSubmission {

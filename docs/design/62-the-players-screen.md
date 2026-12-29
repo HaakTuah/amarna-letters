@@ -89,6 +89,13 @@ unit when only unit orders are queued. It disappears when the last one goes. A q
 seal. The count leaves out standing orders, standing answers, council settings and private notes. This is the
 ruler's own draft, written after the request, so it adds nothing to what a seat is told.
 
+A queued envoy opens in place. The first line names the envoy and court. Gold to carry stands apart from
+the letter's words, so “Send me 17 shekels of gold” can sit beside “No gold to carry”. Opening the order
+shows the greeting, letter, mandate, credentials and limits, proposed tablet and evidence where chosen.
+The text comes from the draft and the ruler's own view, including the names in a claim or debt instruction.
+Remove stays beside the order and returns focus to the group. When only unit orders remain, the group
+shows their count.
+
 ### What counts
 
 `SealRecord` in `src/engine/src/rules/waiting.ts` compares the ruler's successive views. The opening positions

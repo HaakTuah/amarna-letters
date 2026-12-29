@@ -181,6 +181,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               >
                 Send this envoy
               </button>
+              <p className="muted">This adds the envoy to your queue. Seal submits your orders.</p>
             </>
           )}
         </>
