@@ -1,0 +1,108 @@
+// Run as standard input from the root of this checkout with #1091's age-par.mjs on fd 3.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from "node:fs";
+import {
+  Dict, EconomyData, GameStateSchema, TurnEngine, move, newGameConfig, newId, newSiege, newTablet,
+  newUnit, ownedBy, serialize, support, vassalTerms,
+} from "@amarna/engine";
+import { GameRunner, ScriptMind, TemplateNarrator, batchReport, greatWarOf, playGame } from "@amarna/game";
+import { courtGoing, oldWorld, smallWorld, subs } from "./src/engine/test/support.ts";
+
+// Control only the setup and orders. Use the real end rule, summary and report.
+function run(config, setup) {
+  return playGame(1, s => {
+    const orders = setup(s);
+    const runner = new GameRunner(s, new Dict(), new ScriptMind(), new TemplateNarrator());
+    runner.playTurn = () => {
+      assert(s.turn <= config.capMax);
+      const submitted = orders();
+      const engine = new TurnEngine(s);
+      engine.beginTurn();
+      engine.resolve(submitted);
+      return !s.ended;
+    };
+    return runner;
+  }, false, config);
+}
+
+const base = [];
+for (const kind of ["quiet", "flight", "ashur", "moved", "alone"]) {
+  const ashur = kind === "ashur";
+  const p = ashur ? "Assyria" : "Arzawa", site = ashur ? "ashur" : "apasa";
+  let court;
+  const [g, {state: s}] = await run(newGameConfig({ peopleDefence: 0, catastropheChance: 0, capMin: 3, capMax: 3 }), s => {
+    smallWorld(oldWorld(s), "Egypt", p, ashur ? "Babylonia" : "Hatti");
+    s.units = s.units.filter(u => u.power !== p && u.province !== site);
+    const army = (power, province) => newUnit({ id: newId(s, "u"), power, province, kind: "Army" });
+    if (ashur) {
+      for (const id of ownedBy(s, p)) if (id !== site) {
+        s.owner.set(id, "Babylonia");
+        s.ledger.set(id, new Dict());
+      }
+      const u = army("Babylonia", site);
+      s.units.push(u);
+      s.sieges.push(newSiege({ province: site, power: u.power, unitId: u.id, progress: 3 * EconomyData.breachPerLevel - 1, since: 1 }));
+    } else {
+      s.walls.set(site, 1);
+      s.owner.set("mira", "Hatti");
+      s.units.push(army("Hatti", "lukka"), army("Hatti", "mira"));
+      if (kind === "moved") s.court.set(p, "seha");
+      if (kind === "alone") s.owner.set("seha", "Hatti");
+    }
+    return () => {
+      const attack = !ashur && kind !== "quiet";
+      if (s.turn === (ashur ? 1 : 2)) {
+        assert.equal(s.owner.get(site), p);
+        court = new TurnEngine(s).courtAt(p);
+        if (attack) s.ledger.get(site).set(p, 0);
+      }
+      return attack && s.turn === 1 ? subs({ Hatti: { orders: [move("lukka", site), support("mira", "lukka", site)] } }) : subs({});
+    };
+  });
+  const taken = s.events.filter(e => e.kind === "court-taken").map(e => e.turn);
+  const falls = s.falls.map(f => [f.turn, f.power, f.capital]);
+  assert.deepEqual(s.tablets.map(vassalTerms).filter(Boolean), []);
+  assert.equal(s.owner.get(site), ashur ? "Babylonia" : kind === "quiet" ? p : "Hatti");
+  console.log(kind, court, s.owner.get(site), taken, s.eliminated.includes(p) ? "-" : courtGoing(s, p), falls, g.greatWar);
+  if (["quiet", "flight", "ashur"].includes(kind)) base.push(g);
+  if (["flight", "alone"].includes(kind)) {
+    const classify = (sealedTurn, partner = "Egypt", patch = {}) => greatWarOf({ ...s, tablets: [
+      newTablet({ proposedBy: "Hatti", partner, vassal: partner, sealedTurn, seals: ["Hatti", partner], ...patch }),
+    ] });
+    console.log("  bond 1/2/3, no date, city, repudiated, forged", [1, 2, 3].map(t => classify(t)),
+      classify(null), classify(1, "Byblos"), classify(1, "Egypt", { repudiatedTurn: 2 }), classify(1, "Egypt", { forged: true }));
+  }
+}
+console.log(batchReport(base).split("\n").filter(l => /^(The age:|Wars:|  A Great King's realm)/.test(l)).join("\n"));
+
+// Make three internal PR functions importable without running the CLI's cohorts.
+const source = readFileSync(3, "utf8");
+assert.equal(createHash("sha256").update(source).digest("hex"), "4b76d7fcfad7f0761998f51dfa7013afe48df60559b69d724cb11155efa8834c");
+const dir = mkdtempSync("recovery/probe-"), file = dir + "/age.mjs", state = dir + "/end.json";
+writeFileSync(file, source + "\nexport {gameOf, result, wins};\n");
+try {
+  const { gameOf, result, wins } = await import("./" + file);
+  for (const death of [false, true]) {
+    let start;
+    const [g, {state: s}] = await run(newGameConfig({ pressMode: "structured", capMin: 7, capMax: 7 }), s => {
+      smallWorld(s, "Egypt", "Elam", "Hatti");
+      start = s.reigns.get("Elam").character;
+      return () => {
+        if (death && s.turn === 3) {
+          const e = new TurnEngine(s);
+          e.dies(s.characters.find(c => c.id === start), e.courtAt("Elam"), "in battle");
+        }
+        return new Dict();
+      };
+    });
+    writeFileSync(state, serialize(GameStateSchema, s));
+    const game = gameOf(state);
+    game.shipped = result(game);
+    console.log("Elam", start, s.reigns.get("Elam").character, s.reignsEnded.map(r => [r.character, r.until]),
+      g.winners, game.shipped.first.id, wins([game], "shipped", "Elam"), game.growth.Elam);
+  }
+} finally {
+  for (const f of [state, file]) try { unlinkSync(f); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  rmdirSync(dir);
+}
