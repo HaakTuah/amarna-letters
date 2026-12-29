@@ -1,0 +1,77 @@
+
+hold God option true seed 1 other human false
+Initially active Egypt, Hatti, Mitanni
+Orders 1 Akhenaten akhetaten delta Hatti false 146 Egypt The court flees
+Orders 2 Akhenaten akhetaten delta Hatti false 146 Egypt The court arrives
+After 0 eyes Egypt all false | original Captured out false caretaker false | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Hatti | news 0
+After 1 eyes Egypt all false | original Captured out false caretaker true | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Egypt | news 0
+Notice null
+Inbox 1 earlier The court flees Akhetaten is lost: Naphurureya is held by Hatti, and your court flees to Ta-Mehu, and rules from the road in his name until he is back. Its treasury, 15 minas, is lost with it.
+Inbox 2 latest The court arrives You and your court are in Ta-Mehu: your orders go out from here.
+Realm history Egypt Hatti took Naphurureya, king of Egypt, in Akhetaten.
+After 2 eyes Egypt all false | original Captured out false caretaker true | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Egypt | news 2
+Word Rumor A new ruler Word comes that The people of Alalakh, which had no ruler, raised Nebamun from among them, and
+Word Rumor A new ruler Word comes that The people of Ṣurru, which had no ruler, raised Nebamun of Ṣurru from among the
+Inbox 2 earlier The court arrives You and your court are in Ta-Mehu: your orders go out from here.
+Realm history Egypt Hatti took Naphurureya, king of Egypt, in Akhetaten.
+
+execute God option false seed 1 other human false
+Initially active Egypt, Hatti, Mitanni
+Orders 1 Akhenaten akhetaten delta Hatti false 146 Egypt The court flees
+After 0 eyes Egypt all false | original Captured out false caretaker false | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Hatti | news 0
+After 1 eyes Egypt all false | original Dead out true caretaker true | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Egypt | news 0
+Notice The king of Egypt is dead: your game is over. You watch the rest of the game with what your court knew when it ended.
+Record Hatti executed Naphurureya. [court visible false] / Naphurureya, king of Egypt, died put to death by Hatti. [court visible false]
+Inbox 1 earlier The court flees Akhetaten is lost: Naphurureya is held by Hatti, and your court flees to Ta-Mehu, and rules from the road in his name until he is back. Its treasury, 15 minas, is lost with it.
+Inbox 2 latest The court arrives You and your court are in Ta-Mehu: your orders go out from here.
+Realm history Egypt Hatti took Naphurureya, king of Egypt, in Akhetaten.
+After 2 eyes Egypt all false | original Dead out true caretaker false | a realm, under Smenkhkare, from Akhetaten standing true | akhetaten Egypt | news 2
+Word Rumor A new ruler Word comes that The people of Alalakh, which had no ruler, raised Nebamun from among them, and
+Word Rumor A new ruler Word comes that The people of Ṣurru, which had no ruler, raised Nebamun of Ṣurru from among the
+Inbox 2 earlier The court arrives You and your court are in Ta-Mehu: your orders go out from here.
+Inbox 2 earlier The king is dead Naphurureya, Great King of Egypt, is dead, put to death by Hatti. Smenkhkare reigns in his place: Followed Naphurureya, of kin unknown. You are Smenkhkare now, and you reign from t
+Realm history Egypt Hatti took Naphurureya, king of Egypt, in Akhetaten. / Smenkhkare reigns over Egypt.
+Look back after 2 false a realm, under Akhenaten, from Akhetaten orders attribution Human
+After 3 eyes Egypt all true | original Dead out true caretaker false | a realm, under Smenkhkare, from Akhetaten standing true | akhetaten Egypt | news 15
+Realm history record Hatti took Naphurureya, king of Egypt, in Akhetaten. / Naphurureya, king of Egypt, died put to death by Hatti. / Smenkhkare reigns over Egypt.
+Original ruler on board Naphurureya null true
+The Annals of Smenkhkare, Great King of Egypt / Though lesser kings boasted, the land of Egypt endured, beloved of its gods, and its king lacked nothing.
+
+execute God option true seed 1 other human false
+Initially active Egypt, Hatti, Mitanni
+Orders 1 Akhenaten akhetaten delta Hatti false 146 Egypt The court flees
+After 0 eyes Egypt all false | original Captured out false caretaker false | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Hatti | news 0
+After 1 eyes God all true | original Dead out true caretaker true | a realm, under Naphurureya, from Akhetaten standing true | akhetaten Egypt | news 0
+Notice The king of Egypt is dead: your game is over. You watch the rest of the game in god view, seeing everything.
+Record Hatti executed Naphurureya. [court visible false] / Naphurureya, king of Egypt, died put to death by Hatti. [court visible false]
+
+execute God option true seed 1 other human true
+Initially active Egypt, Hatti, Mitanni
+Orders 1 Akhenaten akhetaten delta Hatti false 146 Egypt The court flees
+Other human Mitanni 1 0
+Other human Mitanni 2 0
+After 0 eyes Egypt all false | original Captured out false caretaker false | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Hatti | news 0
+After 1 eyes Egypt all false | original Dead out true caretaker true | a realm, under Akhenaten, from Akhetaten standing true | akhetaten Egypt | news 0
+Notice null
+After 2 eyes Egypt all false | original Dead out true caretaker false | a realm, under Smenkhkare, from Akhetaten standing true | akhetaten Egypt | news 2
+
+fall God option false seed 2 other human false
+Initially active Egypt, Babylonia, Assyria
+Orders 1 Ashur-uballit ashur null null false 300 Assyria Troops took food
+After 0 eyes Assyria all false | original Employed out false caretaker false | a realm, under Ashur-uballit, from Ashur standing true | ashur Assyria | news 0
+After 1 eyes Assyria all false | original Captured out true caretaker false | a realm, under Ashur-uballit, from Ashur standing false | ashur Babylonia | news 0
+Notice The kingdom of Assyria has fallen: your game is over. You watch the rest of the game with what your court knew when it ended.
+Inbox 1 earlier Troops took food The troops of Babylonia took 15 measures of food from your land in Ashur this season.
+Inbox 2 latest Land lost Ashur has surrendered to Babylonia after a siege of 1 season, its walls breached.
+Realm history Assyria Babylonia took Ashur from Assyria. / Babylonia took Ashur-uballit, king of Assyria, in Ashur. / The kingdom of Assyria has fallen: Babylonia took Ashur, the last it held.
+After 2 eyes Assyria all true | original Captured out true caretaker false | a realm, under Ashur-uballit, from Ashur standing false | ashur Babylonia | news 0
+Realm history record Lost Ashur to Babylonia. / Fell: Ashur taken by Babylonia. / Babylonia took Ashur from Assyria. / Babylonia took the archive of Assyria with Ashur. / Babylonia took Ashur-uballit, king of Assyria, in Ashur. / The court of Assyria was taken in Ashur, its treasury of 5 minas lost. / The kingdom of Assyria has fallen: Babylonia took Ashur, the last it held.
+Original ruler on board Ashur-uballit null false
+The Annals of Ashur-uballit, Great King of Assyria / Year 1. /   Cowardly foes crept into a border town while His Majesty's back was turned; the gods will repay them. /   The kingdom of Assyria has fallen: Babylonia took Ashur, the last it held. So perish those the gods abandon. / Though lesser kings boasted, the land of Assyria endured, beloved of its gods, and its king lacked nothing.
+
+fall God option true seed 2 other human false
+Initially active Egypt, Babylonia, Assyria
+Orders 1 Ashur-uballit ashur null null false 300 Assyria Troops took food
+After 0 eyes Assyria all false | original Employed out false caretaker false | a realm, under Ashur-uballit, from Ashur standing true | ashur Assyria | news 0
+After 1 eyes God all true | original Captured out true caretaker false | a realm, under Ashur-uballit, from Ashur standing false | ashur Babylonia | news 0
+Notice The kingdom of Assyria has fallen: your game is over. You watch the rest of the game in god view, seeing everything.

@@ -1,0 +1,141 @@
+// Node 24.22.3 from the pinned repository root, workspace packages from src.
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const file = (p) => pathToFileURL(p).href;
+registerHooks({
+  resolve(id, ctx, next) {
+    if (id.startsWith("@amarna/")) return next(file("src/" + id.split("/")[1] + "/src/index.ts"), ctx);
+    if (id.endsWith("?worker&url")) return next('data:text/javascript,export default "./unused"', ctx);
+    if (!id.startsWith(".") && !id.includes(":")) return next(id,{ ...ctx, parentURL:file(process.argv[2] + "/../package.json") });
+    return next(id, ctx);
+  },
+});
+globalThis.Worker = class { postMessage() {} };
+const E = await import("@amarna/engine");
+const { GameRunner } = await import("@amarna/game");
+const { SessionCore, redactForPage } = await import("./src/web/src/session/core.ts");
+const { Session } = await import("./src/web/src/session/client.ts");
+const { newSettings, playerOut } = await import("./src/web/src/session/settings.ts");
+// Only setup code, taken from the pinned fixtures. No test runner.
+const fixture = name => readFileSync("src/engine/test/" + name + ".ts","utf8");
+const helpers = fixture("support");
+const fall = fixture("kingdom-fall.test").split('test("A realm that holds nothing')[1].split('=> {')[1].split('season(s, new Dict());')[0];
+const setup = helpers.match(/^import .* from "@amarna\/engine";/m)[0] + "\n" +
+  helpers.match(/export function removeAll[^]*?\n}/)[0] + "\n" + helpers.slice(helpers.indexOf("const OldWalls")) +
+  "\nimport {EconomyData,newSiege} from '@amarna/engine';\nexport function ashur(seed) {" + fall.replace('newGame(1,','newGame(seed,') + "return s;}";
+const { egyptHeld, ashur } = await import("data:text/javascript," + encodeURIComponent(stripTypeScriptTypes(setup)));
+const { knownTo } = await import("./src/web/src/ui/search.ts");
+const { dated } = await import("./src/web/src/ui/format.ts");
+async function scene(which, god, seed=1, extra=false, turns=2, end=false) {
+  const loss = which === "fall", seat = loss ? "Assyria" : "Egypt", city = loss ? "ashur" : "akhetaten";
+  const state = loss ? ashur(seed) : egyptHeld().s;
+  state.config.fallenSeeAll = god;
+  if (end) state.finalSeason = turns; // synthetic age boundary
+  const id = state.reigns.get(seat).character;
+  const settings = { ...newSettings(), game:"full", seed, fallenSeeAll:god };
+  settings.leaders[seat] = "Human";
+  if(extra) settings.leaders.Mitanni = "Human";
+  const posts = [], asked = [];
+  const core = new SessionCore(msg => {
+    assert.equal(msg.live.error,null);
+    assert.equal(msg.live.errorCount,0);
+    posts.push(structuredClone(msg));
+    for (const a of msg.live.pending) {
+      assert(!a.audience);
+      if (!a.orders) continue;
+      const v = E.deserialize(E.SeatViewSchema,a.orders);
+      if(a.power === seat) {
+        asked.push(v.turn);
+        console.log("Orders",v.turn,v.king,v.courtAt,v.courtTo,v.heldAt,v.heldOnRoad,v.gold,v.owner.tryGet(city),v.inbox.filter(x=>/court|king|troops took food/i.test(x.title)).map(x=>x.title).join(", "));
+      }
+      const orders = [];
+      if(a.power!==seat) console.log("Other human",a.power,v.turn,orders.length);
+      core.handle({type:"orders",power:a.power,json:E.serialize(E.TurnSubmissionSchema,E.newTurnSubmission({orders,stayAwake:true}))});
+    }
+  });
+  core.save = async () => {};
+  core.settings = settings;
+  const b = core.build(settings, state, {});
+  for (const p of E.alive(state)) if (!core.humans.has(p))
+    b.seats.get(p).decide = async v => E.newTurnSubmission({orders: v.turn===1 && v.power==="Hatti" && which==="execute" ? [E.captive(id,"Execute")] : []});
+  const r = core.runner = new GameRunner(state,b.seats,b.minds,b.narrator);
+  r.snapshots.redact = redactForPage;
+  r.changed.push(core.changed);
+  console.log("\n"+which, "God option", god, "seed", seed, "other human", extra);
+  console.log('Initially active',E.alive(state).join(', '));
+  await r.prepare();
+  core.notify();
+  const points = [posts.length];
+  for(let i=1;i<=turns;i++) {
+    await core.handle({type:"step"});
+    core.notify();
+    points.push(posts.length);
+  }
+  if(extra) assert.equal(r.log.authorOf("t2/orders/Mitanni")?.name,"Human");
+  assert.deepEqual(asked,which==="hold"?[1,2]:[1]);
+  assert.equal(state.ended,end);
+  if (which==="execute" && turns>1) assert(r.log.authorOf("t2/orders/Egypt"));
+  // Consume posts only after the worker has finished this scene. No redrawing or autoplay.
+  const client = new Session();
+  client.notifySoon = client.startPlayout = client.readSoon = () => {};
+  let at=0;
+  for (const [i,point] of points.entries()) {
+    while(at<point) client.receiveNow(posts[at++]);
+    const st = client.state = E.deserialize(E.GameStateSchema,client.history.json(i));
+    const c = st.characters.find(x=>x.id===id);
+    const viewer = client.viewer;
+    assert(client.live.humans.includes(seat));
+    const map = client.scene(i,viewer), inbox=E.inboxOf(st,seat);
+    const realm = knownTo(st,st.ended?null:viewer,map).find(x=>x.kind==="realm"&&x.id===seat);
+    const latest = Math.max(...inbox.map(x=>x.turn));
+    const caretaker = !!r.log.authorOf("t"+i+"/caretaker/"+seat);
+    const chronicle = client.live.chronicles[seat];
+    assert.equal(!!chronicle,st.ended);
+    console.log("After",i,"eyes",viewer??"God","all",client.canSeeAll,
+      "| original",c.status,"out",playerOut(st,seat),"caretaker",caretaker,
+      "|",realm.what,"standing",realm.alive,"|",city,map.owner.get(city),
+      "| news", map.frame.news.filter(n=>n.court===viewer).length);
+    if(i===1) console.log("Notice",client.live.notice);
+    if(i===2 && !st.ended && !extra) {
+      for(const n of map.frame.news.filter(n=>n.court===viewer))
+        console.log("Word",n.kind,n.title,dated(n.body,viewer).slice(0,95));
+    }
+    if(i===1 && !extra && which==="execute") {
+      assert.equal(viewer,god?null:seat);
+      assert.equal(st.journeys.find(j=>j.news==="KingDead")?.arriveTurn,2);
+      assert(!inbox.some(x=>x.title==="The king is dead"));
+      console.log("Record",st.events.filter(x=>["execution","king-dies"].includes(x.kind)).map(x=>x.text+" [court visible "+x.visibleTo.includes(seat)+"]").join(" / "));
+    }
+    if(i>0 && viewer===seat && !extra) {
+      const relevant = inbox.filter(x=>/The king is dead|The court flees|The court arrives|Land lost|Troops took food/.test(x.title));
+      for(const x of relevant) if((i===1 || x.turn===i) && !st.ended)
+        console.log("Inbox",x.turn,x.turn===latest?"latest":"earlier",x.title,dated(x.body,seat).slice(0,180));
+      const v = st.ended ? null : viewer;
+      console.log("Realm history",v??"record",E.historyOf(st,"realm",seat,v)
+        .filter(x=>/king|died|dead|smenkh|fallen|ashur|captiv/i.test(x.text)).map(x=>x.text).join(" / "));
+      if(i===2 && which==="execute"){
+        assert.equal(client.canSeeAll,false);
+        assert(inbox.some(x=>x.title==="The king is dead"));
+        client.showTurn(1);
+        const old = client.displayed;
+        console.log("Look back after 2", E.inboxOf(old,seat).some(x=>x.title==="The king is dead"),
+          knownTo(old,seat,client.scene(1,seat)).find(x=>x.kind==="realm"&&x.id===seat).what,
+          "orders attribution",r.log.authorOf("t2/orders/"+seat)?.name);
+        client.showTurn(null);
+      }
+    }
+    if(st.ended) {
+      const x = new E.TurnEngine(st).scoreboard().find(row=>row.character.id===id);
+      console.log("Original ruler on board",x?.character.name,x?.power,x?.dead);
+      console.log(chronicle.trim().replace(/\n+/g," / "));
+    }
+  }
+}
+await scene("hold",true);
+await scene("execute",false,1,false,3,true);
+await scene("execute",true,1,false,1);
+await scene("execute",true,1,true,2);
+await scene("fall",false,2,false,2,true);
+await scene("fall",true,2,false,1);
