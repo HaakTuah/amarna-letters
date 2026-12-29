@@ -96,6 +96,16 @@ orders open. It now points to the open decision and suggests stepping only when 
 audience” takes the ruler back to the same visitor, leaving the answer open. Five focused tests failed
 before the wording changed.
 
+## Reading a failed move
+
+In Hatti’s first game on a phone, an army sent from Nesa to Tuwanuwa bounced. The destination card
+showed the troops there, and Next showed two days of road left. Only the Inbox explained that the
+ruler could not dislodge the army already there. Both rows now open the same dated movement report.
+The notice groups several moves, so the button names the report and leaves the explanation to its text.
+
+Three regression tests failed on the earlier screen. The checks include two armies trying to exchange
+places, the move into an empty Tuwanuwa, a distant army and the same report viewed from another season.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

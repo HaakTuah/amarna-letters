@@ -1,4 +1,5 @@
-import { arrivalId } from "../../ui/waiting.ts";
+import { MovementReport } from "../MovementReport.tsx";
+import { arrivalId, type Destination } from "../../ui/waiting.ts";
 import {
   MaxStanding,
   payFee,
@@ -25,7 +26,7 @@ function HoldOptions({ draft, at }: { draft: OrderDraft; at: string }) {
 }
 
 /** The orders panel's Troops, standing answers and standing orders. */
-export function TroopsSection({ c }: { c: OrdersContext }) {
+export function TroopsSection({ c, jump }: { c: OrdersContext; jump?: (to: Destination) => void }) {
   const { draft, onChanged, v, me, f, set, structured, visibleUnits, others, addStandingOrder, addStanding, add } = c;
   const holds = new Set(draft.build().orders.filter(o => o.type === "hold").map(o => o.unit));
   // The owner's answers to item 11b+: a job's order to pay the rest when it is done is a standing order of yours, to cancel like any.
@@ -48,7 +49,9 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
           };
           return (
             <div className="unitrow" key={at} id={arrivalId("Unit", v.units.indexOf(unit))}>
-              <TroopLabel unit={unit} holds={holds.has(at)} />
+              <TroopLabel unit={unit} holds={holds.has(at)}>
+                <MovementReport row={unit} view={v} jump={jump} />
+              </TroopLabel>
               <select value={d.kind} onChange={(e) => change({ kind: e.target.value, target: null, to: null })}>
                 <HoldOptions draft={draft} at={at} />
                 <option value="move">Move</option>

@@ -45,6 +45,7 @@
 /* The report, the order and its targets each need the width of the panel. */
 .orders .unitrow > .unit-report:first-child { flex-basis: 100%; }
 .unit-report .march { display: block; }
+.movement-report { display: block; min-height: max(44px, 2.75rem); margin-block: .35rem; white-space: normal; }
 
 /* Let a waiting line wrap beside the draft count where the panel still has room for orders. */
 @media (min-height: 650px) {
