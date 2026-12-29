@@ -1,0 +1,55 @@
+// #1079. Give the actual page only Hatti's decisions on a reproducible three-seat table.
+import { AllPowers, Dict, clause, dispatch, newAuthority, newGame, newGameConfig,
+  newTabletProposal, newTurnSubmission } from "@amarna/engine"
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { SessionCore, redactForPage } from "./session/core.ts"
+import { newSettings, EndingOf } from "./session/settings.ts"
+
+const host = "Hatti", sender = "Carchemish", powers = [host, sender, "Mitanni"]
+const absent = AllPowers.filter(p => !powers.includes(p))
+const state = newGame(1, newGameConfig({pressMode: "structured", absent}))
+const seats = new Dict(powers.map(p => [p, new HumanSeat(p)]))
+const runner = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator())
+runner.snapshots.redact = redactForPage
+const core = new SessionCore(m => postMessage(m))
+
+// Give SessionCore's page protocol the pending question and resolver of a HumanSeat.
+const asks = {orders: null, audience: null, out: false}
+for (const [p, seat] of seats) seat.changed.push(() => {
+  const a = seat.pendingAudience, v = seat.pendingOrders
+  if (a) {
+    if (p !== host || a.turn !== 2 || a.envoy.name !== "Yashdata") throw Error("Unexpected audience")
+    asks.audience = {view: a, court: seat.audienceCourt, resolve: r => seat.answer(r)}
+    return core.changed()
+  }
+  if (!v) return
+  if (p === host && v.turn > 1) {
+    asks.orders = {view: v, resolve: s => seat.submitOrders(s)}
+    return core.changed()
+  }
+  const orders = []
+  if (p === sender && v.turn === 1) {
+    const envoy = v.court.find(c => c.ready && c.name === "Yashdata")
+    orders.push(dispatch(envoy.id, host, "", {
+      clauses: [clause("peace")],
+      proposal: newTabletProposal({clauses: [clause("peace"), clause("fugitives")]}),
+      authority: newAuthority({seal: true, show: false})
+    }))
+  }
+  seat.submitOrders(newTurnSubmission({orders}))
+})
+
+await runner.playTurn()
+if (runner.errors.length || state.turn !== 2) throw Error("Setup failed")
+core.fresh()
+core.settings = {...newSettings(), game: "full", ...EndingOf.full, seed: 1}
+core.settings.leaders.Hatti = "Human"
+core.humans.set(host, asks)
+core.runner = runner
+core.gameId = "court"
+runner.changed.push(core.changed)
+addEventListener("message", ({data}) => {
+  if (["played", "orders", "answer"].includes(data.type)) void core.handle(data)
+})
+core.changed()
+core.setAuto(true)

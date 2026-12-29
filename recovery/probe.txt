@@ -1,0 +1,144 @@
+// #1079. When does the audience mentioned by the season brief actually reach the Inbox?
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {build} from "esbuild"
+import {chromium} from "playwright"
+
+const root = process.cwd() + "/src/web"
+const web = root + "/src"
+const options = {
+  absWorkingDir: web, bundle: true, write: false, format: "esm", jsx: "automatic",
+  loader: {".png": "dataurl", ".jpg": "dataurl"},
+  define: {"import.meta.env.DEV": "false", "import.meta.env.PROD": "false", "process.env.NODE_ENV": '"production"'}
+}
+const worker = await build({...options, stdin: {
+  contents: readFileSync("recovery/worker.txt", "utf8"), resolveDir: web
+}})
+const app = await build({...options, stdin: {contents: `
+  import {session} from "./session/client.ts"
+  import {WorldMap} from "@amarna/engine"
+  import "./main.tsx"
+  // The stock selector knows only the first and full games. Use the fixture's map here too.
+  session.subscribe(() => {
+    if (session.live.config) WorldMap.play(session.live.config.absent)
+  })
+  window.healthySeat = () => session.viewer === "Hatti" && !session.canSeeAll &&
+    session.live.errorCount === 0 && session.live.error === null
+`, resolveDir: web}, outfile: "main.js", plugins: [{
+  name: "fixture-worker",
+  setup(b) {
+    b.onResolve({filter: /worker\.ts\?worker&url$/}, () => ({path: "court", namespace: "worker"}))
+    b.onLoad({filter: /.*/, namespace: "worker"}, () => ({
+      contents: 'export default URL.createObjectURL(new Blob([' +
+        JSON.stringify(worker.outputFiles[0].text) + '],{type:"text/javascript"}))'
+    }))
+  }
+}]})
+const origin = "https://offline.invalid"
+const html = readFileSync(root + "/index.html", "utf8").replace("./src/main.tsx", "./main.js")
+  .replace("</head>", '<link rel="stylesheet" href="./main.css"></head>')
+const assets = new Map([[origin + "/play", ["text/html", html]]])
+for (const f of app.outputFiles) {
+  const css = f.path.endsWith(".css")
+  assets.set(origin + (css ? "/main.css" : "/main.js"), [css ? "text/css" : "text/javascript", Buffer.from(f.contents)])
+}
+
+async function visit(browser, march) {
+  const c = await browser.newContext({offline: true, serviceWorkers: "block", viewport: {width: 1280, height: 800}})
+  const errors = []
+  try {
+    await c.route("**/*", r => {
+      const asset = assets.get(r.request().url())
+      if (!asset) {
+        errors.push("Unexpected request")
+        return r.abort()
+      }
+      return r.fulfill({contentType: asset[0], body: asset[1]})
+    })
+    await c.routeWebSocket("**/*", ws => { errors.push("Unexpected socket"); return ws.close() })
+    const p = await c.newPage()
+    p.on("pageerror", e => errors.push(e.message))
+    p.setDefaultTimeout(22000)
+    await p.addInitScript(() => localStorage.setItem("amarna-audio", JSON.stringify({music: false, sound: false})))
+    await p.goto(origin + "/play")
+    const panel = p.locator(".panelbody")
+    const button = name => p.getByRole("button", {name, exact: true})
+    const open = name => button(name).click()
+    const earlier = p.getByLabel("Earlier seasons")
+    const seal = () => open("Seal the orders for this season")
+    const orders = async n => {
+      await panel.getByRole("heading", {name: new RegExp("Orders for .*turn " + n)}).waitFor()
+      assert.ok(await p.evaluate(() => window.healthySeat()))
+      const archive = panel.locator(".section").filter({hasText: "Your archive"})
+      assert.match(await archive.innerText(), /Seals: Hatti, Carchemish.*sealed for Carchemish by the hand of Yashdata/s)
+      assert.doesNotMatch(await archive.innerText(), /fled into mine|within his authority/)
+    }
+
+    await panel.getByText(/Round 1 of 2/).waitFor()
+    await p.locator(".mapview").waitFor()
+    const editor = panel.locator(".clauses").nth(1)
+    await editor.locator("select").selectOption({label: "peace"})
+    await editor.getByText("Add clause").click()
+    await p.getByLabel("End the audience after this").uncheck()
+    await open("Answer")
+    await panel.getByText(/Round 2 of 2/).waitFor()
+    assert.match(await panel.innerText(), /I seal it with my lord's seal, in his name/)
+    await open("Answer")
+    await orders(2)
+    assert.match(await panel.innerText(), /Treasury 3 minas 16 shekels/)
+    await p.locator(".brief-line").filter({hasText: "Yashdata"}).click()
+    await earlier.check()
+    assert.match(await panel.innerText(), /Treasury .*4 minas 8 shekels/)
+    assert.doesNotMatch(await panel.innerText(), /Yashdata/)
+    await open("Your orders")
+    const rows = p.locator("#orders-troops .unitrow")
+    const draft = () => rows.evaluateAll(items => items.map(row =>
+      [...row.querySelectorAll("select")].map(menu => menu.selectedOptions[0].label)))
+    assert.deepEqual(await draft(), Array.from({length: 7}, () => ["Hold"]))
+    await seal()
+    await orders(3)
+    await open("Inbox")
+    await earlier.check()
+    assert.match(await panel.innerText(), /Audience with Yashdata/)
+    assert.match(await panel.innerText(), /in your name, by his own hand, within his authority/)
+    await open("Season")
+    assert.match(await panel.innerText(), /sealed a tablet of Hatti's in his king's name/)
+    await open("Your orders")
+    assert.match(await panel.innerText(), /reach Karkamish in 8 of 8 pictured seasons/)
+    await open("Take the chief of the bodyguard's orders")
+    const unit = rows.filter({hasText: "Army Kizzuwatna"})
+    const menus = unit.locator("select")
+    assert.equal(await menus.nth(0).inputValue(), "move")
+    assert.equal(await menus.nth(1).inputValue(), "carchemish")
+    const picked = await draft()
+    if (!march) await menus.first().selectOption({label: "Hold"})
+    const submitted = await draft()
+    await seal()
+    await orders(4)
+    await open("Inbox")
+    const inbox = await panel.innerText()
+    if (march) {
+      assert.match(inbox, /your army lost 92 men/)
+      assert.match(inbox, /your army stands inside and takes nothing/)
+    } else {
+      assert.doesNotMatch(inbox, /your army lost/)
+      assert.match(inbox, /your own army in Kizzuwatna did not leave/)
+    }
+    assert.deepEqual(errors, [])
+    return {picked, submitted}
+  } finally {
+    await c.close()
+  }
+}
+const browser = await chromium.launch({headless: true, args: ["--mute-audio"]})
+try {
+  const a = await visit(browser, true)
+  const b = await visit(browser, false)
+  assert.deepEqual(a.picked, b.picked)
+  assert.deepEqual(a.picked, a.submitted)
+  assert.equal(a.submitted.filter(([what, where]) => what === "Move" && where === "Karkamish").length, 1)
+  assert.deepEqual(b.submitted, a.submitted.map(r => r[0] === "Move" && r[1] === "Karkamish" ? ["Hold"] : r))
+  console.log("Both routes passed. T2 archive, T3 earlier Inbox, T4 movement and losses checked.")
+} finally {
+  await browser.close()
+}
