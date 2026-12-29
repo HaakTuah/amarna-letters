@@ -64,6 +64,22 @@ test("Next reaches the army that failed, not the army holding its destination", 
   expect(html.split(link)).toHaveLength(2);
 });
 
+test("Sealing closes the movement link before the map or ledger changes", () => {
+  const { scene, view } = march();
+  const open = { scene, ledger: [], view, jump: empty, onProvince: empty, onPerson: empty };
+  const closed = { ...open, view: null };
+  expect(season(scene, view)).toContain(link);
+  expect(season(scene, null)).not.toContain(link);
+  // A fresh static render alone cannot catch React reusing the open panel after submission.
+  if (!("compare" in SeasonPanel) || typeof SeasonPanel.compare !== "function") throw Error("Missing Season panel comparison");
+  const same = SeasonPanel.compare;
+  expect(same(open, { ...open, ledger: [] })).toBe(true);
+  expect(same(open, closed)).toBe(false);
+  expect(same(closed, open)).toBe(false);
+  expect(same(open, { ...open, view: { ...view, inbox: [] } })).toBe(false);
+  expect(same(open, { ...open, jump: () => {} })).toBe(false);
+});
+
 test("two opposite moves can both fail and share one report", () => {
   const { scene, view, troops } = march("reverse");
   expect(view.inbox.find(x => x.title === "Movements last season")!.body).toContain("was moving the other way");

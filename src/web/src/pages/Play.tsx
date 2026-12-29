@@ -1,6 +1,6 @@
 import { AllPowers, WorldMap, ending, shortDate, shortEnding, type Power } from "@amarna/engine";
 import { Presets, leaderRules } from "@amarna/llm";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { AudiencePanel } from "../components/AudiencePanel.tsx";
 import { ChroniclePanel } from "../components/ChroniclePanel.tsx";
 import { CourtStrip } from "../components/CourtStrip.tsx";
@@ -134,6 +134,24 @@ export function Play() {
   const ordersKey = useRef<number | null>(null);
   const audienceKey = useRef<number | null>(null);
 
+  const closeCards = useCallback((): void => {
+    setSelectedProvince(null);
+    setMark(null);
+    setLegend(false);
+  }, []);
+  const { pendingOrders, pendingAudience } = s;
+  const request = pendingAudience ?? pendingOrders;
+  // A report can close while the map still shows the same season. Keep its jump only for this request.
+  const briefLine = useCallback((r: Destination): void => {
+    if (!request || request !== (s.pendingAudience ?? s.pendingOrders)) return;
+    closeCards();
+    setTracking(false);
+    if (r.at !== null) map.current?.focus(city(r.at), 2.2);
+    setTab(r.tab);
+    setSheet(false);
+    showDestination(r.section);
+  }, [s, request, closeCards]);
+
   // A free spectator game of script kings from a link (play?watch=SEED), for showing a game to someone.
   useEffect(() => {
     const seed = Number(new URLSearchParams(location.search).get("watch"));
@@ -244,9 +262,8 @@ export function Play() {
   const history = s.historyTurn !== null;
   const canStep = history || s.canPlay;
   const opening = s.opening;
-  const { pendingOrders, pendingAudience, waitingFor } = s;
+  const { waitingFor } = s;
   const draft = pendingOrders?.draft ?? null;
-  const request = pendingAudience ?? pendingOrders;
 
   // Open a question once when it becomes visible. Its draft stays with the session while we look elsewhere.
   let tab = tabRaw;
@@ -289,11 +306,6 @@ export function Play() {
   const ordering = (tab === "orders" || tab === "provinces") && draft !== null;
   /** A card open over the map (a province, a mark, the legend): a tap on the map outside it closes it (item 11c+). */
   const carded = (!ordering && selectedProvince !== null) || mark !== null || legend;
-  const closeCards = (): void => {
-    setSelectedProvince(null);
-    setMark(null);
-    setLegend(false);
-  };
   const chosen = (province: string): void => {
     if (ordering) {
       if (s.pendingOrders !== pendingOrders) return;
@@ -344,16 +356,6 @@ export function Play() {
     setFollowId(null);
     setTracking(false);
     setTab("season");
-  };
-  /** A line of the season brief tapped (item 18b): its place on the map, and what answers it. */
-  const briefLine = (r: Destination): void => {
-    if (!request || request !== (s.pendingAudience ?? s.pendingOrders)) return;
-    closeCards();
-    setTracking(false);
-    if (r.at !== null) map.current?.focus(city(r.at), 2.2);
-    setTab(r.tab);
-    setSheet(false);
-    showDestination(r.section);
   };
   /** The season's orders sealed (item 19+++ plays the seal): by the seal bar or its shortcut. */
   const seal = (sleep: boolean): void => {

@@ -225,4 +225,5 @@ export const SeasonPanel = memo(function SeasonPanel({
       )}
     </div>
   );
-}, (a, b) => a.scene === b.scene && a.opening === b.opening && a.ledger.length === b.ledger.length && a.ledger.every((l, i) => l.index === b.ledger[i].index && l.line === b.ledger[i].line));
+}, (a, b) => a.scene === b.scene && a.opening === b.opening && a.view === b.view && a.jump === b.jump &&
+  a.ledger.length === b.ledger.length && a.ledger.every((l, i) => l.index === b.ledger[i].index && l.line === b.ledger[i].line));
