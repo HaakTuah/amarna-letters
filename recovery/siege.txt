@@ -1,0 +1,126 @@
+import * as E from '@amarna/engine'
+import {GameRunner, ScriptMind, TemplateNarrator} from '@amarna/game'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {useOrders} from './src/web/src/components/orders/use-orders.ts'
+import {frameFrom} from './src/web/src/session/frames.ts'
+import {OrderDraft} from './src/web/src/ui/order-draft.ts'
+import assert from 'node:assert/strict'
+
+const holder='Babylonia', foe='Elam', city='nippur', from='ur'
+const sally=E.sally(city,from), attack=E.move(from,city)
+function setup(court){
+  const s=E.newGame(1,E.newGameConfig({catastropheChance:0, travelDays:10,
+    absent:E.AllPowers.filter(p=>![holder,foe].includes(p))}))
+  s.court.set(holder,court)
+  s.walls.set(city,2)
+  for(const w of s.wallsSeen.values()) w.set(city,2)
+  s.works.find(w=>w.province===city&&w.kind==='Walls').keep=2
+  s.stores.set(city,5000)
+  s.units=[holder,foe].map((power,i)=>{
+    const province=i?city:from
+    return E.newUnit({id:E.newId(s,'u'),power,kind:'Army',province,home:i?'susa':from,
+      men:3000,food:70,trail:[province+'|3000|70|0|0|0|0|0']})
+  })
+  return s
+}
+import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
+import ts from 'typescript'
+import {buildScene} from './src/web/src/map/scene.ts'
+registerHooks({load(url, context, next){
+  if(url.endsWith('.jpg')) return {format:'module',source:'export default '+JSON.stringify(url),shortCircuit:true}
+  if(!url.endsWith('.tsx')) return next(url,context)
+  const compilerOptions={module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}
+  const source=ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions,fileName:'ui.tsx'}).outputText
+  return {format:'module',source,shortCircuit:true}
+}})
+const {ProvinceInfo}=await import('./src/web/src/components/ProvinceInfo.tsx')
+const {TreasurySection}=await import('./src/web/src/components/orders/TreasurySection.tsx')
+const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
+function panels(s,v,frames){
+  let c
+  function Panel(){
+    c=useOrders(new OrderDraft(v),s,()=>{},()=>{})
+    return createElement(TreasurySection,{c})
+  }
+  const menu=render(Panel,{}).split('Sally from the walls')[1]?.split('</select>')[0]
+  const scene=buildScene(frames,frames.length-1,holder)
+  const card=render(ProvinceInfo,{scene,state:s,id:city}).match(/worn down \d+ of \d+/)?.[0]
+  return {menu,card,list:c.sallying}
+}
+function capture(s,v,frames){
+  const map=E.WorldMap.default, e=new E.TurnEngine(s)
+  const {menu,card,list}=panels(s,v,frames)
+  const valid=new E.OrderValidator(s).validate(holder,E.newTurnSubmission({orders:[sally,attack]}))
+  return {
+    report:E.Views.knownHolders(s,map,holder).get(city).turn,
+    inSight:E.Views.sight(s,map,holder).has(city),
+    enemy:v.units.some(u=>u.province===city&&u.power===foe),
+    notice:v.inbox.some(i=>i.title==='Sieges'), knownWear:v.sieges[0]?.progress??null,
+    delays:[e.wordFrom(holder,city),e.wordTo(holder,city),e.wordTo(holder,from)],
+    card:card??null, inList:list.includes(city), offered:!!menu?.includes('value="nippur"'),
+    accepted:valid.accepted.map(o=>o.type)
+  }
+}
+
+for(const mode of ['hold','sleep','near','far','attack','sally','ordinary','supported','hungry']){
+  const court=mode==='near'?'babylon':'suhu', s=setup(court), map=E.WorldMap.default
+  const orders=({near:[sally,attack],far:[sally,attack],attack:[attack],sally:[sally]})[mode]??[]
+  const end=mode==='supported'?3:orders.length&&mode!=='near'?5:4
+  if(mode==='supported') s.units.push(E.newUnit({id:E.newId(s,'u'),power:foe,kind:'Army',province:'susa',home:'susa',men:3000,food:70}))
+  const frames=[frameFrom(s,0,null)], calls=[], trace=[], probes=[]
+  const a={label:'Holder',canSleep:true,wakeRequested:()=>s.turn===4&&orders.length>0,async decide(v){
+    calls.push(s.turn)
+    if((s.turn===2||s.turn===4)&&['near','far'].includes(mode)) probes.push(capture(s,v,frames))
+    trace.at(-1).why=v.wokenBecause
+    trace.at(-1).heard=v.sieges[0]?.progress??null
+    return E.newTurnSubmission({orders:s.turn===4?orders:[]})
+  }}
+  const b={label:'Besieger',async decide(){
+    const orders=s.turn===1&&mode!=='hold'?[E.besiege(city)]:
+      s.turn===3&&mode==='supported'?[E.support('susa',city)]:[]
+    return E.newTurnSubmission({orders})
+  }}
+  const runner=new GameRunner(s,new E.Dict([[holder,a],[foe,b]]),new ScriptMind(),new TemplateNarrator())
+  const due=E.wordHomeAt(s,map,court,city,1)
+  for(let t=1;t<=end;t++){
+    if(t===3&&['ordinary','supported'].includes(mode)) s.sieges[0].progress=10
+    if(t>1&&mode==='hungry'){s.stores.set(city,0);s.markets.get(city).stock=0}
+    const row={t,asleep:s.sleep.get(holder).asleep,before:s.sieges[0]?.progress}
+    trace.push(row)
+    await runner.playTurn()
+    frames.push(frameFrom(s,t,frames.at(-1)))
+    row.after=s.sieges[0]?.progress??null
+    row.sent=s.couriers.map(c=>[c.plan.order.type,c.given,c.arrives])
+    row.events=s.events.filter(e=>e.turn===t&&['sally','siege'].includes(e.kind)).map(e=>e.signal)
+  }
+  const last=trace.at(-1)
+  assert(trace.slice(1).every(x=>x.asleep))
+  assert.deepEqual(calls,mode==='hold'?[1]:['sleep','supported'].includes(mode)?[1,2]:
+    mode==='hungry'?[1,2,3,4]:[1,2,4])
+  if(mode!=='hold') assert.match(trace[1].why[0],/Elam.*nippur.*1 of 12/)
+  if(orders.length&&mode!=='near') assert.deepEqual(trace[3].sent,orders.map(o=>[o.type,4,5]))
+  const fell=['ordinary','supported','hungry'].includes(mode)
+  assert.equal(s.owner.get(city),fell?foe:holder)
+  assert.equal(s.walls.get(city),fell?1:2)
+  if(fell) assert(last.events.includes('siege-won'))
+  if(mode==='ordinary') assert(last.heard===1&&last.why[0].includes('11 of 12'))
+  if(mode==='hungry') assert(last.events.includes('siege-starved')&&trace.slice(1).every(x=>x.why[0].includes('food is gone')))
+  if(mode==='sally') assert(last.events.includes('sally')&&s.events.some(e=>e.text.includes('no attack came')))
+  if(['sally','attack'].includes(mode)) assert.equal(last.after,5)
+  // Diagnostic from the opposing army's sight. Never given to the holder.
+  const relief=s.lastSeen.get(foe).find(o=>o.power===holder&&o.order==='move'&&o.province===from&&o.target===city)
+  if(orders.includes(attack)) assert.equal(relief?.succeeded,mode!=='attack')
+  if(probes.length){
+    const near=mode==='near'
+    assert.equal(due,near?1:4)
+    assert.deepEqual(probes.map(x=>[x.report,x.inSight,x.notice,x.knownWear]),
+      near?[[2,true,true,1],[4,true,true,3]]:[[0,false,false,null],[1,false,true,1]])
+    assert(last.events.includes('sally-won')&&last.after===null)
+    assert(probes.every(x=>x.offered===near&&x.inList===near&&x.enemy===near&&x.accepted.length===2))
+    assert.equal(probes[1].card,near?'worn down 3 of 2':'worn down 1 of 2')
+  }
+  const wake=trace.filter(x=>x.why?.length).map(x=>[x.t,x.why[0].split(':')[0],x.heard])
+  console.log(mode,JSON.stringify({due,calls,wake,probes,wear:trace.map(x=>x.after),sent:trace[3]?.sent,result:last.events,relief:relief?.succeeded}))
+}
