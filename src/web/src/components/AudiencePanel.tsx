@@ -1,4 +1,4 @@
-import { NewsKinds, WorldMap, authorityText, nameFrom, newTabletProposal, renderClause, type AudienceView, type HostReply, type SeatView } from "@amarna/engine";
+import { NewsKinds, WorldMap, authorityText, nameFrom, newTabletProposal, renderClause, renderClauses, type AudienceView, type HostReply, type SeatView } from "@amarna/engine";
 import { useState } from "react";
 import type { AudienceDraft } from "../ui/audience-draft.ts";
 import { useDraftEdit } from "./use-draft-edit.ts";
@@ -70,14 +70,26 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
           </ul>
         </div>
       )}
-      {a.soFar.map((x, i) => (
-        <div key={i}>
-          <p style={{ marginTop: ".5rem" }}>
-            <small className="muted">You said:</small> {x.host}
-          </p>
-          <div className="speech"><small>{a.envoy.name} replied:</small> {x.envoy}</div>
-        </div>
-      ))}
+      {a.soFar.map((x, i) => {
+        // In structured press the host's words already contain the spoken clauses.
+        const words = x.host.trim();
+        const spoken = structured && words ? "" : renderClauses(x.clauses, a.host, a.from);
+        return (
+          <div key={i}>
+            <p style={{ marginTop: ".5rem", whiteSpace: "pre-wrap" }}>
+              <small>Round {i + 1} · </small>
+              {words ? <><small>You said:</small> {x.host}</> : !spoken && <small>You were silent.</small>}
+              {spoken && spoken !== words && <>{words && <br />}<small>Your spoken clauses:</small> {spoken}</>}
+            </p>
+            <div className="speech">
+              {x.envoy.trim() ? <><small>{a.envoy.name} replied:</small> {x.envoy}</> : <small>{a.envoy.name} was silent.</small>}
+            </div>
+          </div>
+        );
+      })}
+      {a.soFar.length > 0 && (
+        <p><small>When you next give orders, check the tablets and seals near the bottom of Your orders, under Your archive.</small></p>
+      )}
 
       {a.goldWeighed > 0 && !a.inventory && (
         <p className="notice">The gold came with no inventory: nobody can say what was sent. Your weighers find {shekels(a.goldWeighed)}.</p>
@@ -96,6 +108,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
             Already sealed by {a.proposal.seals.map(powerName).join(", ")}
             {a.proposal.allianceOath ? " · a sworn alliance" : ""}
             {a.proposal.vassal ? ` · a vassal treaty: ${powerName(a.proposal.vassal)} the vassal` : ""}.
+            {a.soFar.length > 0 && !a.proposalSealed && " You did not choose to seal this tablet earlier."}
           </small>
           <div className="notice">
             {a.proposalSealed ? (

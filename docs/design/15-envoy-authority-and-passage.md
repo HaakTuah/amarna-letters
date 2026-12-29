@@ -52,6 +52,8 @@ report brings no holders.
 - **Answering on screen**: spoken clauses, the host's seal on the whole incoming tablet and an offer of the host's own
   tablet are independent. `AudiencePanel` shows the seal choice beside the original and summarises the reply at Answer.
   In later rounds `proposalSealed` shows the host's earlier choice, pending the end of the audience, without asking again.
+  Each earlier round shows the words and spoken clauses once, or marks silence. The envoy's reply is testimony.
+  The host can check the tablets and seals in Your archive when orders next open.
 - **Seen by whom**: `TabletView.byHand`, `byHandOf` for every holder of a copy; `repudiatedTurn` for the envoy's king, and
   for the other king once word of it comes (`repudiationKnown`, bug #609), never for a third court; `within` only for the
   envoy's king, and for the host if it read the credentials.
