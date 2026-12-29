@@ -14,6 +14,8 @@ import { TroopsSection } from "./orders/TroopsSection.tsx";
 import { CommandSection } from "./orders/CommandSection.tsx";
 import { LettersSection } from "./orders/LettersSection.tsx";
 import { TreasurySection } from "./orders/TreasurySection.tsx";
+import { showDestination } from "../ui/waiting.ts";
+import { QueuedEnvoy } from "./orders/QueuedEnvoy.tsx";
 import { EnvoysSection } from "./orders/EnvoysSection.tsx";
 import { CourtSection } from "./orders/CourtSection.tsx";
 import { CouncilSection } from "./orders/CouncilSection.tsx";
@@ -35,6 +37,7 @@ export function travelTimes(lines: readonly string[]): string {
 
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
 export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; state: GameState; onChanged: () => void }) {
+  const units = draft.other.length ? 0 : draft.queuedUnits().length;
   const c = useOrders(draft, state, onChanged);
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
 
@@ -132,13 +135,16 @@ export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; st
       <div className="section">
         <h3 id="orders-other-title">This season's other orders</h3>
         <div id="orders-other" role="group" aria-labelledby="orders-other-title">
-          {draft.other.length === 0 && <p className="muted">None yet.</p>}
+          {draft.other.length === 0 && (
+            <p className="muted">{units ? `No other orders. ${units} unit ${units === 1 ? "order" : "orders"} queued.` : "None yet."}</p>
+          )}
           {draft.other.map((o, i) => (
-            <div className="row" key={i}>
-              <small>{describeOrder(o, v)}</small>
+            <div className="row" key={o.type === "dispatch" ? `envoy-${o.envoy}` : i}>
+              {o.type === "dispatch" ? <QueuedEnvoy order={o} view={v} /> : <small>{describeOrder(o, v)}</small>}
               <button className="small" onClick={() => {
                 draft.other.splice(i, 1);
                 onChanged();
+                showDestination("orders-other");
               }}>
                 Remove
               </button>
