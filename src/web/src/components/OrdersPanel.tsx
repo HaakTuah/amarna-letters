@@ -129,23 +129,22 @@ export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; st
         </details>
       </div>
 
-      <div className="section" id="orders-other">
-        <h3>This season's other orders</h3>
-        {draft.other.length === 0 && <p className="muted">None yet.</p>}
-        {draft.other.map((o, i) => (
-          <div className="row" key={i}>
-            <small>{describeOrder(o, v)}</small>{" "}
-            <button
-              className="small"
-              onClick={() => {
+      <div className="section">
+        <h3 id="orders-other-title">This season's other orders</h3>
+        <div id="orders-other" role="group" aria-labelledby="orders-other-title">
+          {draft.other.length === 0 && <p className="muted">None yet.</p>}
+          {draft.other.map((o, i) => (
+            <div className="row" key={i}>
+              <small>{describeOrder(o, v)}</small>
+              <button className="small" onClick={() => {
                 draft.other.splice(i, 1);
                 onChanged();
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
+              }}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
         <div className="field" style={{ marginTop: ".6rem" }}>
           <span>Private notes (only you see these)</span>
           <textarea

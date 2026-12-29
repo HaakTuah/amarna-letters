@@ -29,6 +29,11 @@ test("a dispatch, a toll and equal sales each have a removable entry and never c
   }
   const panel = renderToStaticMarkup(createElement(OrdersPanel, { draft, state: newGame(1), onChanged: empty }));
   const list = panel.split('id="orders-other"')[1];
+  // The focused queue starts with an order even where the panel holds just one row.
+  const heading = panel.match(/<h3 id="([^"]+)">This season&#x27;s other orders<\/h3>/)?.[1];
+  expect(heading).toBeTruthy();
+  expect(list).toContain(`aria-labelledby="${heading}"`);
+  expect(list.split("<button")[0]).not.toContain("<h3");
   expect(list).toContain("5%");
   expect(list.match(/sell 20 measures/g)).toHaveLength(2);
   expect(list.match(/>Remove</g)).toHaveLength(4);
