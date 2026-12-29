@@ -1,0 +1,280 @@
+// #1079. Test what the next orders can rescue, after local relief or a delivery.
+// Setup, state digests and React harness adapted from the linked three-court control.
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { AllPowers, Dict, clause, dispatch, newAuthority, newGame, newGameConfig, newHostReply,
+  newTabletProposal, newTurnSubmission, serialize, GameStateSchema, ledger, inboxOf,
+  TurnEngine, OrderValidator, newCaravan, send, sellAlongCurve, priceForTen, disband, hold, sell, caravan, feed } from "@amarna/engine"
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { OrderDraft } from "./src/web/src/ui/order-draft.ts"
+import { useOrders } from "./src/web/src/components/orders/use-orders.ts"
+
+import { registerHooks } from "node:module"
+import { readFileSync } from "node:fs"
+import ts from "typescript"
+import { createElement, Children } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { shekels } from "./src/web/src/ui/format.ts"
+
+const hooks = registerHooks({
+  load(url, context, next) {
+    // As in the web bundle, a map image import is a URL. No image is drawn.
+    if (/\.(jpg|svg|png|webp)$/.test(url))
+      return {format:"module",shortCircuit:true,source:"export default "+JSON.stringify(url)}
+    if (!/\/src\/web\/src\/components\/.*\.tsx$/.test(url)) return next(url, context)
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName:url, compilerOptions:{
+        module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX
+      }
+    }).outputText
+    return {format:"module",shortCircuit:true,source}
+  }
+})
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx")
+const { TreasurySection } = await import("./src/web/src/components/orders/TreasurySection.tsx")
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx")
+const { SeasonBrief } = await import("./src/web/src/components/SeasonBrief.tsx")
+const { ProvinceInfo } = await import("./src/web/src/components/ProvinceInfo.tsx")
+const { frameFrom } = await import("./src/web/src/session/frames.ts")
+const { buildScene } = await import("./src/web/src/map/scene.ts")
+hooks.deregister()
+const render = (panel, props) => renderToStaticMarkup(createElement(panel, props))
+  .replaceAll("&#x27;", "'").replace(/<[^>]+>/g," ").replace(/\s+/g," ")
+
+const host = "Hatti", sender = "Carchemish", powers = [host, sender, "Mitanni"]
+const peace = [clause("peace")], absent = AllPowers.filter(p => !powers.includes(p))
+const sha = s => createHash("sha256").update(s).digest("hex")
+const treasury = s => s.treasuries.get(host)
+const money = s => ledger(treasury(s))
+const mine = s => s.units.filter(u => u.power === host)
+const one = xs => { assert.equal(xs.length, 1); return xs[0] }
+
+const seal = "58866b7f44d8d6ec69fd59eaf13a1c2d24c4983b03ea6b078f5a03fd511a1bba"
+const rain = "The rains have failed over the western coasts and Cyprus. For three seasons Kizzuwatna will reap only 50% of a full harvest."
+const read = (items, title, t) => one(items.filter(i=>i.title===title && i.turn===t)).body
+const market = (s, at) => [s.stores.get(at), s.markets.get(at).stock, s.markets.get(at).purse]
+const h = "hattusa", k = "kizzuwatna", route = [h, "tuwanuwa", k]
+const equal = assert.deepEqual
+const stock = s => [h,k].map(a=>s.markets.get(a).stock)
+const arriving = "Your caravan reached Kizzuwatna, put 12 measures into the stores; it goes home to Hattusa with 13 measures of grain."
+const stranded = "Your caravan from Hattusa to Kizzuwatna went unpaid: its porters deserted at Kizzuwatna with its 13 measures of grain."
+const receipts = (items,t) => items.filter(i=>i.turn===t && i.title==="Markets and caravans").map(i=>i.body)
+
+const kSale = sell(k,30), sale = sell(h,30), gift = feed(k,30,false), road = caravan(h,k,30), light = caravan(h,k,15)
+const hNote = "Sold grain: 30 measures at Hattusa for 1 mina 20 shekels."
+const kNote = "You handed 30 measures of grain from the stores of Kizzuwatna to its town."
+// Read select options from the actual Treasury section. Supply the form values,
+// then invoke its enabled Add handler. No browser or simulation of DOM events.
+const kids = e => Children.toArray(e?.props?.children)
+const values = select => kids(select).map(o=>o.props.value)
+function choose(state, draft, expected) {
+  let c
+  function Context() { c = useOrders(draft,state,()=>{},()=>{}); return null }
+  render(Context,{})
+  function row(label, fields) {
+    const root = TreasurySection({c:{...c,f:{...c.f,...fields}}})
+    const section = one(kids(root).filter(e=>e.props.id==="orders-treasury"))
+    return kids(one(kids(section).filter(e=>kids(e)[0]?.type==="select" && values(kids(e)[0]).includes(label))))
+  }
+
+  const {type:action,province:at=h,amount} = expected
+  const prior = [...draft.other]
+  const fields = {grainAction:action,grainAt:at,grainAmount:String(amount),grainTo:action==="caravan"?k:""}
+  const grain = row("sell",fields)
+  assert.ok(values(grain[0]).includes(action) && values(grain[1]).includes(at))
+  if(action==="caravan") assert.ok(values(grain[2]).includes(k))
+  const button = grain.at(-1)
+  equal([button.props.children,button.props.disabled],["Add",false])
+  button.props.onClick()
+  equal(draft.other,[...prior,expected])
+}
+
+// Replay the three opening economy steps on a fresh detached snapshot.
+// Check both actual withdrawals and the food left for the next season.
+function meal(state, placed, eaten) {
+  equal(stock(state),placed)
+  const e = new TurnEngine(state)
+  e.harvestSeason()
+  e.goldArrives()
+  equal([e.townNeed(h),e.townNeed(k)],[44,27])
+  const before = stock(state)
+  e.townsEat()
+  equal(stock(state).map((n,i)=>before[i]-n),eaten)
+  return stock(state)
+}
+
+const fingerprints = new Map()
+async function trial(first, next) {
+  const sent = first===road || first===light
+  const cost = first===road ? 3 : first===light ? 2 : first===sale ? -80 : first===kSale ? -61 : 0
+  const followed = next.includes(sale)
+  const t5gold = 48-cost
+  const local = first===gift || first===kSale
+  const extra = next.includes(gift)
+  const paid = sent && !followed ? 46 : 58
+  const inbox6 = t5gold + (followed?80:0)
+  const end = inbox6 + 10 - paid
+  const m5 = [first===sale?29:0,local?27:0]
+  const m6 = [followed?29:0,extra?27:local?2:0]
+  const s = newGame(1, newGameConfig({pressMode:"structured", absent}))
+  const seats = new Dict(powers.map(p => [p, new HumanSeat(p)]))
+  const runner = new GameRunner(s, seats, new ScriptMind(), new TemplateNarrator())
+  const rounds = [], orders = []
+  let previousMarkets
+  for (const [p, seat] of seats) seat.changed.push(() => {
+    const a = seat.pendingAudience, v = seat.pendingOrders
+    if (a) {
+      assert.deepEqual([a.turn, p, a.from, a.envoy.name], [2, host, sender, "Yashdata"])
+      rounds.push(a.round)
+      seat.answer(newHostReply(a.round === 1
+        ? {end:false, counter:newTabletProposal({clauses:peace})} : {end:true}))
+    }
+    if (!v) return
+    orders.push([v.turn,p])
+    if (p === sender && v.turn === 1) {
+      const envoy = one(v.court.filter(c => c.ready && c.name === "Yashdata"))
+      return seat.submitOrders(newTurnSubmission({orders:[dispatch(envoy.id, host, "", {
+        clauses: peace, proposal: newTabletProposal({clauses:[...peace, clause("fugitives")]}),
+        authority:newAuthority({seal:true, show:false})
+      })]}))
+    }
+    if (p !== host || v.turn < 2) return seat.submitOrders(newTurnSubmission())
+    const draft = new OrderDraft(v)
+    const t = v.turn
+    if(t===3) {
+      equal(sha(serialize(GameStateSchema,s)),seal)
+      assert.ok(v.tablets.some(x=>x.byHand==="Yashdata" && x.sealedTurn===2 &&
+        x.seals.includes(sender) && x.seals.includes(host) && x.clauses.length===1))
+      equal(one(mine(s).filter(u=>u.province==="sapinuwa")).men,1000)
+      draft.units.get("sapinuwa").kind = "settle"
+    }
+    const add = t===4 && first ? [first] : t===5 ? next : []
+    if(t>=4) {
+      const state = runner.stateAt(t-1)
+      const inbox = render(InboxPanel,{state,power:host})
+      const brief = render(SeasonBrief,{view:v})
+      const gold = t===4 ? 96 : t===5 ? t5gold : end
+      const income = 10+(t===5 && cost<0 ? -cost : t===6 && followed ? 80 : 0)
+      const before = t===4 ? 144 : t===5 ? 96-cost : inbox6
+      equal([money(state),money(s),v.gold,v.upkeep,v.income,v.fees],[before,gold,gold,58,income,49])
+      assert.ok(inbox.includes("Treasury (by your ledger): "+shekels(before)+"."))
+      equal(mine(v).length,6)
+      equal(mine(v).filter(u=>u.unpaid||u.hungry).map(u=>[u.province,u.men,u.unpaid,u.hungry]),
+        t===6 && paid<58 ? [[k,3000,1,0]] : [])
+      const pay = read(v.inbox,"The treasury",t)
+      assert.ok(pay.includes("Your troops were paid "+(t===6?paid:58)+" shekels."))
+      equal(pay.includes("Not paid this season: army in Kizzuwatna."),t===6 && paid<58)
+      equal(brief.includes("Your army in Kizzuwatna went unpaid last season."),t===6 && paid<58)
+      equal(new TurnEngine(s).climatePercent(k),50)
+      assert.ok(!v.inbox.some(i=>i.kind==="Rejected"))
+      const [H,K] = [h,k].map(a=>one(v.provinces.filter(x=>x.province===a)))
+      equal([H.need,K.need,H.fed,K.fed],[44,27,1000,1000])
+      const digest = sha(serialize(GameStateSchema,s))
+      if(t===4) {
+        equal(digest,"0167098d8059173a0a7054787e0bd226ab3160cad73571d450435e96dd151f0b")
+        equal(read(v.inbox,"Catastrophe: drought",4),rain)
+        assert.ok(inbox.includes(rain))
+        equal(market(s,h),[143,0,967])
+        equal(market(s,k),[99,0,576])
+        if(sent) {
+          const e = new TurnEngine(s)
+          equal(e.caravanRoute(host,h,k),route)
+          equal(e.payLoad(newCaravan({power:host,from:h,to:k,grain:first.amount,route,since:t})),cost)
+        }
+        if(!first) {
+          const scene = buildScene([frameFrom(state,0,null)],0,host)
+          for(const x of [H,K]) {
+            const card = render(ProvinceInfo,{state,id:x.province,scene})
+            assert.ok(card.includes("its town needs "+x.need+" a season"))
+          }
+        }
+      } else if(t===5) {
+        if(!fingerprints.has(first)) fingerprints.set(first,digest)
+        equal(digest,fingerprints.get(first))
+        equal(meal(runner.stateAt(4),[first===sale?30:0,local?30:0],m5),[0,local?2:0])
+        equal([H.stores,H.stock,K.stores,K.stock],[first===sale||first===road?129:143,0,local?87:sent?111:99,local?2:0])
+        if(sent || first===gift) {
+          assert.ok(brief.includes("less than a season's pay of your troops, works and servants (1 mina 47 shekels)"))
+          equal([H.stock,priceForTen(H.price),K.stock,priceForTen(K.price)],[0,40,local?2:0,40])
+          previousMarkets = [H.stores,H.purse,K.stores,K.purse]
+        }
+        if(sent) {
+          const out = one(state.caravans)
+          equal([out.route,out.grain,out.pay,out.gold],[route,first.amount,cost,0])
+          const arrival = first===road ? arriving : "Your caravan reached Kizzuwatna, put 12 measures into the stores."
+          const departure = "A caravan of "+first.amount+" measures of grain set out from Hattusa for Kizzuwatna, by Tuwanuwa."
+          equal(receipts(v.inbox,5),[departure,arrival])
+          assert.ok(inbox.includes(departure) && !inbox.includes(arrival) && !brief.includes(arrival))
+          if(first===road) {
+            const back = one(s.caravans), known = one(v.caravans)
+            equal([known.at,known.grain,known.gold,known.returning,known.reported],[k,13,0,true,null])
+            equal([back.grain,back.pay,back.gold,back.bill,new TurnEngine(s).caravanPay(back)],[13,0,0,null,2])
+            // Ask the validator, never add this to the submitted orders.
+            const check = new OrderValidator(s).validate(host,newTurnSubmission({orders:[send(k,2)]}))
+            assert.match(one(check.rejected).reason,/within the season's reach/)
+          } else equal([s.caravans,v.caravans],[[],[]])
+        }
+        if(first===gift) assert.ok(inbox.includes(kNote))
+      } else {
+        if(sent || first===gift) {
+          const [hs,hp,ks,kp] = previousMarkets
+          equal(market(state,h),[hs-(followed?30:0),followed?30:0,hp-(followed?80:0)])
+          equal(market(state,k),[ks-(extra?30:0),(local?2:0)+(extra?30:0),kp])
+        }
+        const placed = [followed?30:0,(local?2:0)+(extra?30:0)]
+        const notes = [[followed?hNote:"",extra?kNote:""].filter(Boolean).join(" ")].filter(Boolean)
+        equal(stock(s),meal(runner.stateAt(5),placed,m6))
+        equal(stock(s),[0,extra?(local?4:2):0])
+        equal(receipts(inboxOf(state,host),6),notes)
+        equal(receipts(v.inbox,6),first===road?[...notes,stranded]:notes)
+        assert.ok(notes.every(note=>inbox.includes(note)))
+        assert.ok(!inbox.includes(stranded) && !brief.includes(stranded))
+        equal(s.caravans,[])
+        if(first===road) {
+          assert.ok(receipts(inboxOf(state,host),5).includes(arriving) && !inbox.includes(arriving))
+          equal([one(state.caravans).grain,one(state.caravans).pay],[13,0])
+        }
+      }
+      for(const o of add) choose(state,draft,o)
+      const panel = render(OrdersPanel,{state,draft})
+      assert.ok(panel.includes("Treasury "+shekels(gold)+" · gold in since your last orders "+shekels(income)+" · troops' pay 58 shekels"))
+      if(t===4) {
+        assert.ok(panel.includes("Hattusa (stores about 140 of 162; 0 in its market at 40 shekels for ten measures"))
+        assert.ok(panel.includes("Kizzuwatna (stores about 99 of 111; 0 in its market at 40 shekels for ten measures"))
+      }
+      if(t===5 && first===gift) assert.ok(panel.includes("Kizzuwatna (stores about 87 of 111; 2 in its market"))
+      if(t===5 && sent) assert.ok(panel.includes("Kizzuwatna (stores about 110 of 111; 0 in its market"))
+      if(add.includes(gift)) assert.ok(panel.includes("hand 30 measures of grain to the town of Kizzuwatna Remove"))
+      if(add.includes(sale)) {
+        equal(priceForTen(H.price),40)
+        equal(sellAlongCurve(H.stock,H.need,H.purse,30),{taken:30,paid:80})
+        assert.ok(panel.includes("sell 30 measures of grain from the stores of Hattusa Remove"))
+      }
+    }
+    const sub = {...draft.build(),stayAwake:true}
+    const units = mine(v).map(u=>t===3 && u.province==="sapinuwa"?disband(u.province,true):hold(u.province))
+    equal(sub.orders,[...units,...add])
+    seat.submitOrders(sub)
+  })
+  for(let t=1;t<=6;t++) {
+    await runner.playTurn()
+    equal(runner.errors,[])
+  }
+  equal(rounds,[1,2])
+  equal(orders,Array.from({length:6},(_,i)=>[host,"Mitanni",sender].map(p=>[i+1,p])).flat())
+  if(first===road) {
+    assert.ok(receipts(inboxOf(s,host),6).includes(stranded))
+    assert.ok(!render(InboxPanel,{state:s,power:host}).includes(stranded))
+    assert.ok(inboxOf(s,host).some(i=>i.turn===7))
+  }
+  const name = o=>o===sale?"sell H":o===gift?"feed K":o===kSale?"sell K":o===road?"road 30":o===light?"road 15":"hold"
+  console.log(name(first),next.map(name).join("+")||"hold",t5gold,m5.join("/"),m6.join("/"),paid,end)
+}
+
+for(const first of [null,sale,gift,kSale,road]) await trial(first,[])
+for(const first of [gift,road]) {
+  await trial(first,[sale])
+  if(first===road) await trial(first,[gift])
+  await trial(first,[gift,sale])
+}
+await trial(light,[gift,sale])
