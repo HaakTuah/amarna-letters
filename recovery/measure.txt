@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseConfig, standing, survey } from './core/scripts/shape.mjs';
+import { systemOf } from './core/scripts/shape-survey.mjs';
+import { cycles, CODE } from './core/scripts/code-shape.mjs';
+import { extname } from 'node:path';
+import { reading } from './core/scripts/shape-readers.mjs';
+import { fileOf } from './core/scripts/shape-baseline.mjs';
+
+const read = file => readFileSync(file,'utf8');
+const installed = parseConfig(read('checks/shape.json')), candidate = parseConfig(read(3));
+const { texts, tests, missing } = standing(installed), tool = 'scripts/audit.mjs';
+assert.equal(missing, null);
+assert(!Object.hasOwn(texts, tool));
+assert.deepEqual(candidate.code, installed.code);
+assert.deepEqual(candidate.tests, installed.tests);
+const extra = { ...texts, [tool]: read(4) };
+const systems = candidate.systems, owner = path => systemOf(candidate,path);
+const count = (items,key) => Object.fromEntries([...Map.groupBy(items,key)].map(([k,v])=>[k,v.length]));
+const directions = new Map(Object.entries(systems).map(([name,s])=>[name,new Set(s.uses)]));
+console.log('uses', [...directions.values()].reduce((n,s)=>n+s.size,0), cycles(directions));
+for (const config of [installed,candidate]) {
+  const [before,after] = [texts,extra].map(input=>survey(input,config,tests));
+  const pairs = result => new Set([...result.reach].flatMap(([a,bs])=>[...bs].map(b=>a+' -> '+b)));
+  assert.deepEqual(pairs(before), pairs(after));
+  assert.deepEqual(before.entries,after.entries);
+  assert.deepEqual(after.unsure.difference(before.unsure),new Set([tool]));
+  console.log('survey',before.read,after.read, pairs(after).size, before.unsure.size,after.unsure.size);
+  console.log(count(after.entries.values(),e=>e.kind));
+  const files = [...after.readers.keys()];
+  console.log('helper extensions', files.filter(f=>CODE.includes(extname(f))).length, 'production',files.filter(f=>/^src\/[^/]+\/src\/.*\.tsx?$/.test(f)).length,'test files',files.filter(f=>tests.has(f)).length);
+  if (config === installed) {
+    const zone = f => /^src\/[^/]+\/src\/.*\.tsx?$/.test(f) ? 'production' : tests.has(f) ? 'tests' : f.startsWith('src/') ? 'other src' : f===tool ? 'audit' : 'other';
+    for (const [scope,group] of Map.groupBy(files,zone)) {
+      const records = group.map(f=>reading(f,extra[f]));
+      const listed = Object.keys(JSON.parse(read(installed.baseline)).listed).filter(k=>zone(fileOf(k))===scope);
+      console.log(scope, group.length,listed.length,scope==='tests'?0:records.flatMap(r=>r.functions).length,records.flatMap(r=>r.imports).length);
+    }
+    continue;
+  }
+  const graph = new Map(Object.keys(systems).map(name=>[name,new Set()]));
+  const direction = edge=>edge.split(' -> ').map(owner).join(' -> ');
+  for (const [a,targets] of after.reach) for (const b of targets) if (owner(a)!==owner(b)) graph.get(owner(a)).add(owner(b));
+  console.log('observed directions', [...graph.values()].reduce((n,s)=>n+s.size,0), cycles(graph));
+  for (const [a,targets] of graph) if (!targets.isSubsetOf(directions.get(a))) console.log('undeclared',a,targets.difference(directions.get(a)));
+  const edges = [...after.entries.keys()].filter(k=>k.startsWith('cycle: ')).map(k=>k.slice(7));
+  console.log('cycle edges',count(edges,direction));
+  const allowed = (a,b) => a!==b && (owner(a)===owner(b) || directions.get(owner(a)).has(owner(b)) && (!systems[owner(b)].entrance || systems[owner(b)].entrance===b));
+  const outgoing = files.filter(f=>allowed(tool,f)), incoming = files.filter(f=>allowed(f,tool));
+  console.log('outgoing',count(outgoing,owner),'incoming',count(incoming,owner));
+  console.log('permitted',files.reduce((n,a)=>n+files.filter(b=>allowed(a,b)).length,0));
+}
