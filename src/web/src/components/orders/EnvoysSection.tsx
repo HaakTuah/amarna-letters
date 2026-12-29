@@ -5,14 +5,21 @@ import {
 import { player } from "../../audio/player.ts";
 import { powerName, provinceName, shekels } from "../../ui/format.ts";
 import { ClauseEditor } from "../ClauseEditor.tsx";
-import { num } from "./form.ts";
+import { useAmount } from "./use-amount.ts";
 import type { OrdersContext } from "./use-orders.ts";
+
+function useEnvoyAmounts({ f, set }: OrdersContext) {
+  const gold = useAmount(f.gold, (gold) => set({ gold }));
+  const purity = useAmount(f.purity, (purity) => set({ purity }), 10, 100);
+  const sealGold = useAmount(f.sealGold, (sealGold) => set({ sealGold }));
+  return { gold, purity, sealGold };
+}
 
 /** The orders panel's Envoys. */
 export function EnvoysSection({ c }: { c: OrdersContext }) {
   const { state, v, f, set, structured, ready, reserved, others, mine, price, addDispatch, toggle, g, greetingText } = c;
+  const amounts = useEnvoyAmounts(c);
   return (
-    <>
     <div className="section">
       <h3>Envoys</h3>
       {ready.length === 0 ? (
@@ -21,7 +28,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
         <>
           <div className="field">
             <span>Envoy</span>
-            <select value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
+            <select disabled={others.length === 0} value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
               <option value="">— choose —</option>
               {ready
                 .filter((c) => !reserved.has(c.id))
@@ -72,7 +79,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                     ? "Your letter, in clauses (structured press: kings write only these, and the envoy recites them)"
                     : "The letter's clauses (kings who read only clauses read these; optional beside your words)"}
                 </span>
-                <ClauseEditor clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
+                <ClauseEditor draft={c.draft.fields.letterClause} clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
               </div>
               {!structured && (
               <div className="field">
@@ -96,10 +103,10 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               </div>
               <div className="row">
                 <label>
-                  Gold <input type="number" inputMode="numeric" min="0" value={f.gold} onChange={(e) => set({ gold: num(e.target.value) })} /> shekels
+                  Gold <input inputMode="numeric" {...amounts.gold} /> shekels
                 </label>
                 <label title="Below 100% the gold is debased: the receiver sees only its weight until they pay for an assay">
-                  of purity <input type="number" inputMode="numeric" min="10" max="100" value={f.purity} onChange={(e) => set({ purity: num(e.target.value) })} /> %
+                  of purity <input inputMode="numeric" {...amounts.purity} /> %
                 </label>
                 <label title={`An inventory costs the scribe ${shekels(price("inventoryFee"))}; without one nobody can check what arrived`}>
                   <input type="checkbox" checked={f.noInventory} disabled={f.gold <= 0} onChange={(e) => set({ noInventory: e.target.checked })} /> no inventory
@@ -116,7 +123,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                   </label>
                   {f.seal && (
                     <label>
-                      gold he may give <input type="number" inputMode="numeric" min="0" value={f.sealGold} onChange={(e) => set({ sealGold: num(e.target.value) })} style={{ width: "5em" }} />
+                      gold he may give <input inputMode="numeric" {...amounts.sealGold} style={{ width: "5em" }} />
                     </label>
                   )}
                 </div>
@@ -139,7 +146,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               <div className="field" style={{ marginTop: ".4rem" }}>
                 <span>A tablet for both kings to seal (optional, {shekels(price("tabletFee"))} for the scribe)</span>
                 {!structured && <textarea maxLength={1200} value={f.tabletText} onChange={(e) => set({ tabletText: e.target.value })} placeholder="By Shamash: ..." />}
-                <ClauseEditor clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
+                <ClauseEditor draft={c.draft.fields.tabletClause} clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
                 <label>
                   <input type="checkbox" checked={f.oath} onChange={(e) => set({ oath: e.target.checked })} /> a sworn alliance
                   {state.config.sharedVictory ? " (counts for a shared victory)" : ""}
@@ -179,6 +186,5 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
         </>
       )}
     </div>
-    </>
   );
 }

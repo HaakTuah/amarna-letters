@@ -1,5 +1,10 @@
 import {
+  type AnswerBrings,
   type Clause,
+  type Engage,
+  type MandateTask,
+  type SeatView,
+  type Withdraw,
   AllPowers,
   WorldMap,
   newGreetingOptions,
@@ -8,6 +13,7 @@ import {
   type Power,
   type UnitKind,
 } from "@amarna/engine";
+import { clauseDraft } from "../../ui/audience-draft.ts";
 
 /** The map of the game in play, read when used (item 18b: a setup plays on part of it). */
 export const map = (): WorldMap => WorldMap.default;
@@ -77,6 +83,7 @@ export interface Form {
   /** The owner's answers to item 11a: the errand of a job offered (envoy or spy, and where), and the standing order to pay the rest when it is done. */
   errandWhat: "envoy" | "spy" | "stay" | "ride";
   errandWhere: string;
+  rideTo: string;
   payOnDone: boolean;
   oath: boolean;
   /** The tablet marked as a vassal treaty (item 11+): who it names the vassal, the writer or the reader; "" for none. */
@@ -110,7 +117,27 @@ export interface Form {
   stOrders: Order[];
 }
 
-export function newForm(me: Power): Form {
+function jobFields(court: Power) {
+  // A ride names a province. Changing jobs must never put that province in the court menu.
+  return { term: 6, errandWhat: "envoy" as const, errandWhere: court, rideTo: "", payOnDone: true };
+}
+
+export const spyProvinces = () => [...map().landProvinces].sort((a, b) => a.name.localeCompare(b.name));
+
+// Use the same list as the menu. A missing select value would show the first option but send a different court.
+function recipients(others: readonly Power[], first: Power, heldAt: Power | null) {
+  const prefer = (p: Power): string => others.includes(p) ? p : others[0] ?? "";
+  const sendTo = prefer("Hatti");
+  return {
+    cedeTo: prefer("Egypt"),
+    giftTo: prefer("Egypt"),
+    sendTo,
+    spyAt: sendTo || "@" + spyProvinces()[0].id,
+    writeTo: first === heldAt ? AllPowers.find((p) => p !== heldAt)! : first,
+  };
+}
+
+export function newForm(me: Power, others = AllPowers.filter((p) => p !== me), heldAt: Power | null = null): Form {
   const first = AllPowers.find((p) => p !== me)!;
   const other = (p: Power): Power => (p === me ? first : p);
   return {
@@ -145,11 +172,9 @@ export function newForm(me: Power): Form {
     sallyCity: "",
     sallyFrom: "",
     cedeWhat: "",
-    cedeTo: other("Egypt"),
+    ...recipients(others, first, heldAt),
     giftUnit: "",
-    giftTo: other("Egypt"),
     envoy: "",
-    sendTo: other("Hatti"),
     letter: "",
     clauses: [],
     tabletClauses: [],
@@ -167,10 +192,7 @@ export function newForm(me: Power): Form {
     checkSpend: 30,
     authSpend: 40,
     ransom: 80,
-    term: 6,
-    errandWhat: "envoy",
-    errandWhere: other("Hatti"),
-    payOnDone: true,
+    ...jobFields(other("Hatti")),
     oath: false,
     vassal: "",
     g: newGreetingOptions(),
@@ -178,12 +200,10 @@ export function newForm(me: Power): Form {
     wages: {},
     checkWho: "",
     spyWho: "",
-    spyAt: other("Hatti"),
     poisonText: "",
     questionSpend: 40,
     giftGold: 20,
     handTo: first,
-    writeTo: first,
     writeText: "",
     releaseWords: "",
     forgeWho: "",
@@ -197,5 +217,33 @@ export function newForm(me: Power): Form {
     stTarget: "",
     stTo: "",
     stOrders: [],
+  };
+}
+
+/** Unfinished inputs for a single orders request. Only the player’s explicit actions create orders. */
+export function orderFields(view: SeatView) {
+  const others = AllPowers.filter((p) => p !== view.power && !view.fallen.includes(p));
+  return {
+    others,
+    form: newForm(view.power, others, view.heldAt),
+    letterClause: clauseDraft(view.turn),
+    tabletClause: clauseDraft(view.turn),
+    price: {} as Record<string, string>,
+    answer: {
+      from: "" as Power | "", brings: "Words" as AnswerBrings, minGold: 20, seal: false, goldBack: 0, say: "",
+    },
+    command: {
+      courtTo: "",
+      grant: {} as Record<string, string>,
+      m: {
+        unit: "", task: "guard" as MandateTask, target: "", power: "",
+        engage: "advantage" as Engage, withdraw: "outnumbered" as Withdraw, until: 0,
+      },
+      gov: { province: "", person: "", levies: 1 },
+      king: { person: "", tribute: "", price: "", land: "" },
+      food: {} as Record<string, number>,
+      // A player may enter a fee to hire the band or pay it to leave.
+      bandFee: {} as Record<string, number>,
+    },
   };
 }

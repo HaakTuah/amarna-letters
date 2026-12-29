@@ -14,10 +14,11 @@ export function arrivalId(kind: WaitLine["kind"], index: number): string {
 export function destination(line: WaitLine): Destination {
   const { kind, index, at } = line;
   const tab = kind === "News" ? "inbox" : kind === "Audience" ? "audience" : "orders";
+  if (kind === "Unheard") return { tab, at, section: "orders-hire" };
   return { tab, at, section: kind === "Threat" ? "orders-troops" : arrivalId(kind, index) };
 }
 
-/** Only the views from the current decision belong on the bar, never its unfinished draft. */
+/** Only the views from the current decision determine what waits. The draft has its own count. */
 export type WaitingView = { view: SeatView } | { view: AudienceView; court: SeatView };
 
 /** Both kinds of request have their own up-to-date inbox for the ruler. */

@@ -1,7 +1,8 @@
 // #1079: looking back or leaving Play must neither lose the draft nor give it to another seat or question.
 import {
-  AudienceViewSchema, HostReplySchema, SeatViewSchema, TurnSubmissionSchema, WorldMap, clause, deserialize, hold, move, newAudienceView,
-  newGameState, newSeatView, newTabletView, newUnitView, sell, serialize, support, type HostReply, type Power, type TurnSubmission,
+  AllPowers, AudienceViewSchema, HostReplySchema, SeatViewSchema, TurnSubmissionSchema, WorldMap, clause, deserialize, hold, move, newAudienceView,
+  expel, govern, newGovernorView, newSiegeView, writeLetter,
+  forge, newCharacterView, newGameState, newHeldLetterView, newProvinceEconomyView, newSeatView, newTabletView, newUnitView, sell, serialize, support, type HostReply, type Power, type TurnSubmission,
 } from "@amarna/engine";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,6 +11,12 @@ import { AudiencePanel } from "../src/components/AudiencePanel.tsx";
 import { ClauseEditor } from "../src/components/ClauseEditor.tsx";
 import { GameMap } from "../src/components/GameMap.tsx";
 import { OrdersPanel } from "../src/components/OrdersPanel.tsx";
+import { StandingAnswersPanel } from "../src/components/StandingAnswersPanel.tsx";
+import { CommandSection } from "../src/components/orders/CommandSection.tsx";
+import { CourtSection } from "../src/components/orders/CourtSection.tsx";
+import { EnvoysSection } from "../src/components/orders/EnvoysSection.tsx";
+import { LettersSection } from "../src/components/orders/LettersSection.tsx";
+import { TreasurySection } from "../src/components/orders/TreasurySection.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
 import { TroopsSection } from "../src/components/orders/TroopsSection.tsx";
 import { SeasonBrief } from "../src/components/SeasonBrief.tsx";
@@ -104,7 +111,9 @@ test("A pending move, added sale, selection and note survive a fresh page and a 
   expect(find(now, GameMap).props.input).toMatchObject({ selected: "hattusa", arrows: draft.arrows(), targets: draft.targets() });
   const restored = find(now, OrdersPanel);
   expect(restored.props.draft.notes).toBe("cedar");
-  find(now, SealBar).props.submit(false);
+  const bar = find(now, SealBar);
+  expect(renderToStaticMarkup(createElement(SealBar, bar.props))).toContain("Show 2 queued orders · 1 unit · 1 other");
+  bar.props.submit(false);
   expect(sent).toHaveLength(1);
   const message = sent[0];
   if (message.type !== "orders") throw new Error("Expected orders");
@@ -125,6 +134,8 @@ test("Two humans on the same turn see their own editor, brief and map, and can r
   expect(s.pendingOrders).toBe(s.asks[1].orders);
   const bar = find(page, SealBar);
   expect(bar.props.ask).toBe(s.pendingOrders);
+  expect(bar.props.draft).toBe(arwad.props.draft);
+  expect(bar.key).not.toBe(find(page, SeasonBrief).key);
   expect(renderToStaticMarkup(createElement(SealBar, bar.props))).toContain("Seal sends Arwad’s orders and ends your turn.");
   expect(arwad.props.draft.view.power).toBe("Arwad");
   expect(arwad.props.draft.notes).toBe("");
@@ -523,4 +534,364 @@ test("The season and inbox start at their own headings even when no decision is 
   const inbox = scrollBody("Inbox");
   expect(inbox).not.toBe(season);
   expect(scrollBody("Inbox")).toBe(inbox);
+});
+
+function unfinished() {
+  const view = newSeatView({
+    power: "Hatti", turn: 2, courtAt: "hattusa",
+    provinces: ["hattusa", "nesa", "tuwanuwa"].map((province) => newProvinceEconomyView({ province })),
+    court: ["first", "second"].map((id) => newCharacterView({ id, name: id, ready: true })),
+    lettersHeld: [newHeldLetterView({ province: "nesa", claimant: "Egypt", written: 1 })],
+  });
+  for (const id of ["nesa", "tuwanuwa"]) {
+    view.owner.set(id, "Hatti");
+    view.ownerAsOf.set(id, 0);
+  }
+  const ask = { ...orders("Hatti"), orders: serialize(SeatViewSchema, view) };
+  update([ask]);
+  return ask;
+}
+function controls() {
+  const { props } = editor();
+  return find(visit(() => OrdersPanel(props)), TreasurySection).props.c;
+}
+
+test("Only an added sale goes with the note when a second amount is left in the form", () => {
+  const ask = unfinished();
+  const c = controls();
+  c.add(sell("nesa", 1));
+  c.draft.notes = "cedar";
+  c.set({ grainAt: "nesa", grainAmount: "3" });
+  s.showTurn(0);
+  update([ask]);
+  expect(visit().some((x) => x.type === OrdersPanel)).toBe(false);
+  s.showTurn(null);
+  const back = controls();
+  expect.soft(back.f).toMatchObject({ grainAt: "nesa", grainAmount: "3" });
+  expect(sent).toEqual([]);
+  editor().submit(false);
+  const m = sent[0];
+  if (m.type !== "orders") throw new Error("Expected orders");
+  expect(deserialize<TurnSubmission>(TurnSubmissionSchema, m.json)).toMatchObject({ notes: "cedar", orders: [sell("nesa", 1)] });
+});
+
+test("A command, held letter price and standing answer stay with this seat and this request only", () => {
+  const ask = unfinished();
+  const both = [ask, orders("Arwad", 2, 2)];
+  update(both);
+  function inputs() {
+    const c = controls();
+    const command = visit(() => CommandSection({ c }));
+    const letters = visit(() => LettersSection({ c }));
+    const standing = visit(() => StandingAnswersPanel(c));
+    return [fields(command, "select")[0], fields(letters, "input")[0], fields(standing, "input").at(-1)!];
+  }
+  const [to, price, words] = inputs();
+  change(to, "nesa");
+  change(price, "77");
+  change(words, "Dawn");
+  s.setViewAs("Arwad");
+  expect(controls().draft.build()).toMatchObject({ orders: [hold("hattusa")], answers: [] });
+  s.setViewAs("Hatti");
+  expect(controls().draft.build()).toMatchObject({ orders: [], answers: [] });
+  expect.soft(inputs().map((x) => x.props.value)).toEqual(["nesa", "77", "Dawn"]);
+  update([]);
+  update(both);
+  expect(inputs().map((x) => x.props.value)).toEqual(["", "60", ""]);
+});
+
+function envoyForm() {
+  const c = controls();
+  return visit(() => EnvoysSection({ c }));
+}
+
+test("An unsent letter and tablet retain both clause pickers independently, with only added clauses dispatched", () => {
+  unfinished();
+  change(fields(envoyForm(), "select")[0], "first");
+  const form = envoyForm();
+  const picker = (i: number) => {
+    const props = clauses(envoyForm())[i].props;
+    return fields(visit(() => ClauseEditor(props)), "select")[0];
+  };
+  expect(fields(form, "select")[0].props.value).toBe("first");
+  const [letter, tablet] = fields(form, "textarea");
+  change(letter, " At dawn ");
+  change(tablet, " At dusk ");
+  clauses(form)[0].props.onChange([clause("peace")]);
+  clauses(form)[1].props.onChange([clause("alliance")]);
+  change(picker(0), "askGold");
+  change(picker(1), "tribute");
+  expect(fields(envoyForm(), "textarea").map((x) => x.props.value)).toEqual([" At dawn ", " At dusk "]);
+  expect([picker(0).props.value, picker(1).props.value]).toEqual(["askGold", "tribute"]);
+  const c = controls();
+  expect(c.draft.build().orders).toEqual([]);
+  c.addDispatch();
+  expect(controls().draft.build().orders).toMatchObject([{
+    type: "dispatch", envoy: "first", letter: "At dawn", clauses: [clause("peace")],
+    proposal: { text: "At dusk", clauses: [clause("alliance")] },
+  }]);
+  change(fields(envoyForm(), "select")[0], "second");
+  expect(fields(envoyForm(), "textarea").map((x) => x.props.value)).toEqual(["", ""]);
+  expect([picker(0).props.value, picker(1).props.value]).toEqual(["wellWishes", "wellWishes"]);
+  expect(c.draft.build().orders).toHaveLength(1);
+});
+
+test("Reserving a forger clears that choice in all three menus without losing the unfinished letter", () => {
+  unfinished();
+  const c = controls();
+  c.set({ envoy: "first", spyWho: "first", forgeWho: "first", letter: "At dusk" });
+  const order = forge("first", "seal", ["Egypt"]);
+  c.add(order);
+  const back = controls();
+  expect.soft(back.f).toMatchObject({ envoy: "", spyWho: "", forgeWho: "", letter: "At dusk" });
+  expect(fields(envoyForm(), "textarea")).toHaveLength(0);
+  c.add(order);
+  expect(back.draft.build().orders).toEqual([order]);
+});
+
+test("A destination survives a valid change of caravan origin but cannot become its own origin", () => {
+  unfinished();
+  controls().set({ grainAction: "caravan", grainTo: "nesa", grainAmount: "3" });
+  function origin(value: string) {
+    const c = controls();
+    const tree = visit(() => TreasurySection({ c }));
+    const menus = fields(tree, "select");
+    const i = menus.findIndex((e) => e.props.value === "caravan");
+    expect(i).toBeGreaterThanOrEqual(0);
+    change(menus[i + 1], value);
+    return controls().f.grainTo;
+  }
+  expect.soft(origin("hattusa")).toBe("nesa");
+  expect(origin("nesa")).toBe("");
+  expect(controls().draft.build().orders).toEqual([]);
+});
+
+test("Showing credentials without the seal leaves hidden grant limits out of the letter", () => {
+  unfinished();
+  controls().set({ envoy: "first", letter: "Dawn", showCredentials: true, seal: true, sealGold: 8, sealCede: ["nesa"], sealOpen: ["nesa"] });
+  controls().set({ seal: false });
+  const c = controls();
+  expect(c.f.sealGold).toBe(8);
+  c.addDispatch();
+  expect(c.draft.build().orders).toMatchObject([{ authority: { show: true, seal: false, maxGold: 0, cede: [], open: [] } }]);
+  controls().set({ envoy: "second", letter: "Dusk", seal: true, sealGold: 8, sealOpen: ["nesa"] });
+  controls().addDispatch();
+  expect(c.draft.build().orders[1]).toMatchObject({ authority: { seal: true, maxGold: 8, open: ["nesa"] } });
+});
+
+test("A ship cannot keep the hidden destination when its origin changes to that port", () => {
+  const view = newSeatView({
+    power: "Hatti", turn: 2,
+    provinces: [newProvinceEconomyView({ province: "ugarit" })],
+    units: [newUnitView({ province: "ugaritwaters", kind: "Fleet", power: "Hatti" })],
+  });
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  controls().set({ tradeAction: "shipDeliver", tradeTo: "ugarit", tradeGrain: "3" });
+  const c = controls();
+  const menus = fields(visit(() => TreasurySection({ c })), "select");
+  const i = menus.findIndex((e) => e.props.value === "shipDeliver");
+  expect(i).toBeGreaterThanOrEqual(0);
+  expect(menus[i + 2].props.value).toBe("ugarit");
+  change(menus[i + 1], "ugarit");
+  expect(controls().f).toMatchObject({ tradeFrom: "ugarit", tradeTo: "", tradeGrain: "3" });
+});
+
+test("A rider's province cannot replace the court of an envoy or spy", () => {
+  unfinished();
+  controls().set({ errandWhat: "ride", errandWhere: "Egypt" });
+  const c = controls();
+  const menus = fields(visit(() => CourtSection({ c })), "select");
+  const i = menus.findIndex((e) => e.props.value === "ride");
+  expect(i).toBeGreaterThanOrEqual(0);
+  change(menus[i + 1], "tuwanuwa");
+  change(menus[i], "spy");
+  expect(controls().f).toMatchObject({ errandWhat: "spy", errandWhere: "Egypt" });
+  controls().set({ errandWhat: "ride" });
+  const back = controls();
+  expect(fields(visit(() => CourtSection({ c: back })), "select")[i + 1].props.value).toBe("tuwanuwa");
+});
+
+test("The season brief keeps its place only for the same seat's continuous request", () => {
+  const brief = () => find(visit(), SeasonBrief).key;
+  const both = [orders("Hatti"), orders("Arwad", 2, 2)];
+  update(both);
+  const first = brief();
+  controls().set({ grainAmount: "3" });
+  update(both);
+  expect(brief()).toBe(first);
+  s.setViewAs("Arwad");
+  const second = brief();
+  expect.soft(second).not.toBe(first);
+  s.setViewAs("Hatti");
+  expect(brief()).toBe(first);
+  update([orders("Hatti", 2, 3)]);
+  expect(brief()).not.toBe(first);
+});
+
+function orderRow(section: typeof TreasurySection, label: string) {
+  const c = controls();
+  const tree = visit(() => section({ c }));
+  const row = tree.find((e) => e.type === "div" && (e.props as { className?: string }).className === "row" &&
+    elements(e).some((x) => (x.type === "option" || x.type === "button") && (x.props as { children: string }).children === label));
+  if (!row) throw new Error("No order row for " + label);
+  const children = elements(row);
+  const button = children.find((e) => e.type === "button") as ReactElement<{ disabled?: boolean; onClick: () => void }>;
+  return {
+    menus: fields(children, "select"), inputs: fields(children, "input"),
+    disabled: button.props.disabled,
+    click: () => { if (!button.props.disabled) button.props.onClick(); },
+  };
+}
+
+test("Changing the people order keeps a valid place but clears one missing from the new menu", () => {
+  const view = newSeatView({
+    power: "Hatti", turn: 2, sieges: [newSiegeView({ province: "nesa" })],
+    provinces: ["nesa", "hattusa"].map((province) => newProvinceEconomyView({ province, loose: 30 })),
+  });
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  const people = () => orderRow(TreasurySection, "Settle the loose men");
+  change(people().menus[1], "hattusa");
+  change(people().menus[0], "expel");
+  change(people().inputs[0], "5");
+  s.showTurn(0);
+  s.showTurn(null);
+  expect.soft(people().menus[1].props.value).toBe("");
+  expect.soft(people().disabled).toBe(true);
+  people().click();
+  expect.soft(controls().draft.other).toEqual([]);
+  change(people().menus[0], "welcome");
+  change(people().menus[1], "nesa");
+  change(people().menus[0], "expel");
+  expect(people().menus[1].props.value).toBe("nesa");
+  expect(people().inputs[0].props.value).toBe("5");
+  people().click();
+  expect(controls().draft.other).toEqual([expel("nesa", 5)]);
+});
+
+test("A governor from his seat remains eligible only next to a holding, unlike a court appointee", () => {
+  const view = newSeatView({
+    power: "Hatti", turn: 2, courtAt: "hattusa",
+    governors: [newGovernorView({ province: "hattusa", seat: "hattusa", character: "governor" })],
+    court: [newCharacterView({ id: "ready", ready: true })],
+  });
+  for (const id of ["hattusa", "nesa", "ugarit"]) view.owner.set(id, "Hatti");
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  const governorship = () => orderRow(CommandSection, "Grant the governorship");
+  change(governorship().menus[1], "governor");
+  change(governorship().menus[0], "nesa");
+  expect(governorship().menus[1].props.value).toBe("governor");
+  change(governorship().menus[0], "ugarit");
+  expect.soft(governorship().menus[1].props.value).toBe("");
+  expect.soft(governorship().disabled).toBe(true);
+  governorship().click();
+  expect.soft(controls().draft.other).toEqual([]);
+  change(governorship().menus[1], "ready");
+  change(governorship().menus[0], "nesa");
+  change(governorship().menus[0], "ugarit");
+  governorship().click();
+  expect(controls().draft.other).toEqual([govern("ugarit", "ready", 1)]);
+});
+
+function recipientMenus(fallen: Power[], heldAt: Power | null = null) {
+  const view = newSeatView({
+    power: "Arwad", turn: 2, fallen, heldAt, courtAt: "ugarit",
+    units: [newUnitView({ province: "ugarit", power: "Arwad" })],
+    court: ["envoy", "spy"].map((id) => newCharacterView({ id, name: id, ready: true })),
+  });
+  view.owner.set("ugarit", "Arwad");
+  update([{ ...orders("Arwad"), orders: serialize(SeatViewSchema, view) }]);
+  s.setViewAs("Arwad");
+  return {
+    cede: () => orderRow(TreasurySection, "Cede a province…"),
+    gift: () => orderRow(TreasurySection, "Give troops…"),
+    spy: () => orderRow(CourtSection, "Send a spy…"),
+  };
+}
+
+test.each([
+  { fallen: [] as Power[], envoy: "Hatti", gift: "Egypt" },
+  { fallen: ["Hatti", "Egypt"] as Power[], envoy: "Babylonia", gift: "Babylonia" },
+])("Orders go to the court shown when these powers have fallen: $fallen", ({ fallen, envoy, gift }) => {
+  const menu = recipientMenus(fallen);
+  change(fields(envoyForm(), "select")[0], "envoy");
+  change(fields(envoyForm(), "textarea")[0], "Dawn");
+  expect.soft(fields(envoyForm(), "select")[1].props.value).toBe(envoy);
+  controls().addDispatch();
+  change(menu.spy().menus[0], "spy");
+  expect.soft(menu.spy().menus[1].props.value).toBe(envoy);
+  menu.spy().click();
+  change(menu.cede().menus[0], "ugarit");
+  expect.soft(menu.cede().menus[1].props.value).toBe(gift);
+  menu.cede().click();
+  change(menu.gift().menus[0], "ugarit");
+  expect.soft(menu.gift().menus[1].props.value).toBe(gift);
+  menu.gift().click();
+  expect(controls().draft.other).toMatchObject([
+    { type: "dispatch", to: envoy }, { type: "spy", court: envoy }, { type: "cede", to: gift }, { type: "giftUnit", to: gift },
+  ]);
+});
+
+test("With no other court, only a visible province can receive the spy", () => {
+  const menu = recipientMenus(AllPowers.filter((p) => p !== "Arwad"));
+  change(menu.cede().menus[0], "ugarit");
+  change(menu.gift().menus[0], "ugarit");
+  expect.soft(menu.cede().disabled).toBe(true);
+  expect.soft(menu.gift().disabled).toBe(true);
+  const choice = fields(envoyForm(), "select")[0].props as { disabled?: boolean };
+  expect.soft(choice.disabled).toBe(true);
+  change(menu.spy().menus[0], "spy");
+  const place = fields(elements(menu.spy().menus[1]), "option")[0].props.value!;
+  expect.soft(menu.spy().menus[1].props.value).toBe(place);
+  menu.spy().click();
+  expect(controls().draft.other).toMatchObject([{ type: "spy", court: null, province: place.slice(1) }]);
+});
+
+test("A captive's letter defaults to a visible court other than his captor", () => {
+  recipientMenus([], "Egypt");
+  const write = () => orderRow(CourtSection, "Write to");
+  controls().set({ writeText: "Dawn" });
+  expect.soft(write().menus[0].props.value).toBe("Hatti");
+  write().click();
+  expect(controls().draft.other).toEqual([writeLetter("Hatti", "Dawn")]);
+});
+
+const numberFields = (tree: ReactElement[]) => fields(tree, "input").filter((x) => x.props.type === "number");
+
+test.each([
+  { typed: ["12", "57", "13"], shown: [12, 57, 13] },
+  { typed: ["10", "5", "-3"], shown: [10, 10, 0] },
+  { typed: ["-8", "110", "0"], shown: [0, 100, 0] },
+  { typed: ["", "", ""], shown: [0, 10, 0] },
+])("Envoy amounts $typed agree with the dispatch after leaving the form", ({ typed, shown }) => {
+  unfinished();
+  controls().set({ envoy: "first", letter: "Dawn", seal: true });
+  const amounts = numberFields(envoyForm());
+  typed.forEach((value, i) => change(amounts[i], value));
+  const visible = numberFields(envoyForm()).map((x) => x.props.value);
+  expect.soft(visible).toEqual(shown);
+  const c = controls();
+  expect(c.draft.other).toEqual([]);
+  c.addDispatch();
+  expect(c.draft.other).toMatchObject([{ gold: visible[0], purityPercent: visible[1], authority: { maxGold: visible[2] } }]);
+});
+
+test.each([
+  { typed: ["23", "45"], shown: [23, 45] },
+  { typed: ["0", "110"], shown: [1, 100] },
+  { typed: ["-3", "-3"], shown: [1, 0] },
+  { typed: ["", ""], shown: [1, 0] },
+])("Standing answer amounts $typed agree with the added answer after leaving the form", ({ typed, shown }) => {
+  unfinished();
+  const standing = () => {
+    const c = controls();
+    return visit(() => StandingAnswersPanel(c));
+  };
+  change(fields(standing(), "select")[1], "Gold");
+  const amounts = numberFields(standing());
+  typed.forEach((value, i) => change(amounts[i], value));
+  const visible = numberFields(standing()).map((x) => x.props.value);
+  expect.soft(visible).toEqual(shown);
+  expect(controls().draft.answers).toEqual([]);
+  answer(standing());
+  expect(controls().draft.answers).toMatchObject([{ minGold: visible[0], goldBack: visible[1] }]);
 });

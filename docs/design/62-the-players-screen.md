@@ -83,17 +83,26 @@ names whose orders the seal will send, using the active seat's display name. On 
 leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
 table the player switches to the seat whose answer is wanted before seeing its list.
 
+The separate **queued orders** button shows this season's complete unit orders beyond Hold and each entry in
+“This season's other orders”, including repeated entries. It opens that list for removal, or goes straight to a
+unit when only unit orders are queued. It disappears when the last one goes. A queued envoy still awaits the
+seal. The count leaves out standing orders, standing answers, council settings and private notes. This is the
+ruler's own draft, written after the request, so it adds nothing to what a seat is told.
+
 ### What counts
 
 `SealRecord` in `src/engine/src/rules/waiting.ts` compares the ruler's successive views. The opening positions
 establish what is already there. At orders the list runs in this order.
 
 1. Foreign armies newly seen in or next to the ruler's land, including entry from a known border.
-2. The ruler's own servants newly free at court, including returning envoys.
-3. New letters of declaration, letters held or offered.
-4. A unit's arrival or failed move, an ended mandate, support or convoy, when the unit is still known there
-   with no continuing march, mandate or scheduled order. The usual hold adds nothing.
-5. A letter delivered directly to the king in the inbox.
+2. Envoys reported at court whom nobody understands yet. Next opens the job offers so a ruler can look for
+   an interpreter to stay at court. There is no audience to answer until someone understands the envoy.
+3. The ruler's own servants newly free at court, including returning envoys.
+4. New letters of declaration, letters held or offered.
+5. A unit's arrival, failed move, spent order on a long road, ended command, support or convoy. A move that
+   made it partway must be repeated to keep its progress. A commander carrying out a mandate or a scheduled
+   order due now whose conditions hold keeps that unit off the list. The usual hold adds nothing.
+6. A letter delivered directly to the king in the inbox.
 
 The runner keeps track through sleep and rebuilds it by reading the recorded seasons when a saved game continues.
 The entry keeps the age of the change until the next seal, while the person, unit or letter still waits. A stand-in

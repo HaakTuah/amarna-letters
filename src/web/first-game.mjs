@@ -115,10 +115,36 @@ async function quiet(page, ruler) {
   assert.equal(await seal(page).getAttribute("aria-describedby"), await line.getAttribute("id"));
 }
 
+// Only Add puts the toll in the queue. Reach it from another tab, then remove it before sealing.
+async function checkQueue(page) {
+  const row = page.locator(".orders .row").filter({ has: page.getByText("Toll", { exact: true }) });
+  const queued = button(bar(page), "Show 1 queued order");
+  await row.locator("input").fill("5");
+  assert.equal(await queued.count(), 0);
+  await button(row, "Add").click();
+  assert(await page.locator(".panelbody").evaluate(el => el.scrollTop > 0));
+  await reachable(queued);
+  await quiet(page, "Egypt");
+  await tab(page, "Inbox").click();
+  await reachable(queued);
+  await queued.press("Enter");
+  const section = page.locator("#orders-other:focus");
+  await section.waitFor();
+  assert((await section.innerText()).includes("toll of 5%"));
+  const remove = button(section, "Remove");
+  await reachable(remove);
+  await page.keyboard.press("Tab");
+  await button(page.locator("#orders-other"), "Remove").and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Enter");
+  assert.equal(await queued.count(), 0);
+  await quiet(page, "Egypt");
+}
+
 // Egypt faces an envoy and a border incursion. Add two orders whose expiry should also be shown.
 async function orders(page, name) {
   await checkBar(page);
   await quiet(page, "Egypt");
+  await checkQueue(page);
   for (const [from, to] of [["Akhetaten", "Men-nefer"], ["Men-nefer", "Akhetaten"]]) {
     const unit = page.locator("#orders-troops .unitrow").filter({ hasText: "Army " + from }).locator("select");
     await unit.first().selectOption({ label: "Support" });
@@ -128,6 +154,7 @@ async function orders(page, name) {
   const body = page.locator(".panelbody");
   await body.locator(".orders button").last().scrollIntoViewIfNeeded();
   assert(await body.evaluate((el) => el.scrollTop > 0));
+  await reachable(button(bar(page), "Show 2 queued unit orders"));
   await checkBar(page);
   await tab(page, "Season").click();
   await checkBar(page);

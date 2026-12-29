@@ -21,6 +21,7 @@ import {
   type UnitKind,
   type UnitView,
 } from "@amarna/engine";
+import { orderFields } from "../components/orders/form.ts";
 import { provinceName } from "./format.ts";
 
 export interface UnitDraft {
@@ -36,6 +37,8 @@ export const byName = (a: string, b: string): number => provinceName(a).localeCo
 
 export class OrderDraft {
   readonly view: SeatView;
+  /** Unfinished controls never participate in build(). */
+  readonly fields;
   readonly units = new Map<string, UnitDraft>();
   readonly other: Order[] = [];
   /** New standing orders, which every seat may give (since the additions to the fix pass after item 4). */
@@ -52,6 +55,7 @@ export class OrderDraft {
 
   constructor(view: SeatView) {
     this.view = view;
+    this.fields = orderFields(view);
     for (const u of view.units.filter((u) => u.power === view.power)) this.units.set(u.province, newUnitDraft());
   }
 

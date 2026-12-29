@@ -30,12 +30,32 @@ import {
   sally,
   raze,
   type Power,
+  type SeatView,
   type UnitKind,
 } from "@amarna/engine";
 import { about, counted, powerName, provinceName, shekels, when } from "../../ui/format.ts";
 import { byName } from "../../ui/order-draft.ts";
 import { map } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
+
+// Changing origin removes that province from the destination menu.
+const destination = (from: string, to: string): string => from === to ? "" : to;
+
+const canTransfer = (what: string, to: string): boolean => what !== "" && to !== "";
+
+function peoplePlaces(v: SeatView, action: string): string[] {
+  return v.provinces.filter((x) => {
+    if (action === "deport") return map().get(x.province).home !== v.power;
+    if (action === "expel") return v.sieges.some((s) => s.province === x.province);
+    if (action === "returnRunaways") return x.runaways.size > 0;
+    return x.loose > 0;
+  }).map((x) => x.province);
+}
+
+function peopleOrder(v: SeatView, peopleAction: string, previous: string) {
+  const peopleAt = peoplePlaces(v, peopleAction).includes(previous) ? previous : "";
+  return { peopleAction, peopleAt, peopleTo: "" };
+}
 
 /** The orders panel's Treasury and land. */
 export function TreasurySection({ c }: { c: OrdersContext }) {
@@ -153,7 +173,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           <option value="census">Send scribes to count it</option>
           <option value="send">Send gold to its coffer (far provinces)</option>
         </select>
-        <select value={f.grainAt} onChange={(e) => set({ grainAt: e.target.value })}>
+        <select value={f.grainAt} onChange={(e) => set({ grainAt: e.target.value, grainTo: destination(e.target.value, f.grainTo) })}>
           <option value="">{f.grainAction === "caravan" ? "from…" : "at…"}</option>
           {v.provinces
             .map((x) => x.province)
@@ -220,7 +240,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
       </div>
       {/* People in a king's hands (item 10+b): settle the loose, deport, send runaways back, put the mouths out. */}
       <div className="row" style={{ marginTop: ".4rem" }}>
-        <select value={f.peopleAction} onChange={(e) => set({ peopleAction: e.target.value, peopleTo: "" })}>
+        <select value={f.peopleAction} onChange={(e) => set(peopleOrder(v, e.target.value, f.peopleAt))}>
           <option value="welcome">Settle the loose men</option>
           <option value="returnRunaways">Send runaways back</option>
           <option value="deport">Deport people</option>
@@ -228,9 +248,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
         </select>
         <select value={f.peopleAt} onChange={(e) => set({ peopleAt: e.target.value, peopleTo: "" })}>
           <option value="">{f.peopleAction === "deport" ? "from…" : "in…"}</option>
-          {v.provinces
-            .filter((x) => (f.peopleAction === "deport" ? map().get(x.province).home !== me : f.peopleAction === "expel" ? v.sieges.some((s) => s.province === x.province) : f.peopleAction === "returnRunaways" ? x.runaways.size > 0 : x.loose > 0))
-            .map((x) => x.province)
+          {peoplePlaces(v, f.peopleAction)
             .sort(byName)
             .map((id) => {
               const x = v.provinces.find((y) => y.province === id)!;
@@ -293,7 +311,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           <option value="shipTrade">Trade abroad by ship</option>
           <option value="shipDeliver">Ship grain to</option>
         </select>
-        <select value={f.tradeFrom} onChange={(e) => set({ tradeFrom: e.target.value })}>
+        <select value={f.tradeFrom} onChange={(e) => set({ tradeFrom: e.target.value, tradeTo: destination(e.target.value, f.tradeTo) })}>
           <option value="">from…</option>
           {v.provinces
             .map((x) => x.province)
@@ -442,7 +460,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
             </option>
           ))}
         </select>
-        <button className="small" disabled={f.cedeWhat === ""} onClick={() => add(cede(f.cedeWhat, f.cedeTo as Power))}>
+        <button className="small" disabled={!canTransfer(f.cedeWhat, f.cedeTo)} onClick={() => add(cede(f.cedeWhat, f.cedeTo as Power))}>
           Add
         </button>
       </div>
@@ -462,7 +480,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
             </option>
           ))}
         </select>
-        <button className="small" disabled={f.giftUnit === ""} onClick={() => add(giftUnit(f.giftUnit, f.giftTo as Power))}>
+        <button className="small" disabled={!canTransfer(f.giftUnit, f.giftTo)} onClick={() => add(giftUnit(f.giftUnit, f.giftTo as Power))}>
           Add
         </button>
       </div>

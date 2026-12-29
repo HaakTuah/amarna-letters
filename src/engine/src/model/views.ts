@@ -834,7 +834,7 @@ export const CouncilViewSchema: ObjSchema<CouncilView> = obj("CouncilView", (ini
 
 /** One thing that changed since the last seal. The index addresses the named list of this same view only. */
 export interface WaitLine {
-  kind: "Threat" | "Unit" | "Servant" | "Held" | "Offered" | "Declaration" | "News" | "Audience";
+  kind: "Threat" | "Unit" | "Servant" | "Held" | "Offered" | "Declaration" | "News" | "Unheard" | "Audience";
   at: string | null;
   index: number;
   text: string;

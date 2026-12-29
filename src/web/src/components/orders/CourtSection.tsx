@@ -37,7 +37,7 @@ import {
 import { dated, grantLine, heardIn, powerName, provinceName, shekels, when } from "../../ui/format.ts";
 import { byName } from "../../ui/order-draft.ts";
 import { Person } from "../Person.tsx";
-import { map, num } from "./form.ts";
+import { map, num, spyProvinces } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
 /** The orders panel's Court: servants, candidates, jobs and their fees, lenders and debts, inquiries and captives. */
@@ -46,7 +46,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
   // #601: the far provinces of yours a rider can bring the report of, and the job's errand and its words.
   // Its report two seasons old or more, as a ride can make fresher (the validator refuses the rest).
   const far = [...v.ownerAsOf.entries()].filter(([x, asOf]) => v.owner.getOrDefault(x, null) === me && v.turn - asOf >= 2 && !map().get(x).isSea).map(([x]) => x);
-  const rideTo = f.errandWhat === "ride" && !far.includes(f.errandWhere) ? (far[0] ?? "") : f.errandWhere;
+  const rideTo = far.includes(f.rideTo) ? f.rideTo : (far[0] ?? "");
   const errand = { what: f.errandWhat, where: f.errandWhat === "stay" ? me : f.errandWhat === "ride" ? rideTo : f.errandWhere, payOnDone: f.payOnDone };
   const errandLabel =
     f.errandWhat === "stay" ? "to stay at court" : f.errandWhat === "ride" ? `to ride for ${provinceName(rideTo)}'s report` : `${f.errandWhat} ${f.errandWhat === "envoy" ? "to" : "on"} ${powerName(f.errandWhere as Power)}`;
@@ -191,7 +191,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
             ))}
         </div>
       )}
-      <div className="row" style={{ marginTop: ".4rem", flexWrap: "wrap" }}>
+      <div id="orders-hire" className="row" style={{ marginTop: ".4rem", flexWrap: "wrap" }}>
         <label>
           A job offered:{" "}
           <select value={f.errandWhat} onChange={(e) => set({ errandWhat: e.target.value as "envoy" | "spy" | "stay" | "ride" })}>
@@ -201,7 +201,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
             {far.length > 0 && <option value="ride">ride this season for the report of</option>}
           </select>{" "}
           {f.errandWhat === "ride" && (
-            <select value={rideTo} onChange={(e) => set({ errandWhere: e.target.value })}>
+            <select value={rideTo} onChange={(e) => set({ rideTo: e.target.value })}>
               {far.map((x) => (
                 <option key={x} value={x}>
                   {provinceName(x)}
@@ -431,13 +431,11 @@ export function CourtSection({ c }: { c: OrdersContext }) {
               to the court of {powerName(p)}
             </option>
           ))}
-          {[...map().landProvinces]
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((p) => (
-              <option key={p.id} value={`@${p.id}`}>
-                to watch {provinceName(p.id)}
-              </option>
-            ))}
+          {spyProvinces().map((p) => (
+            <option key={p.id} value={`@${p.id}`}>
+              to watch {provinceName(p.id)}
+            </option>
+          ))}
         </select>
         <button className="small" disabled={f.spyWho === ""} onClick={addSpy}>
           Add

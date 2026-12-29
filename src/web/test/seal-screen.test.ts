@@ -1,6 +1,6 @@
 // The worker round trip, the seal’s destinations and the actual model requests must agree, including their order.
 import {
-  SeatViewSchema, SealRecord, asSeenBy, setNameClaims, deserialize, inboxOf, newAudienceView, newCharacterView, newGame,
+  SeatViewSchema, SealRecord, UnheardTitle, asSeenBy, setNameClaims, deserialize, inboxOf, newAudienceView, newCharacterView, newGame,
   newHeldLetterView, newInboxItem, newOrderOutcome, newSeatView, newUnitView, serialize, type SeatView,
 } from "@amarna/engine";
 import { LlmLeaderSeat } from "@amarna/llm";
@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { ModelRecorder, Quiet } from "../../game/test/sleep-support.ts";
 import { InboxPanel } from "../src/components/InboxPanel.tsx";
+import { OrdersPanel } from "../src/components/OrdersPanel.tsx";
+import { OrderDraft } from "../src/ui/order-draft.ts";
 import { SealBar } from "../src/components/SealBar.tsx";
 import { destination, requestView, waitingRows } from "../src/ui/waiting.ts";
 import { nameSettings, setNames } from "../src/ui/names.ts";
@@ -164,4 +166,69 @@ test("a delivered letter outlasts the digest and remains reachable once, with it
   book.seal();
   v.turn++;
   expect(book.read(v)).toEqual([]);
+});
+
+test("an unheard visitor needs word of arrival, never an answer or a second count", () => {
+  const id = "secret-unheard-id";
+  const v = newSeatView({ power, turn: 3, courtAt: "gaza", unheardHere: [id] });
+  const note = newInboxItem({ kind: "Notice", turn: 4, lag: 1, title: UnheardTitle, subject: id });
+  const memory = new SealRecord();
+  expect(memory.read(v)).toEqual([]);
+  memory.seal();
+  v.inbox = [{ ...note, turn: 3, subject: "other" }, { ...note, turn: 3, title: "Other business" }, note];
+  expect(new SealRecord().read(v)).toEqual([]);
+  v.turn++;
+  v.inbox = [note];
+  v.waiting = memory.read(v);
+  const orders = deserialize<SeatView>(SeatViewSchema, serialize(SeatViewSchema, v));
+  const rows = waitingRows({ view: orders });
+  const request = model().ordersCall(orders).user;
+  expect(request).not.toContain(id);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].text).toMatch(/This season.*[Ee]nvoy.*interpreter/);
+  expect(rows[0].text).not.toMatch(/answer|secret-unheard-id/i);
+  expect(requested(request)).toEqual([rows[0].text]);
+  const stop = destination(rows[0]);
+  expect(stop).toMatchObject({ tab: "orders", at: "gaza" });
+  const html = renderToStaticMarkup(createElement(OrdersPanel, { draft: new OrderDraft(orders), state: newGame(1), onChanged: empty }));
+  expect(html.split('id="' + stop.section + '"')[1].split("</select>")[0]).toMatch(/A job offered.*stay at my court/);
+  const view = newAudienceView({ turn: 4, host: power, from: "Hatti", envoy: newCharacterView({ name: "Maya" }) });
+  expect(waitingRows({ view, court: v }).map(x => x.kind)).toEqual(["Audience"]);
+  v.inbox = [];
+  v.whileAsleep = [note];
+  v.turn++;
+  expect(new SealRecord().read(v)).toMatchObject([{ kind: "Unheard", text: expect.stringMatching(/^Last season/) }]);
+  expect(memory.read(v).map(x => x.text)).toEqual([expect.stringMatching(/^Last season/)]);
+  v.whileAsleep = [];
+  v.turn++;
+  expect(memory.read(v).map(x => x.text)).toEqual([expect.stringMatching(/^2 seasons ago/)]);
+  memory.seal();
+  v.turn++;
+  v.whileAsleep = [note];
+  expect(memory.read(v)).toEqual([]);
+  v.lastCalled = 6;
+  expect(new SealRecord().read(v)).toEqual([]);
+});
+
+test("one stop per visitor, even with duplicate notices, and no old news when the same person comes back", () => {
+  const known = ["Maya", "Hori"].map(name => newCharacterView({ name, id: "private-" + name }));
+  const unheardHere = known.map(c => c.id);
+  const v = newSeatView({ power, turn: 4, known, unheardHere });
+  const notice = (subject: string) => newInboxItem({ kind: "Notice", turn: v.turn, title: UnheardTitle, subject });
+  v.inbox = [...unheardHere, unheardHere[0]].map(notice);
+  const memory = new SealRecord();
+  v.waiting = memory.read(v);
+  expect(v.waiting.map(row => row.text)).toEqual([expect.stringMatching(/Maya/), expect.stringMatching(/Hori/)]);
+  expect(v.waiting.map(row => row.text)).toEqual(requested(model().ordersCall(v).user));
+  v.turn++;
+  v.whileAsleep = v.inbox;
+  v.inbox = [];
+  v.unheardHere = [];
+  expect(memory.read(v)).toEqual([]);
+  v.turn++;
+  v.unheardHere = unheardHere;
+  expect(memory.read(v)).toEqual([]);
+  v.turn++;
+  v.inbox = [notice(unheardHere[1])];
+  expect(memory.read(v).map(row => row.text)).toEqual([expect.stringMatching(/^This season.*Hori/)]);
 });

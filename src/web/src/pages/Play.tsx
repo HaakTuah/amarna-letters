@@ -745,8 +745,8 @@ export function Play() {
             )}
           {(s.godView || !s.hasHumans) && <FallbackNotice live={live} />}
         </div>
-        {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.view} onLine={briefLine} />}
-        {request && <SealBar key={request.key} ask={request} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
+        {pendingOrders !== null && tab !== "audience" && <SeasonBrief key={`brief-${pendingOrders.key}`} view={pendingOrders.view} onLine={briefLine} />}
+        {request && <SealBar key={request.key} ask={request} draft={draft} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
         <div className="panelbody" key={`${tab}:${content.key}`}>{content}</div>
       </aside>
 

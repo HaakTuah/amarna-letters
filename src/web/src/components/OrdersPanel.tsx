@@ -129,7 +129,7 @@ export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; st
         </details>
       </div>
 
-      <div className="section">
+      <div className="section" id="orders-other">
         <h3>This season's other orders</h3>
         {draft.other.length === 0 && <p className="muted">None yet.</p>}
         {draft.other.map((o, i) => (

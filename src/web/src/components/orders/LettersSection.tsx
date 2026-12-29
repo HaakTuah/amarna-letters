@@ -1,5 +1,5 @@
 import { arrivalId } from "../../ui/waiting.ts";
-import { useState } from "react";
+import { useDraftEdit } from "../use-draft-edit.ts";
 import { buyLetter, letter, type Power } from "@amarna/engine";
 import { powerName, provinceName } from "../../ui/format.ts";
 import type { OrdersContext } from "./use-orders.ts";
@@ -10,7 +10,8 @@ import type { OrdersContext } from "./use-orders.ts";
  */
 export function LettersSection({ c }: { c: OrdersContext }) {
   const { v, add } = c;
-  const [price, setPrice] = useState<Record<string, string>>({});
+  const { price } = c.draft.fields;
+  const setPrice = useDraftEdit(price);
   if (v.lettersHeld.length === 0 && v.lettersOffered.length === 0) return null;
   // One letter of a province's people from another by the turn they wrote it.
   const key = (h: { province: string; written: number }): string => `${h.province}-${h.written}`;
@@ -32,7 +33,7 @@ export function LettersSection({ c }: { c: OrdersContext }) {
                 Send it to {powerName(p)}
               </button>
             ))}
-            <input aria-label="Price in shekels" type="number" min={1} style={{ width: "5rem" }} value={price[key(h)] ?? "60"} onChange={(e) => setPrice({ ...price, [key(h)]: e.target.value })} />
+            <input aria-label="Price in shekels" type="number" min={1} style={{ width: "5rem" }} value={price[key(h)] ?? "60"} onChange={(e) => setPrice({ [key(h)]: e.target.value })} />
             {to.map((p) => (
               <button key={`sell-${p}`} className="small" onClick={() => add(letter(h.province, "Sell", p, asked(key(h)), h.written))}>
                 Ask {powerName(p)} the price

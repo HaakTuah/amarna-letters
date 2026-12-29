@@ -3,15 +3,18 @@ import { useId, useState } from "react";
 import { powerName } from "../ui/format.ts";
 import { withKey, useKeys } from "../ui/keys.ts";
 import { shown } from "../ui/names.ts";
+import type { OrderDraft } from "../ui/order-draft.ts";
 import { destination, requestView, waitingRows, type Destination, type WaitingView } from "../ui/waiting.ts";
+import { QueuedOrders } from "./QueuedOrders.tsx";
 
 const quiet = "0 to review";
 const seal = "Seal the orders for this season";
 const sleep = "Seal and sleep until something concerns me";
 
 /** The count is news since the last seal, not a task list. Visiting a row never changes an order. */
-export function SealBar({ ask, canSleep, jump, submit }: {
+export function SealBar({ ask, draft, canSleep, jump, submit }: {
   ask: WaitingView;
+  draft?: OrderDraft | null;
   canSleep: boolean;
   jump: (to: Destination) => void;
   submit: (sleep: boolean) => void;
@@ -33,11 +36,14 @@ export function SealBar({ ask, canSleep, jump, submit }: {
   const position = audience ? "This audience" : current < 0 ? "First" : `${current + 1} of ${n}`;
   return (
     <section className="seal-bar" aria-label="What waits">
-      <p id={description} aria-live="polite">
-        {n === 0
-          ? `Seal sends ${asSeenBy(power, () => powerName(power))}’s orders and ends your turn.`
-          : <><strong>{position}</strong> · {shown(rows[Math.max(0, current)].text)}</>}
-      </p>
+      <div className="seal-status">
+        <p id={description} aria-live="polite">
+          {n === 0
+            ? `Seal sends ${asSeenBy(power, () => powerName(power))}’s orders and ends your turn.`
+            : <><strong>{position}</strong> · {shown(rows[Math.max(0, current)].text)}</>}
+        </p>
+        <span role="status"><QueuedOrders ask={ask} draft={draft} jump={jump} /></span>
+      </div>
       <div>
         <button disabled={!n} onClick={visit} aria-label={label} title={withKey(label, "nextWaiting")}>
           {n ? `Next · ${n} waiting` : quiet}

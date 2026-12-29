@@ -35,7 +35,18 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
 ## Follow-up on the seal
 
 - Babylonia's army trying to enter occupied Babylon from Nippur kept its road progress after the failed move.
-  It now appears at the seal. A hold while still marching, an active mandate and a scheduled retry stay quiet.
+  It now appears at the seal. An active mandate and a scheduled retry due this season stay quiet.
+- On the road from Tuwanuwa to Mira, a Hittite army of 10,000 needs a second season. Its manual or fired
+  standing move was spent even though the battle report recorded a hold. Next now leads to that army and
+  explains how to keep the distance made. A later plan cannot move it this season. A mandate needs a commander.
+- The same march begun on a schedule continues automatically unless overridden. An explicit Hold submitted
+  for that unit overrides even this continuation and erases its progress. The test exercises both outcomes.
+  The web draft submits Hold by default and has no control to create a schedule. A continued game keeps its
+  original seats. The rules for composing and carrying out orders are unchanged.
+- Hatti received word of an Egyptian envoy whom nobody understood, yet the seal counted nothing. The notice
+  now dates one stop while the envoy still waits. Next opens the job offers, where the ruler might find an
+  interpreter. In one test the visitor went home and in another a servant carried his words. Both cleared
+  the stop. Only an actual audience can ask for an answer.
 - The ruler keeps a delivered letter until sealing, even when a stand-in answers or the sleep digest has dropped
   it. The inbox and the model receive the earlier report once, with its delivery date.
 - The brief and seal use the ruler's own names even when another court is reading the map. In a test where
@@ -50,6 +61,11 @@ in place of a position that could suggest how many more visitors will come. Next
 After a web build, `node src/web/first-game.mjs` checks the first game through the controls at both sizes.
 It checks the quiet line for Egypt before and after two orders are drafted, the return to the same audience,
 and the turn of Arwad before playing to the end.
+
+After adding an envoy or a toll, players looked to the seal for confirmation. The draft now has its
+[own count](../design/62-the-players-screen.md#part-2-the-seal-button-that-knows-what-waits) beside the news.
+The tests compare the count with the orders to submit, including two equal sales and removal down to zero.
+The screen check adds a toll, opens it from Inbox and removes it by keyboard before sealing.
 
 ## Still to check
 
