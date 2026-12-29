@@ -1,0 +1,156 @@
+import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
+import { readFileSync } from "node:fs"
+import ts from "typescript"
+import { createElement, isValidElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { newGame, firstGameConfig, WorldMap, TurnEngine, Views, OrderValidator, Dict,
+  serialize, deserialize, TurnSubmissionSchema } from "@amarna/engine"
+
+assert.equal(process.version, "v24.22.3")
+globalThis.fetch = () => { throw Error("offline") }
+registerHooks({ load(url, ctx, next) {
+  if (!url.endsWith(".tsx")) return next(url, ctx)
+  const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+    fileName:url, compilerOptions:{
+      jsx:ts.JsxEmit.ReactJSX, module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ESNext
+    }
+  }).outputText
+  return { source, format:"module", shortCircuit:true }
+}})
+const { OrderDraft } = await import("./src/web/src/ui/order-draft.ts")
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx")
+const { EventsPanel } = await import("./src/web/src/components/EventsPanel.tsx")
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx")
+const { TreasurySection } = await import("./src/web/src/components/orders/TreasurySection.tsx")
+const { CourtSection } = await import("./src/web/src/components/orders/CourtSection.tsx")
+const { powerName, dated } = await import("./src/web/src/ui/format.ts")
+const me = "Egypt"
+function elements(x, type) {
+  if (Array.isArray(x)) return x.flatMap(y => elements(y, type))
+  if (!isValidElement(x)) return []
+  return [...(x.type === type ? [x.props] : []), ...elements(x.props.children, type)]
+}
+function row(x, marker) {
+  const r = elements(x, "div").find(y => y.className === "row" &&
+    elements(y.children, "option").some(o => o.children === marker))
+  assert(r, marker)
+  return r.children
+}
+function forms(state, to, road, known = false) {
+  const draft = new OrderDraft(Views.for(state, me))
+  let configured = false, seal, sub, controls
+  const submit = sleep => {
+    const json = serialize(TurnSubmissionSchema, { ...draft.build(), stayAwake:!sleep })
+    sub = deserialize(TurnSubmissionSchema, json)
+  }
+  const html = renderToStaticMarkup(createElement(function Panel() {
+    const tree = OrdersPanel({ state, draft, onChanged(){}, onSubmit:submit })
+    seal = elements(tree, "button").find(b => b.children === "Seal the orders for this season")
+    const section = fn => fn(elements(tree, fn)[0])
+    const treasury = section(TreasurySection), court = section(CourtSection)
+    const cede = row(treasury, "Cede a province…"), give = row(treasury, "Give troops…")
+    const grant = row(court, "Grant passage"), toll = row(treasury, "on everyone")
+    const bar = elements(court, "button").find(b => b.children === "Bar the roads to " + powerName(to))
+    assert.equal(!!bar, !known)
+    const picks = [[cede,1,to],[give,1,to],[grant,1,to],[toll,0,to]]
+    for (const [r,i,value] of picks) {
+      const options = elements(elements(r, "select")[i].children, "option")
+      assert.equal(options.some(o => o.value === value), !known)
+    }
+
+    if (!road && !configured) {
+      configured = true
+      for (const [r,i,value] of [...(known ? [] : picks), [cede,0,"sinai"], [give,0,"memphis"]]) {
+        const select = elements(r,"select")[i]
+        assert(!select.disabled && elements(select.children,"option").some(o => o.value === value && !o.disabled))
+        select.onChange({target:{value}})
+      }
+      if (!known) elements(toll,"input")[0].onChange({target:{value:"5"}})
+    }
+    controls = road ? [bar] : (known ? [cede,give] : [cede,give,grant,toll]).map(r => elements(r,"button")[0])
+    return tree
+  }))
+  assert(html.includes("Seal the orders for this season"))
+  for (const button of controls) {
+    assert(!button.disabled)
+    button.onClick()
+  }
+  if (known) {
+    assert.deepEqual(draft.other.map(o => [o.type,o.to]), [["cede",to],["giftUnit",to]])
+    return // stale defaults checked only in the draft
+  }
+  assert(!seal.disabled)
+  seal.onClick()
+  assert(sub.stayAwake)
+  const actions = sub.orders.filter(o => o.type !== "hold")
+  assert.deepEqual(actions.map(o => o.type), road ? ["roads"] : ["cede","giftUnit","grant","toll"])
+  for (const o of actions) assert.equal(o.to ?? o.grantee ?? o.court ?? o.partner, to)
+  return sub
+}
+function run(to, road, fell = false) {
+  const s = newGame(1, firstGameConfig())
+  WorldMap.play(s.config.absent)
+  const e = new TurnEngine(s)
+  e.beginTurn()
+  if (fell) e.fall(to, "Mitanni", true)
+  const absent = to === "Babylonia", live = !absent && !fell
+  assert.equal(s.config.absent.includes(to), absent)
+  assert.equal(s.eliminated.includes(to), !live)
+  assert(!Views.for(s, me).fallen.includes(to))
+  const sub = forms(s, to, road)
+  const before = new OrderValidator(s).validate(me, sub)
+  const result = e.resolve(new Dict([[me, sub]])).get(me)
+  for (const v of [before,result]) {
+    const accepted = v.accepted.map(o => o.type).filter(t => t !== "hold")
+    assert.deepEqual(accepted, road ? ["roads"] : live ? ["cede","giftUnit","grant","toll"] : ["grant","toll"])
+    assert.deepEqual(v.rejected.map(r => r.order.type), live || road ? [] : ["cede","giftUnit"])
+  }
+  e.beginTurn()
+  assert.equal(s.turn, 2)
+  const view = Views.for(s, me)
+  assert(!view.fallen.includes(to))
+  const inbox = renderToStaticMarkup(createElement(InboxPanel, {state:s, power:me})).replaceAll("&#x27;", "'")
+  const notices = view.inbox.filter(i => i.body.includes(to))
+  for (const i of notices) assert(inbox.includes(dated(i.body, me)), i.title)
+  if (road) {
+    assert.deepEqual(notices, [])
+    assert(view.roadsClosed.includes(to))
+    const events = renderToStaticMarkup(createElement(EventsPanel, {state:s, viewer:me, upTo:1}))
+    assert(events.includes("Egypt closes its roads to the people of " + to + "."))
+    if (absent) assert(s.journeys.some(j => j.from === me && j.to === to && j.news === "RoadsClosed" && j.arriveTurn === 4))
+  } else {
+    assert.equal(s.owner.get("sinai"), me)
+    assert.equal(s.declarations.some(d => d.province === "sinai" && d.power === to), live)
+    assert.equal(s.units.find(u => u.province === "memphis").power, live ? to : me)
+    assert.equal(view.grants.some(g => g.grantee === to && g.kind === "passage"), live)
+    assert(view.tolls.some(t => t.holder === me && t.partner === to && t.percent === 5))
+    assert(inbox.includes(to + "'s goods entering your land now pay 5%."))
+    if (live) {
+      assert.deepEqual(notices.map(i => i.title), ["Land ceded","Troops given","Tolls","Passage and basing"])
+    } else {
+      assert.deepEqual(notices.map(i => i.title), ["Orders that could not be carried out","Tolls","Order failed"])
+      assert(inbox.includes("you cannot cede land to " + to + "."))
+      assert(inbox.includes("you cannot give a unit to " + to + "."))
+      assert(inbox.includes("No passage was granted to " + to + " in all your land: " + to + " has fallen."))
+    }
+  }
+  console.log(to, fell ? "unreported fall" : absent ? "absent" : "active",
+    road ? "road closure in Events" : notices.map(i => i.title).join(" / "))
+  if (fell) {
+    assert(s.journeys.some(j => j.to === me && j.from === to && j.news === "KingdomFalls" && j.arriveTurn === 3))
+    e.resolve(new Dict())
+    e.beginTurn()
+    const heard = Views.for(s, me)
+    assert.equal(s.turn, 3)
+    assert(heard.fallen.includes(to) && heard.inbox.some(i => i.title === "A kingdom falls" && i.body.includes(to)))
+    forms(s, to, false, true)
+    forms(s, "Mitanni", false)
+    console.log("T3 fall heard, Hatti hidden, transfer defaults still Hatti, explicit Mitanni preserved")
+  }
+}
+for (const to of ["Babylonia","Hatti"]) {
+  run(to, false)
+  run(to, true)
+}
+run("Hatti", false, true)
