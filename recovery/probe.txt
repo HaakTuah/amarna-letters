@@ -1,0 +1,211 @@
+// #1079. Matched Karkamish controls. Run from the repository root as module input.
+// JSX in memory only. The map relief image is not needed to read SVG titles or card text.
+import { readFileSync } from "node:fs"
+import { registerHooks } from "node:module"
+import assert from "node:assert/strict"
+import ts from "typescript"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { buildScene } from "./src/web/src/map/scene.ts"
+import { EconomyData, stormed, serialize, deserialize, GameStateSchema } from "@amarna/engine"
+import { AllPowers, Dict, newGame, newGameConfig, newTurnSubmission, TurnEngine, move, hold, support, besiege } from "@amarna/engine"
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (/\.jpe?g$/.test(url)) return {format:"module", shortCircuit:true, source:'export default ""'}
+    if (!url.endsWith(".tsx")) return next(url,context)
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName:url, compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}
+    }).outputText
+    return {format:"module",shortCircuit:true,source}
+  }
+})
+const {ProvinceInfo} = await import("./src/web/src/components/ProvinceInfo.tsx")
+const {InboxPanel} = await import("./src/web/src/components/InboxPanel.tsx")
+const { SeasonPanel } = await import("./src/web/src/components/SeasonPanel.tsx")
+const { momentsOf } = await import("./src/web/src/map/moments.ts")
+const { cities } = await import("./src/web/src/map/land-layers.ts")
+const { moves } = await import("./src/web/src/map/ways.ts")
+const { unitItems } = await import("./src/web/src/map/tokens.ts")
+hooks.deregister()
+const render = (type,props) => renderToStaticMarkup(createElement(type,props)).replaceAll("&#x27;","'").replace(/<[^>]+>/g," ").replace(/\s+/g," ")
+const titles = xml=>[...xml.matchAll(/<title>(.*?)<\/title>/g)].map(m=>m[1]).filter(x=>x.includes("Karkamish"))
+
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { catchUpFrames } from "./src/web/src/session/frames.ts"
+const host="Hatti", sender="Carchemish", from="kizzuwatna", to="carchemish"
+const powers=[host,sender,"Mitanni"]
+const at = (s,id=to)=>s.units.filter(u=>u.province===id)
+const one = xs=>{ assert.equal(xs.length,1); return xs[0] }
+const eq = assert.deepEqual
+const snap = s=>serialize(GameStateSchema,s)
+const status = s=>[s.owner.get(to),s.walls.get(to),s.breached.tryGet(to),s.obeyed.getOrDefault(to,1000),
+  at(s).map(u=>[u.power,u.men]),s.sieges.filter(x=>x.province===to).map(x=>x.progress)]
+// Read exact battle inputs on a throwaway copy at the order prompt. Compare to live resolution below.
+function audit(state,orders){
+  const copy=deserialize(GameStateSchema,snap(state))
+  const e=new TurnEngine(copy)
+  const valid=e.resolve(new Dict([[host,newTurnSubmission({orders})]]))
+  eq(valid.get(host).rejected,[])
+  eq(valid.get(host).accepted,orders)
+  return {status:status(copy),fight:e._battle.fights,assault:e._battle.assaults}
+}
+
+const both=[host,sender]
+const textHas=(what,part)=>assert.ok(what.includes(part),part)
+const observed=new Map()
+async function play(name, {march=true, supportMen=3000, transfer=false, start=false, duration=4}={}) {
+  const heavy=supportMen>3000
+  const broke=supportMen===61190
+  const men=!march?1750:heavy?2961:2908
+  const power=march?host:sender
+  const levels=broke?1:2
+  const expectedForce=broke?100:25
+  const state=newGame(1,newGameConfig({pressMode:"structured",absent:AllPowers.filter(x=>!powers.includes(x))}))
+  const seats=new Dict(powers.map(p=>[p,new HumanSeat(p)]))
+  const runner=new GameRunner(state,seats,new ScriptMind(),new TemplateNarrator())
+  const frames=[], checked=[]
+  let direct
+  const orders=[march?move(from,to):hold(from),support("samuha",from,to),support("nesa",from,to)]
+  const orders4=march?[start?besiege(to):hold(to)]:[]
+  const checkpoint=(key)=>{
+    const saved=snap(state)
+    if(observed.has(key)) assert.ok(saved===observed.get(key),key)
+    else observed.set(key,saved)
+  }
+  for(const [p,seat] of seats) seat.changed.push(()=>{
+    const v=seat.pendingOrders
+    if(!v) return
+    const t=v.turn
+    const given=p!==host?[]:t===3?orders:t===4?orders4:[]
+    if(p===host && t>=3) direct=audit(state,given)
+    if(t===4 && p===host && heavy) {
+      eq(state.ledger.get(to).get(sender),transfer?74:92)
+      eq(state.obeyed.getOrDefault(to,1000),broke&&!transfer?333:1000)
+      eq(state.owner.get(to),transfer?host:sender)
+    }
+    if(both.includes(p)&&t>=4) {
+      checked.push(p+t)
+      const old=transfer&&p===sender
+      eq(v.owner.get(to),transfer?host:sender)
+      eq(v.walls.get(to),old?2:levels)
+      eq(at(v).map(u=>[u.power,u.men]),old?[]:[[power,men]])
+      const progress=start&&t===5?[1]:[]
+      eq(v.sieges.filter(x=>x.province===to).map(x=>x.progress),progress)
+      const inbox=render(InboxPanel,{state,power:p})
+      function item(title) {
+        const body=one(v.inbox.filter(i=>i.title===title)).body
+        textHas(inbox,body.replace(/\s+/g," "))
+        return body
+      }
+      eq(v.inbox.some(i=>i.kind==="Rejected"),false)
+      eq(v.inbox.some(i=>i.title==="Sieges"),!!progress.length)
+      if(t===5) {
+        if(start) textHas(item("Sieges"),"1 of the 12 steps to a breach")
+      } else {
+        eq(v.inbox.some(i=>i.title==="Battle"),march)
+        eq(v.inbox.some(i=>i.title==="Walls stormed"),broke&&p===host)
+        eq(v.inbox.some(i=>/^A province (won|lost)$/.test(i.title)),transfer)
+        const movement=item("Movements last season")
+        if(!march) textHas(movement,"in vain")
+        else {
+          textHas(item("Battle"),"your army lost "+(p===host?(heavy?39:92):(heavy?787:192))+" men.")
+          textHas(movement,broke?"stormed the walls":"stands inside")
+          if(!broke) textHas(movement,"got within the walls")
+          if(heavy) {
+            textHas(movement,"strength 13 against")
+            textHas(movement,"walls 2 and defenders 11.1")
+          }
+          if(p===sender) textHas(movement,"Your army in Karkamish was destroyed.")
+          if(p===host&&broke) textHas(item("Walls stormed"),"stand within them")
+          if(transfer) textHas(item(p===host?"A province won":"A province lost"),"Hatti's men stand at its gates")
+        }
+      }
+    }
+    seat.submitOrders(newTurnSubmission({orders:given}))
+  })
+  for(let t=1;t<=duration;t++){
+    if(t===3) {
+      checkpoint("before march")
+      if(heavy) one(at(state,"samuha")).men=supportMen
+    }
+    if(t===4) {
+      checkpoint(String(supportMen)+march)
+      if(transfer) {
+        eq(state.ledger.get(to).get(sender),100)
+        state.ledger.get(to).set(sender,80)
+      }
+    }
+    await runner.playTurn()
+    eq(runner.errors,[])
+    catchUpFrames(frames,runner)
+    if(t<3) continue
+    const e=new TurnEngine(state)
+    const changed=transfer&&t>=4
+    const owner=changed?host:sender
+    const degree=t===3?1000:broke&&!changed?333:start&&t===5?833:1000
+    const progress=start&&t>=4?[t-3]:[]
+    eq(status(state),[owner,levels,broke&&!changed?host:undefined,degree,[[power,men]],progress])
+    eq(status(state),direct.status)
+    eq(e.forceIn(to,host),expectedForce)
+    eq(at(state,from).map(u=>u.men),march?[]:[3000])
+    if(t===3&&march) {
+      const a=one(direct.assault),f=one(direct.fight)
+      eq([f.won,f.at,f.attack,f.defence],[true,to,a.strength,1350])
+      eq([a.strength,a.walls,a.defenders,a.people,a.groundBonus,stormed(a)],
+        [heavy?(broke?13038:13037):1400,2000,1350,2329,1000,broke])
+    } else eq([direct.assault,direct.fight],[[],[]])
+    for(const p of both) {
+      const scene=buildScene(frames,t,p)
+      const old=changed&&p===sender
+      const walls=old?2:levels
+      eq([scene.owner.get(to),scene.walls.get(to),scene.fogAge.get(to)],[owner,walls,old?1:0])
+      eq(scene.sieges.filter(x=>x.province===to).map(x=>x.progress),progress)
+      const city=cities(scene).split('data-province="carchemish"')[1].split('data-province=')[0]
+      textHas(city,'class="seal s-'+owner.toLowerCase()+'"')
+      eq(city.match(/class="walls /g)?.length,walls)
+      eq(city.match(/class="tent /g)?.length??0,progress.length?6:0)
+      const unit=one(titles(unitItems(scene.units,p,1,scene.walls).map(u=>u.inner).join("")))
+      textHas(unit,"An army of "+power+" in Karkamish")
+      eq(unit.includes("last seen"),old)
+      const card=render(ProvinceInfo,{state,id:to,scene})
+      textHas(card,"Held by "+owner)
+      textHas(card,"Walls of level "+walls)
+      textHas(card,"at once only by storming")
+      textHas(card,"stands inside and must besiege")
+      textHas(card,men.toLocaleString("en")+" men, of "+power)
+      if(old) textHas(card,"as your court last saw them")
+      if(progress.length) textHas(card,"worn down "+progress[0]+" of 2")
+      const tips=titles(moves(scene))
+      const season=render(SeasonPanel,{scene,ledger:[]})
+      const moments=momentsOf(scene).filter(x=>x.line.includes("Karkamish"))
+      const clashes=moments.filter(x=>x.phase==="battle")
+      eq(clashes.map(x=>x.side),t===3&&march?[host]:[])
+      eq(moments.filter(x=>x.phase==="siege").map(x=>x.line),progress.length?
+        [t===4?"Hatti laid siege to Karkamish":"the siege of Karkamish pressed on"]:[])
+      eq(moments.some(x=>x.phase==="fall"),changed)
+      eq(tips.some(x=>x.startsWith("A battle:")),t===3&&march)
+      eq(tips.some(x=>x.includes("changed hands")),changed)
+      if(t===3&&march) {
+        const arrow="Hatti's army in Kizzuwatna got within the walls of Karkamish"
+        textHas(tips,arrow)
+        textHas(season,arrow)
+        eq(clashes[0].title,arrow)
+        textHas(tips,"A battle: "+arrow+", beating Carchemish")
+        textHas(tips,"Carchemish's army in Karkamish was destroyed")
+      }
+      if(changed) {
+        textHas(tips,"Karkamish changed hands this season: passed to Hatti from Carchemish")
+        textHas(season,"passed to Hatti from Carchemish")
+      }
+    }
+  }
+  eq(checked.sort(),both.flatMap(p=>duration===5?[p+"4",p+"5"]:[p+"4"]).sort())
+  console.log(name, "after turn", duration, status(state))
+}
+eq(EconomyData.breachPerLevel,6)
+await play("No march",{march:false})
+await play("March then Hold",{duration:5})
+await play("March then Besiege",{duration:5,start:true})
+await play("Exact threshold",{supportMen:61189})
+await play("Storm",{supportMen:61190})
+await play("Storm then change of allegiance",{supportMen:61190,transfer:true})
