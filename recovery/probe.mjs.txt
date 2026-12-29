@@ -1,0 +1,239 @@
+// #1079. A continuous request owns one unsealed draft across history, redraws and routes.
+import { chromium } from 'playwright'
+import { resolve, sep } from 'node:path'
+import { isDeepStrictEqual as same } from 'node:util'
+
+const dist = resolve('src/web/dist')
+const origin = 'https://drafts.invalid'
+const browser = await chromium.launch({args: ['--host-resolver-rules=MAP * ~NOTFOUND']})
+const p = await browser.newPage({ serviceWorkers: 'block' })
+p.setDefaultTimeout(30000)
+let stage = 'start', faults = 0, outside = 0
+p.on('pageerror', () => faults++)
+await p.context().route('**/*', r => {
+  const u = new URL(r.request().url())
+  const path = resolve(dist, '.' + (u.pathname === '/' ? '/index.html' : u.pathname))
+  if (u.origin !== origin || !path.startsWith(dist + sep)) {
+    outside++
+    return r.abort()
+  }
+  return r.fulfill({path}).catch(() => r.abort())
+})
+const check = (name, pass) => {
+  if (!pass) process.exitCode = 1
+  console.log(pass ? 'PASS' : 'FAIL', name)
+}
+function requireStep(condition) {
+  if (!condition) throw new Error()
+}
+
+function observe() {
+  let game, update, frames = [], states = [], sent = 0, sealed = false
+  const first = new Map()
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args)
+      this.addEventListener('message', ({data: m}) => {
+        if (m.type !== 'update') return
+        game = this
+        if (m.reset) { frames = []; states = [] }
+        frames.push(...m.frames)
+        states.push(...m.live.states)
+        update = m.live
+        const ask = update.pending.find(x => x.orders)
+        if (ask && !first.has(ask.power)) first.set(ask.power, ask)
+      })
+    }
+    postMessage(m, ...args) {
+      if (m.type === 'orders') {
+        sent++
+        sealed = m.json.includes('sealed-control')
+      }
+      super.postMessage(m, ...args)
+    }
+  }
+  window.stats = () => [update?.generation, update?.turn, sent, sealed]
+  // Replay only to the client. An extra update without frames or state deltas rebuilds its asks.
+  window.inject = action => {
+    const ask = update.pending.find(x => x.orders)
+    if (!ask) throw new Error()
+    const emit = (pending, next = false) => game.onmessage({data: structuredClone({
+      type: 'update', reset: false, frames: next ? frames : [],
+      live: {...update, pending, states: next ? states : [], notice: action,
+        generation: update.generation + Number(next)}
+    })})
+    if (action === 'gone') return emit([{...ask, orders: null}])
+    if (action === 'gap') emit([{...ask, orders: null}])
+    if (action === 'seat' || action === 'turn') return emit([first.get('Egypt')])
+    emit(update.pending, action === 'generation')
+  }
+}
+
+const button = name => p.getByRole('button', {name, exact:true})
+const click = name => button(name).click()
+const notes = p.locator('.orders textarea').last()
+const fields = p.locator('.unitrow').first().locator('select')
+const stats = () => p.evaluate(() => stats())
+const move = async note => {
+  await fields.first().selectOption('move')
+  await fields.nth(1).selectOption({index: 1})
+  await notes.fill(note)
+  await p.locator('.selection .draft').first().waitFor({state:'attached'})
+}
+const read = () => p.evaluate(() => [
+  Array.from(document.querySelector('.unitrow').querySelectorAll('select'), el => el.value),
+  Array.from(document.querySelectorAll('.orders textarea')).at(-1)?.value,
+  Array.from(document.querySelectorAll('.selection .draft, .selection .target, .selection .selected'), el => el.getAttribute('d'))
+])
+// Map selection is written in the last slice of an asynchronous SVG render.
+const paints = async expected => {
+  try {
+    await p.waitForFunction(count => document.querySelectorAll(
+      '.selection .draft, .selection .target, .selection .selected'
+    ).length === count, expected, {timeout: 3000})
+    return true
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error
+    return false
+  }
+}
+const clean = async () => await fields.first().inputValue() === 'hold' &&
+  await notes.inputValue() === '' && await paints(0)
+async function restored(old, label) {
+  const now = await read()
+  check(label + ' move and destination', same(old[0], now[0]))
+  check(label + ' note', now[1] === old[1])
+  check(label + ' map', await paints(old[2].length) && same(old[2], (await read())[2]))
+}
+async function takeOrders() {
+  for (let n = 0; n < 20; n++) {
+    await notes.or(button("Answer")).first().waitFor()
+    if (await notes.isVisible()) return
+    const old = await button("Answer").elementHandle()
+    await click("Answer")
+    await old.waitForElementState("hidden")
+  }
+  throw new Error()
+}
+async function begin(power) {
+  stage = 'Free start ' + power
+  const before = (await stats())[0] ?? 0
+  await p.getByRole('radio',{name:/^Free/}).click()
+  await p.getByLabel('Your seat').selectOption(power)
+  await p.getByText('Customize the table', {exact:true}).click()
+  await p.getByLabel('Seed', {exact:true}).fill('1')
+  await click('Begin the age')
+  await p.waitForFunction(g => stats()[0] > g, before)
+  await takeOrders()
+  requireStep((await stats())[1] === 1)
+}
+async function route(name) {
+  await p.locator('summary[aria-label=More]').click()
+  await p.getByRole('link',{name,exact:true}).click()
+  await p.locator('.topbar').waitFor()
+}
+async function clone(action) {
+  await p.evaluate(a => inject(a), action)
+  await p.locator('.notice').filter({hasText:action}).waitFor()
+}
+try {
+  await p.addInitScript(observe)
+  await p.goto(origin)
+  await begin('Egypt')
+  stage = 'restart'
+  await move('discard-control')
+  await route('New game')
+  await begin('Egypt')
+  check('same seed, power and turn after a fresh start', await clean())
+  stage = 'first seal'
+  await move('sealed-control')
+  const sealedPanel = await notes.elementHandle()
+  await click('Seal the orders for this season')
+  await sealedPanel.waitForElementState('hidden')
+  await p.waitForFunction(() => stats()[1] > 1)
+  await takeOrders()
+  const second = await stats()
+  check('next Free request after one seal', same(second, [2, 2, 1, true]) && await clean())
+
+  stage = 'continuous redraw'
+  await move('history-control')
+  const initial = await read()
+  requireStep(initial[0][0] === 'move' && initial[0][1] && initial[1] === 'history-control')
+  await click('Pause')
+  await button('Auto-play').waitFor()
+  await clone('refresh')
+  check('reconstructed ask in place', same(initial, await read()))
+
+  stage = 'province selection'
+  await p.getByPlaceholder('share %').fill('42')
+  await click('Provinces')
+  const own = p.locator('.prow').filter({hasText:/of Egypt/}).first()
+  await own.click()
+  await p.locator('.selection .target').first().waitFor({state:'attached'})
+  await click('Your orders')
+  const before = await read()
+  check('selection and move coexist', same(before[0], initial[0]) && before[1] === initial[1] && before[2].length > initial[2].length)
+  console.log('OBSERVE unadded levy share retained', await p.getByPlaceholder('share %').inputValue() === '42')
+
+  stage = 'history'
+  const slider = p.getByRole('slider', {name:'Season'})
+  await slider.press('Home')
+  await button('Now').waitFor()
+  const hidden = async () => await button('Your orders').count() === 0 &&
+    await p.locator('.orders, .brief, .selection .draft, .selection .target').count() === 0
+  check('history hides editor, brief, targets, arrows and draft selection', await paints(0) && await hidden())
+  await clone('historical')
+  check('an update in history keeps the live draft hidden', await hidden())
+  await click('Provinces')
+  await own.click()
+  await p.locator('.mapcard').first().waitFor()
+  await p.evaluate(() => document.activeElement.blur())
+  await p.keyboard.press('Enter')
+  await p.keyboard.press('F1')
+  check('province taps inspect, Enter cannot seal, F1 cannot edit', await hidden() && same(second, await stats()))
+  await slider.press('End')
+  await button('Your orders').waitFor()
+  await click('Your orders')
+  await restored(before, 'slider to latest')
+
+  stage = 'route'
+  await move('route-control')
+  const routed = await read()
+  await route('Keys')
+  await p.evaluate(() => inject('away'))
+  await p.getByRole('link', {name:'Play & watch'}).click()
+  await notes.waitFor()
+  await restored(routed, 'Keys with redraw while away')
+
+  stage = 'reopened request'
+  await move('cleared-control')
+  await clone('gone')
+  check('withdrawn request hides controls', await paints(0) && await hidden())
+  await clone('returned')
+  await notes.waitFor()
+  check('reissue after visible withdrawal', await clean())
+  await move('gap-control')
+  await clone('gap')
+  check('withdrawal and reissue before a single redraw', await clean())
+
+  await move('turn-control')
+  await clone('turn')
+  check('same power, changed ask turn', await clean())
+
+  stage = 'other seat'
+  await route('New game')
+  await begin('Hatti')
+  await move('seat-control')
+  await clone('seat')
+  check('switch power at same generation and turn', await clean())
+  await clone('back')
+  await move('generation-control')
+  await clone('generation')
+  check('generation alone changes with identical ask and game ID', await clean())
+  check('no unexpected seal, page errors or outbound attempts', (await stats())[2] === 1 && !faults && !outside)
+} catch (e) {
+  console.log('ERROR',stage,e.name,faults,outside)
+  process.exitCode = 2
+} finally {
+  await browser.close()
+}
