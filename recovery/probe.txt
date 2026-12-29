@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {realpathSync,statSync,readFileSync} from 'node:fs'
+import {resolve,sep} from 'node:path'
+import {createRequire} from 'node:module'
+import {setTimeout as wait} from 'node:timers/promises'
+
+const [dist,workspace,captures,...cases]=process.argv.slice(2)
+assert(cases.length && cases.every(m=>['top','bottom','seal','recover','desk-auto','desk-pause','film','seal-reduce'].includes(m)))
+const base=realpathSync(dist), sha=x=>createHash('sha256').update(x).digest('hex')
+assert.equal(sha(readFileSync(resolve(base,'index.html'))),'ea9b1a0a32057a7b59b9e97cb53598f4e5c729d48e4c7f9bf5979d3f08bc68bf')
+const {chromium}=createRequire(resolve(workspace,'package.json'))('playwright')
+const origin='https://offline.invalid'
+const browser=await chromium.launch({args:['--mute-audio','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+let external=0,sockets=0,media=0,errors=0,dialogs=0
+async function serve(route){
+  const r=route.request(),u=new URL(r.url())
+  if(u.origin!==origin || r.method()!=='GET'){external++;return route.abort()}
+  if(r.resourceType()==='media'||/\/audio\/|\.(?:mp3|opus|wav|ogg|aac|flac|m4a|webm)$/i.test(u.pathname)){media++;return route.abort()}
+  const file=resolve(base,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)))
+  if(!file.startsWith(base+sep)||!statSync(file,{throwIfNoEntry:false})?.isFile()||!realpathSync(file).startsWith(base+sep))return route.abort()
+  return route.fulfill({path:file})
+}
+async function run(mode){
+  const phone=!mode.startsWith('desk'),paused=mode!=='desk-auto',film=mode==='film'
+  const seed=phone?'10103':'514394'
+  const viewport=phone?{width:390,height:844}:{width:1280,height:800}
+  const context=await browser.newContext({isMobile:phone,hasTouch:phone,deviceScaleFactor:1,
+    viewport,serviceWorkers:'block',acceptDownloads:false,reducedMotion:mode.endsWith('-reduce')?'reduce':'no-preference',
+    recordVideo:film?{dir:captures,size:viewport}:undefined})
+  try{
+    await context.route('**/*',serve)
+    await context.routeWebSocket('**/*',ws=>{sockets++;return ws.close()})
+    const p=await context.newPage()
+    p.setDefaultTimeout(10000)
+    p.on('pageerror',()=>errors++)
+    p.on('dialog',d=>{dialogs++;return d.dismiss()})
+    await p.goto(origin)
+    const button=name=>p.getByRole('button',{name,exact:true}),hit=l=>phone?l.tap():l.click()
+    const snap=label=>p.screenshot({path:resolve(captures,mode+'-'+label+'.png')})
+    const free=p.getByRole('radio',{name:/^Free:/i})
+    await hit(p.getByRole('radio',{name:/^The first game/i}))
+    await hit(free)
+    await p.locator('label.field').filter({hasText:'Your seat'}).locator('select').selectOption('Egypt')
+    await hit(p.locator('summary').filter({hasText:'Customize the table'}))
+    await p.getByLabel('Seed',{exact:true}).fill(seed)
+    assert.equal(await free.getAttribute('aria-checked'),'true')
+    assert(await p.getByLabel(/Sleeping seats for model/).isChecked())
+    assert.equal(await p.locator('input[type=password]').count(),0)
+    await hit(button('Begin the age'))
+    await p.locator('.orders h3').first().waitFor({timeout:30000})
+    const [worker]=p.workers()
+    const receipt=await worker.evaluateHandle(()=>{
+      const rows=[]
+      self.addEventListener('message',({data:d})=>{
+        if(d.type==='orders'&&d.power==='Egypt'){
+          const {orders,stayAwake}=JSON.parse(d.json)
+          rows.push({orders,stayAwake})
+        }
+      })
+      return rows
+    })
+    await wait(500)
+    await hit(phone?button('Take these orders'):p.getByRole('button',{name:/^Take .*treasury/i}))
+    if(phone){
+      await p.touchscreen.tap(242,279)
+      await p.touchscreen.tap(196,240)
+      await hit(button('Enlarge the panel'))
+    }else{
+      const army=p.locator('.map-upper .unit[data-province="akhetaten"]')
+      await army.click()
+      await army.click()
+    }
+    const draft=await p.locator('#orders-troops .unitrow').evaluateAll(ns=>
+      ns.map(n=>[...n.querySelectorAll('select')].map(s=>s.value)))
+    console.log(mode,draft)
+    assert.deepEqual(draft.filter(ds=>ds[0]!=='hold'),phone?[['move','akhetaten']]:[['move','sinai'],['support','gaza','sinai']])
+    assert.equal(draft.length,7)
+    if(paused) await hit(button('Pause'))
+    await hit(p.locator('.ghead .date'))
+    const seal=button('Seal the orders for this season')
+    const top=mode==='top',key=top||mode==='bottom'
+    await (top?p.locator('.orders h3').first():seal).scrollIntoViewIfNeeded()
+    await wait(400)
+
+    const tracker=await p.evaluateHandle(()=>{
+      const original=document.querySelector('.panelbody'),samples=[]
+      let frame=0,last='',active=true
+      const check=mark=>{
+        const n=document.querySelector('.panelbody')
+        if(!n||!n.isSameNode(original))throw Error('panel replaced')
+        const y=n.getBoundingClientRect().top
+        const bounds=e=>{
+          if(!e)return
+          const b=e.getBoundingClientRect()
+          return [b.top-y,b.bottom-y].map(x=>Number(x.toFixed(2)))
+        }
+        const q=s=>n.querySelector(s)
+        const tab=document.querySelector('.tabs .on')?.textContent
+        const h=q('h3'),a=document.activeElement
+        const r={tab,heading:h?.textContent,prompt:document.querySelector('.tabs .alert')?.textContent??(['Audience!','Your orders'].includes(tab)?tab:'-'),
+          offset:n.scrollTop,max:n.scrollHeight-n.clientHeight,height:n.clientHeight,y,focus:a.tagName+
+            (a.tagName==='BUTTON'?'/'+(a.getAttribute('aria-label')||a.innerText):''),
+          title:bounds(h),row:bounds(q('li[class^="ms-"]')),bounce:bounds(q('.ms-bounce')),loss:bounds(q('.ms-destroyed')),
+          round:bounds(q(':scope > p.muted:first-of-type')),interpreter:bounds(q(':scope > p.muted:nth-of-type(2)')),
+          greeting:bounds(q(':scope > .tablet'))}
+        const sig=JSON.stringify(r)
+        if(mark||sig!==last)samples.push({frame,t:Math.round(performance.now()),mark,...r})
+        last=sig
+        return r
+      }
+      function tick(){if(active){frame++;check();requestAnimationFrame(tick)}}
+      requestAnimationFrame(tick)
+      return {check,samples,finish(){active=false;return samples}}
+    })
+    async function mark(id,save=false){
+      const r=await tracker.evaluate((t,m)=>t.check(m),id)
+      if(save&&!film)await snap(id)
+      return r
+    }
+    const before=await mark('before',true)
+    assert.equal(before.offset,top?0:before.max)
+    assert.equal(before.focus,'BODY')
+    if(film)await wait(1400)
+    if(key)await p.keyboard.press('Enter')
+    else await hit(seal)
+    const season=p.locator('.season-panel li[class^="ms-"]').first()
+    const introduction=p.locator('.panelbody > h3').filter({hasText:/An envoy/})
+    const checkText=async label=>{
+      const text=await p.locator('.panelbody').innerText()
+      console.log(mode,label,sha(text),text.slice(0,335))
+    }
+    const next=button('Play one season')
+    if(paused){
+      await season.waitFor({timeout:45000})
+      await p.waitForFunction(()=>!document.querySelector('[aria-label="Play one season"]')?.disabled,null,{timeout:45000})
+      await wait(film?2200:700)
+      const report=await mark('report',true)
+      await checkText('report')
+      assert.equal(report.tab,'Season')
+      if(mode==='recover'){
+        await swipeDown()
+        await wait(600)
+        await mark('raised',true)
+      }
+      await mark('step')
+      await hit(next)
+    }
+    await introduction.waitFor({timeout:45000})
+    await wait(film?2200:800)
+    await mark('audience',true)
+    await checkText('audience')
+    async function swipeDown(){
+      const c=await context.newCDPSession(p)
+      const send=(type,y)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:y?[{x:140,y}]:[]})
+      await send('touchStart',165)
+      for(let i=1;i<=20;i++){
+        await wait(18)
+        await send('touchMove',Math.round(165+576*i/20))
+      }
+      await wait(150)
+      await send('touchEnd')
+      await c.detach()
+    }
+    if(film){
+      await swipeDown()
+      await wait(2000)
+      await mark('raised')
+    }else{
+      if(!paused){
+        await hit(button('Pause'))
+        await wait(400)
+        await mark('paused',true)
+      }
+      await hit(button('Season'))
+      await wait(400)
+      await mark('revisit',true)
+      await checkText('revisit')
+      await hit(button('Audience!'))
+      await wait(400)
+      await mark('return',true)
+    }
+    const data=await tracker.evaluate(t=>t.finish())
+    console.log(mode,JSON.stringify(data))
+    const rows=await receipt.evaluate(rs=>rs)
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].stayAwake,true)
+    console.log(mode,sha(JSON.stringify(rows[0])),rows[0].orders.filter(o=>o.type!=='hold'))
+    if(film)console.log('video',await p.video().path())
+  }finally{await context.close()}
+}
+try{
+  console.log(browser.version())
+  for(const mode of cases)await run(mode)
+}finally{
+  await browser.close()
+  console.log({external,sockets,media,errors,dialogs})
+}
+assert.equal(external+sockets+errors+dialogs,0)
