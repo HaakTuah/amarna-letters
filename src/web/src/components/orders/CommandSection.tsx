@@ -1,3 +1,4 @@
+import { arrivalId } from "../../ui/waiting.ts";
 import { useState } from "react";
 import {
   AllPowers,
@@ -327,8 +328,8 @@ export function CommandSection({ c }: { c: OrdersContext }) {
       </div>
       {v.crowning.length > 0 && <small>A kingship offered, the answer not yet come: {v.crowning.map(name).join(", ")}.</small>}
       {/* Item 17++: provinces that look to you, declared for you by their people or ceded to you, taken up or refused. */}
-      {v.declared.map((d) => (
-        <div key={`decl-${d.province}`} className="row" style={{ gap: ".3rem" }}>
+      {v.declared.map((d, i) => (
+        <div id={arrivalId("Declaration", i)} key={`decl-${d.province}`} className="row" style={{ gap: ".3rem" }}>
           <small>
             {provinceName(d.province)}: {d.from !== null ? `ceded to you by ${powerName(d.from)}` : "its people declare for you"}
             {d.takenUp ? "; taken up, it answers to you as the season turns if they still accept you." : ""}

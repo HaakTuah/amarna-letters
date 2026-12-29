@@ -832,6 +832,16 @@ export const CouncilViewSchema: ObjSchema<CouncilView> = obj("CouncilView", (ini
 });
 
 
+/** One thing that changed since the last seal. The index addresses the named list of this same view only. */
+export interface WaitLine {
+  kind: "Threat" | "Unit" | "Servant" | "Held" | "Offered" | "Declaration" | "News" | "Audience";
+  at: string | null;
+  index: number;
+  text: string;
+}
+
+const WaitLineSchema: ObjSchema<WaitLine> = obj("WaitLine", () => ({ kind: "News", at: null, index: 0, text: "" }), { kind: S, at: opt(S), index: I, text: S });
+
 export interface SeatView {
   turn: number;
   season: string;
@@ -964,6 +974,8 @@ export interface SeatView {
   travelTimes: string[];
   /** Last season's orders as they resolved, for every unit this court could see. */
   lastSeason: OrderOutcome[];
+  /** Computed from successive seat views at orders, including seasons slept through. */
+  waiting: WaitLine[] | null;
   /**
    * Whether this seat sleeps after its orders (see {@link GameConfig.SleepingSeats}). The cap on its sleep is never shown.
    */
@@ -1153,6 +1165,7 @@ export function newSeatView(init: Partial<SeatView> = {}): SeatView {
     inbox: [],
     travelTimes: [],
     lastSeason: [],
+    waiting: null,
     sleeps: false,
     wokenBecause: [],
     lastCalled: 0,
@@ -1256,6 +1269,7 @@ export const SeatViewSchema: ObjSchema<SeatView> = obj("SeatView", newSeatView, 
   inbox: list(() => InboxItemSchema),
   travelTimes: list(S),
   lastSeason: list(() => OrderOutcomeSchema),
+  waiting: opt(list(() => WaitLineSchema)),
   sleeps: B,
   wokenBecause: list(S),
   lastCalled: I,

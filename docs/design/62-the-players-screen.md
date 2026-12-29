@@ -66,3 +66,42 @@ orders request gives the same lines in the same order under "SEASON BRIEF", righ
 the player's own names (`shown`), as it does all the engine's text.
 
 Save version 96: the request changed.
+
+## Part 2. The seal button that knows what waits
+
+The count beside **Seal** answers the second question, “What waits for my answer?” **Next** or N goes through the
+list, one entry per tap, and wraps. The first line names the first stop, then shows the stop reached. It opens the
+action or the report, gives it keyboard focus, and shows the place on the map when there is one. Reading a line
+changes neither the count nor an order. Seal sends the orders even if the player has visited nothing and added
+nothing. Seal and sleep is available at tables with sleeping seats. An open audience comes before orders. Next
+returns to the envoy, as does F1, and the player answers there. This keeps the other tabs in place.
+
+The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
+leaves out the empty brief. On short upright phones the map leaves room for the panel. Looking back, watching or
+reading a finished game gives no power to seal. At a shared table the player switches to the seat whose answer
+is wanted before seeing its list.
+
+### What counts
+
+`SealRecord` in `src/engine/src/rules/waiting.ts` compares the ruler's successive views. The opening positions
+establish what is already there. At orders the list runs in this order.
+
+1. Foreign armies newly seen in or next to the ruler's land, including entry from a known border.
+2. The ruler's own servants newly free at court, including returning envoys.
+3. New letters of declaration, letters held or offered.
+4. A unit's arrival or failed move, an ended mandate, support or convoy, when the unit is still known there
+   with no continuing march, mandate or scheduled order. The usual hold adds nothing.
+5. A letter delivered directly to the king in the inbox.
+
+The runner keeps track through sleep and rebuilds it by reading the recorded seasons when a saved game continues.
+The entry keeps the age of the change until the next seal, while the person, unit or letter still waits. A stand-in
+decision leaves the list for the ruler. A captive's old court reports cannot establish a new sighting at home.
+During audiences only the exchanges the host is asked to answer count. A completed audience in the inbox adds
+nothing to the orders count.
+
+The same ordered lines reach the screen and the model's **WHAT WAITS** section. The worker carries the request's
+list with the view. A link uses a position in the view, so names can change on screen without changing which
+control opens. The brief also links word to the exact inbox report, and combines an entry into the realm with the
+loss or retreat there. A delayed notice says when it reached court.
+
+Save version 98 distinguishes these requests from both version 96 and the separate use of 97.

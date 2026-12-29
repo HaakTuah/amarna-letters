@@ -5,6 +5,7 @@
  */
 import {
   AllPowers,
+  SealRecord,
   canPlayOn,
   playOn,
   CURRENT_VERSION,
@@ -774,12 +775,8 @@ export class GameRunner {
     if (host.end || host.detain || reaction.acceptJob) r.done = true;
   }
 
-  private async orders(turn: number, signal?: AbortSignal): Promise<Dict<Power, TurnSubmission>> {
-    // A sleeping seat is not asked: its units hold and its scheduled orders run (the engine folds them in).
+  private keepCourtViews(views: Dict<Power, SeatView>): void {
     const S_ = this.state;
-    const engine = new TurnEngine(S_);
-    const living = alive(S_).filter((p) => !engine.isAsleep(p));
-    const views = new Dict(living.map((p) => [p, Views.for(S_, p)] as const));
     // #806: a realm's views are kept from its king's capture until he is free, for what word brings him (`captiveView`).
     for (const p of alive(S_)) {
       const k = findCharacter(S_, S_.reigns.get(p).character);
@@ -792,8 +789,36 @@ export class GameRunner {
       if (kept.length > 12) kept.shift();
       this.courtViews.set(p, kept);
     }
-    // The seat of a held king sees what he knows; the caretaker, the court's own view.
-    const seatView = (p: Power): SeatView => this.captiveView(p, views.get(p)) ?? views.get(p);
+  }
+
+  private readonly seals = new Map<Power, SealRecord>();
+
+  /** Observe the same views through sleep and when replaying the prefix of a continued game. */
+  private readSeals(views: Dict<Power, SeatView>): void {
+    if (this.isReplay) return;
+    for (const p of alive(this.state)) {
+      const seat = this.seatOf(p);
+      if (!seat.canSleep && !seat.hearsCouncil) {
+        const now = views.tryGet(p);
+        if (now) views.set(p, this.captiveView(p, now) ?? now);
+        continue;
+      }
+      const now = views.tryGet(p) ?? Views.for(this.state, p);
+      const view = this.captiveView(p, now) ?? now;
+      const record = this.seals.get(p) ?? new SealRecord();
+      this.seals.set(p, record);
+      const waiting = record.read(view);
+      if (views.has(p)) views.set(p, { ...view, waiting });
+    }
+  }
+
+  private async orders(turn: number, signal?: AbortSignal): Promise<Dict<Power, TurnSubmission>> {
+    // A sleeping seat is not asked: its units hold and its scheduled orders run (the engine folds them in).
+    const S_ = this.state;
+    const engine = new TurnEngine(S_);
+    const living = alive(S_).filter((p) => !engine.isAsleep(p));
+    const views = new Dict(living.map((p) => [p, Views.for(S_, p)] as const));
+    this.keepCourtViews(views);
     // A shadow brain: the stand-in reads every model or file seat's view each season, asleep or awake, so that when a call
     // fails it plays a king who remembers. Its reading changes nothing in the game, so replays stay exact; a strict replay
     // asks no seat and skips it.
@@ -813,15 +838,17 @@ export class GameRunner {
         if (view === undefined) this.council.observe(Views.for(S_, p));
         else view.council = this.council.advise(view);
       }
+    this.readSeals(views);
+
     const results = await Promise.all(
       living.map((p) =>
         this.recorded<TurnSubmission>(
           `t${turn}/orders/${p}`,
           TurnSubmissionSchema,
-          () => this.seatOf(p).decide(seatView(p), signal),
+          () => this.seatOf(p).decide(views.get(p), signal),
           async () => {
             // The script king stands in; the seat itself has not seen this season (its digest is kept for it).
-            const stand = await this.fallbackSeat.decide(seatView(p), signal);
+            const stand = await this.fallbackSeat.decide(views.get(p), signal);
             stand.fromFallback = true;
             return stand;
           },
@@ -830,6 +857,7 @@ export class GameRunner {
       ),
     );
     const out = new Dict(living.map((p, i) => [p, results[i]] as const));
+    for (const [p, result] of out) if (!result.fromFallback) this.seals.get(p)?.seal();
     // #806: a realm whose king is held is kept by the caretaker, asked whether its seat sleeps or not; the seat's own
     // orders are the captive's.
     const held = alive(S_).filter((p) => heldKing(S_, p) !== null);

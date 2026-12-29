@@ -6,6 +6,8 @@
  */
 import {
   seasonBrief,
+  whatWaits,
+  type WaitLine,
   AllPowers,
   journeyGroups,
   mandateText,
@@ -191,6 +193,11 @@ export function briefText(v: SeatView): string {
   return `SEASON BRIEF (what happened to you, most urgent first; the details are below):\n${lines.map((l) => `  - ${l.text}\n`).join("")}`;
 }
 
+export function waitingText(lines: WaitLine[], orders: boolean): string {
+  const advice = orders ? " No new orders are required." : "";
+  return `WHAT WAITS (${lines.length}).${advice}\n${lines.map(l => `  - ${l.text}\n`).join("")}`;
+}
+
 export function situation(v: SeatView, read: ReadonlySet<string> = NoneRead): string
     {
         const map = WorldMap.default;
@@ -199,7 +206,7 @@ export function situation(v: SeatView, read: ReadonlySet<string> = NoneRead): st
         if (woke.length > 0) sb.appendLine(woke);
         sb.appendLine(`SEASON: turn ${v.turn}, ${v.season} by your court's reckoning.`);
         // Item 18b: what happened to you this season, most urgent first, as your screen's brief says it (one source).
-        sb.append(briefText(v));
+        sb.append(briefText(v) + waitingText(whatWaits(v), true));
         // Item 16, "Omens of the end": what the court's diviners read this season, in words only.
         if (v.omens !== ``) sb.appendLine(`OMENS: ${v.omens}`);
         // Item 13: where the court is, and (item 17b, part C) where the king stands apart from it, from where his orders go out.

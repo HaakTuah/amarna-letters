@@ -1,3 +1,4 @@
+import { arrivalId } from "../../ui/waiting.ts";
 import { useState } from "react";
 import { buyLetter, letter, type Power } from "@amarna/engine";
 import { powerName, provinceName } from "../../ui/format.ts";
@@ -17,11 +18,11 @@ export function LettersSection({ c }: { c: OrdersContext }) {
   return (
     <div className="section">
       <h3>Offers taken on the road</h3>
-      {v.lettersHeld.map((h) => {
+      {v.lettersHeld.map((h, i) => {
         const holder: Power | null = v.owner.getOrDefault(h.province, null);
         const to = [h.claimant, ...(holder !== null && holder !== h.claimant && holder !== c.me ? [holder] : [])];
         return (
-          <div key={`held-${key(h)}`} className="row" style={{ gap: ".3rem", flexWrap: "wrap" }}>
+          <div id={arrivalId("Held", i)} key={`held-${key(h)}`} className="row" style={{ gap: ".3rem", flexWrap: "wrap" }}>
             <small>
               The people of {provinceName(h.province)} to {powerName(h.claimant)}, written in turn {h.written}: “{h.words}”
               {h.askedOf !== null ? ` You asked ${powerName(h.askedOf)} ${h.price} shekels for it.` : ""}
@@ -40,8 +41,8 @@ export function LettersSection({ c }: { c: OrdersContext }) {
           </div>
         );
       })}
-      {v.lettersOffered.map((h) => (
-        <div key={`offered-${key(h)}`} className="row" style={{ gap: ".3rem" }}>
+      {v.lettersOffered.map((h, i) => (
+        <div id={arrivalId("Offered", i)} key={`offered-${key(h)}`} className="row" style={{ gap: ".3rem" }}>
           <small>
             {powerName(h.heldBy)} holds the offer of the people of {provinceName(h.province)} to {powerName(h.claimant)}, written in turn {h.written}, for {h.price} shekels.
           </small>

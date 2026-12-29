@@ -6,6 +6,8 @@
  */
 import { seasonBrief, type BriefAnswer, type BriefKind, type SeatView } from "@amarna/engine";
 
+import { arrivalId } from "./waiting.ts";
+
 export interface BriefRow {
   kind: BriefKind;
   /** The line as the engine words it; the page shows it in the player's names (`shown`). */
@@ -36,5 +38,6 @@ const Answers: Record<BriefAnswer, { tab: "orders" | "inbox"; section: string | 
 };
 
 export function briefRows(v: SeatView): BriefRow[] {
-  return seasonBrief(v).map((l) => ({ kind: l.kind, text: l.text, ...Look[l.kind], at: l.at, ...Answers[l.answer] }));
+  return seasonBrief(v).map((l) => ({ kind: l.kind, text: l.text, ...Look[l.kind], at: l.at, ...Answers[l.answer],
+    ...(l.answer === "News" && l.news !== undefined ? { section: arrivalId("News", l.news) } : {}) }));
 }

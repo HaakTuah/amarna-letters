@@ -8,25 +8,22 @@ import { shown } from "../ui/names.ts";
  */
 export function SeasonBrief({ view, onLine }: { view: SeatView; onLine: (row: BriefRow) => void }) {
   const rows = briefRows(view);
+  if (!rows.length) return null;
   return (
     <section className="brief" aria-label="This season">
-      {rows.length === 0 ? (
-        <p className="brief-none">Nothing new concerns you this season.</p>
-      ) : (
-        <ul>
-          {rows.map((r, i) => (
-            <li key={i}>
-              <button className={`brief-line brief-${r.kind.toLowerCase()}`} onClick={() => onLine(r)}>
-                <span className="brief-icon" aria-hidden="true">
-                  {r.icon}
-                </span>
-                <span className="sr">{r.label}: </span>
-                <span className="brief-text">{shown(r.text)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul>
+        {rows.map((r, i) => (
+          <li key={i}>
+            <button className={`brief-line brief-${r.kind.toLowerCase()}`} onClick={() => onLine(r)}>
+              <span className="brief-icon" aria-hidden="true">
+                {r.icon}
+              </span>
+              <span className="sr">{r.label}: </span>
+              <span className="brief-text">{shown(r.text)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -17,7 +17,7 @@ import { useState } from "react";
 import { type Form, clamp, newForm } from "./form.ts";
 
 /** The orders panel's state and actions, shared by its sections. */
-export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => void, onSubmit: (sleep: boolean) => void) {
+export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => void) {
   const v = draft.view;
   const me = v.power;
   const [f, setF] = useState<Form>(() => newForm(me));
@@ -96,7 +96,7 @@ export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => 
   const toggle = <T,>(list: T[], item: T, on: boolean): T[] => (on ? (list.includes(item) ? list : [...list, item]) : list.filter((x) => x !== item));
   const g = f.g;
   const greetingText = Greeting.render(me, f.sendTo as Power, g);
-  return { draft, state, onChanged, onSubmit, v, me, f, set, structured, wage, jobTerm, visibleUnits, ready, reserved, others, mine, add, price, sallyMin, sallying, addStandingOrder, addStanding, addDispatch, addSpy, toggle, g, greetingText };
+  return { draft, state, onChanged, v, me, f, set, structured, wage, jobTerm, visibleUnits, ready, reserved, others, mine, add, price, sallyMin, sallying, addStandingOrder, addStanding, addDispatch, addSpy, toggle, g, greetingText };
 }
 
 export type OrdersContext = ReturnType<typeof useOrders>;

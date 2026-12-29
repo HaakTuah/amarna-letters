@@ -8,7 +8,6 @@ import {
 } from "@amarna/engine";
 import { describeOrder, powerName, shekels, when } from "../ui/format.ts";
 import { OrderDraft } from "../ui/order-draft.ts";
-import { withKey } from "../ui/keys.ts";
 import { num } from "./orders/form.ts";
 import { useOrders } from "./orders/use-orders.ts";
 import { TroopsSection } from "./orders/TroopsSection.tsx";
@@ -35,8 +34,8 @@ export function travelTimes(lines: readonly string[]): string {
 }
 
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
-export function OrdersPanel({ draft, state, onChanged, onSubmit }: { draft: OrderDraft; state: GameState; onChanged: () => void; onSubmit: (sleep: boolean) => void }) {
-  const c = useOrders(draft, state, onChanged, onSubmit);
+export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; state: GameState; onChanged: () => void }) {
+  const c = useOrders(draft, state, onChanged);
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
 
   return (
@@ -156,20 +155,6 @@ export function OrdersPanel({ draft, state, onChanged, onSubmit }: { draft: Orde
             }}
           />
         </div>
-        <button className="primary" onClick={() => onSubmit(false)} title={withKey("Seal the orders for this season", "endSeason")}>
-          Seal the orders for this season
-        </button>
-        {/* Sleep is for every seat (item 9+a): the seasons pass by themselves until something concerns you, or you wake. */}
-        {state.config.sleepingSeats && (
-          <button
-            className="small"
-            style={{ marginLeft: ".5rem" }}
-            title="Your orders, scheduled orders, standing orders and answers act for you; you are woken when something concerns you, or when you choose to wake"
-            onClick={() => onSubmit(true)}
-          >
-            Seal and sleep until something concerns me
-          </button>
-        )}
       </div>
     </div>
   );

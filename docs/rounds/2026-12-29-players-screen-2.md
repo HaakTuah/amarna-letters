@@ -1,0 +1,39 @@
+# Item 18b, part 2. The seal button that knows what waits
+
+A ruler can now seal from any panel while orders are open. Next visits the new business one item at a time.
+[The design note](../design/62-the-players-screen.md) describes the order of the list and what clears it.
+
+## Readings taken
+
+- A letter waiting can be a declaration from a province, a letter the king holds or is offered, or a letter
+  addressed to the king directly. A king's own outgoing letter stays in the correspondence. A report about an
+  audience already held belongs in the brief. During the audience itself Next returns to the answer.
+- “Since the last seal” needs a memory of the ruler's own view. Opening positions, including free servants and
+  border guards, establish that memory. A sighting must still be visible. A normal hold continues quietly.
+  Sleep can outlast a finished order, so the list remembers the date of a finished move through the skipped seasons.
+- The count records news. Reading a report or drafting an order leaves the count alone. The seal clears it.
+  An empty set of orders is valid, and standing orders and waking conditions keep their existing meaning.
+- Part one's three lines for a single fight now combine entry, retreat or destruction and the threat there.
+  Tapping word opens the actual report even when the previous season's snapshot lacks it.
+- The request changed. Version 98 keeps these saves distinct from versions 96 and 97.
+- The live design document was unavailable. Following [the index](../intent/INDEX.md), I used the copy on
+  main at `a2a599fd` and checked again against main. The intent files and builder rules had no changes.
+
+## Checks during the build
+
+- The focused tests exercise actual orders, a move from Nippur to Ur during sleep, a wake three seasons later,
+  continuation from the saved log, and the next seal. They compare the worker's list and audience to requests
+  made with a stand-in, including names, dates and order. They also check a delayed or absent report, a
+  standing answer, a continuing march, shared seats, history and remapped controls.
+- In the first phone preview, at 320 × 568 only 35 pixels remained for orders. Leaving out the empty brief and
+  reserving panel space below the map raised that to 141 pixels in the second preview. The quiet opening for
+  Egypt, seed 76546, had reachable controls at least 44 pixels high at 12 sizes. The next audience could be
+  reached from its button on a phone held sideways at 568 × 320. A long first battle line on desktop exposed
+  the button's default single-line style, so brief lines now wrap.
+- No rule or script strategy changed. There is no new use-against-ignore comparison. No live model ran.
+
+## Still to check
+
+Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.
+The free local model trial of the changed request remains open. The next screen part is orders on the thing.
+Absent land on the map, the long lists for Records and the first game's winners remain with their existing parts.

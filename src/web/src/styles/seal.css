@@ -1,0 +1,43 @@
+/* A ruler can seal from any panel. Keep the controls outside both scrolling regions. */
+.seal-bar {
+    flex: none;
+    padding: .4rem .5rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+}
+.seal-bar p {
+    margin: 0 .35rem .35rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    max-height: 3.9em;
+    overflow: auto;
+}
+.seal-bar > div { display: flex; align-items: stretch; gap: .4rem; }
+.seal-bar button {
+    flex: 1 1 auto;
+    min-height: max(44px, 2.75rem);
+    padding: .35rem;
+    white-space: normal;
+    line-height: 1.15;
+}
+.seal-bar .primary { font-weight: 600; min-width: 3.5rem; }
+.seal-bar button:active:not(:disabled) { border-color: var(--ink); }
+.seal-bar button:disabled { opacity: 1; color: var(--muted); background: none; }
+.side:has(.seal-bar) .notices { max-height: 18%; overflow: auto; }
+.side:has(.seal-bar) .brief { flex-shrink: 1; max-height: 32%; min-height: 0; }
+.side:has(.seal-bar) .panelbody { flex-basis: 8rem; }
+.panelbody [tabindex="-1"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; scroll-margin: .35rem; }
+
+/* On short upright phones leave room below the map for the seal and the order it opens. */
+@media (orientation: portrait) and (max-height: 740px) {
+    .game:has(.seal-bar) .mapcol { max-height: max(7rem, 100dvh - 29rem); }
+}
+
+/* Leave a line of the brief and a control in reach even on a phone held sideways. */
+@media (max-height: 560px) {
+    .side:has(.seal-bar) .brief { flex: none; max-height: 3rem; padding-block: 0; }
+    .seal-bar { padding: .2rem .3rem; }
+    .seal-bar p { margin: 0 .2rem .15rem; font-size: .86rem; max-height: 2.6em; }
+    .seal-bar button { padding: .15rem; font-size: .9rem; }
+    .seal-bar > div { gap: .2rem; }
+}

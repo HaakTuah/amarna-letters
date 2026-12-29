@@ -15,7 +15,8 @@ keep the decisions and reports.
   [PR 961](https://github.com/HaakTuah/amarna-letters/pull/961), including patched play,
   vassalage and the coffer. Check why city-states won all eight runs of 18b’s first game.
 - **18a, the world in graphs.** After 18.
-- **18b, the player's screen.** Beside 18. Next comes the seal button in
+- **18b, the player's screen.** Beside 18. [Part 2, the seal](rounds/2026-12-29-players-screen-2.md)
+  is in progress on `recovery/20261229-sealstep`. Next comes orders on the thing in
   [screen order](intent/interface-and-the-council/the-players-screen.md). Carry forward
   [part one's open finds](rounds/2026-11-19-players-screen-1.md) from
   [PR 1023](https://github.com/HaakTuah/amarna-letters/pull/1023), including drawing absent land
@@ -44,7 +45,7 @@ keep the decisions and reports.
 
 - **Orchestrator.** Check archive item 189's private follow-up under floor rule 9. Report any missing completed
   Security Review row in Codex's review summary. Reconcile #1014 against #1030, #1031 and #1058 without editing
-  GitHub records. The design session decides any change to par from #1028's investigation (#1063).
+  GitHub records. The design session decides any change to par from #1028's investigation (#1091).
 - **Polish.** Resume [the remaining frame work](rounds/2026-11-19-phone-frames-5.md) from
   [PR 1027](https://github.com/HaakTuah/amarna-letters/pull/1027), then
   [finds and fixes](rounds/2026-10-31-polish-lane.md), including both themes and rulebook wording. Keep play,

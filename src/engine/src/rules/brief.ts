@@ -14,6 +14,7 @@ import type { SeatView, UnitView } from "../model/views.ts";
 import { FeeDueTitle } from "../turn/court.ts";
 import { formatMoney } from "./calendar.ts";
 import { upper } from "./wording.ts";
+import { sentToKing } from "./waiting.ts";
 
 /** What a line tells, in the order of urgency the brief keeps. */
 export const BriefKindValues = ["Threat", "Battle", "Word", "Promise", "Errand", "Short"] as const;
@@ -30,6 +31,8 @@ export interface BriefLine {
   /** The province it happened in, for the map to show, or null where it has no one place. */
   at: string | null;
   answer: BriefAnswer;
+  /** Position in this view’s inbox, before any sorting on screen. */
+  news?: number;
 }
 
 /** The most lines a brief holds; past it, the last says how many more wait in this season's news. */
@@ -56,50 +59,55 @@ const heldBy = (id: string, p: Power): string => (powerName(p).replace(/^the /u,
 export function seasonBrief(v: SeatView): BriefLine[] {
   const me = v.power;
   const map = WorldMap.default;
-  const mine = new Set([...v.owner.entries()].filter(([, o]) => o === me).map(([id]) => id));
+  const mine = new Set([...v.owner.entries()].filter(([id, o]) => o === me && !v.ownerAsOf.has(id)).map(([id]) => id));
   const lines: BriefLine[] = [];
-  const add = (kind: BriefKind, text: string, at: string | null, answer: BriefAnswer): void => {
-    lines.push({ kind, text, at, answer });
+  const add = (kind: BriefKind, text: string, at: string | null, answer: BriefAnswer, news?: number): void => {
+    lines.push({ kind, text, at, answer, news });
   };
 
-  // A foreign army in its land, or at its border: its own cities under siege first, then troops in its land, then troops
-  // that came next to it last season (those that merely stand there, in their own land or another's, are no news).
-  for (const x of v.sieges.filter((x) => x.holder === me && x.besieger !== me))
-    add("Threat", `${name(x.province)}, your city, is under siege by ${whose(x.besieger)} army.`, x.province, "Troops");
-  const besieged = new Set(v.sieges.filter((x) => x.holder === me).map((x) => x.province));
-  const foreign = v.units.filter((u) => u.power !== me && !besieged.has(u.province));
-  const byPower = (us: readonly UnitView[]): Map<Power, UnitView[]> => {
-    const out = new Map<Power, UnitView[]>();
-    for (const u of us) out.set(u.power, [...(out.get(u.power) ?? []), u]);
-    return out;
-  };
-  for (const [p, us] of byPower(foreign.filter((u) => mine.has(u.province))))
-    add("Threat", `${upper(whose(p))} ${troops(us)} ${us.length === 1 ? "stands" : "stand"} in your land, in ${places(us.map((u) => u.province))}.`, us[0].province, "Troops");
-  const arrived = new Set(v.lastSeason.filter((o) => o.power !== me && o.order === "move" && o.succeeded && o.target !== null).map((o) => `${o.power}|${o.target}`));
-  const border = (u: UnitView): boolean => !mine.has(u.province) && arrived.has(`${u.power}|${u.province}`) && map.neighbors(u.province).some((n) => mine.has(n));
-  for (const [p, us] of byPower(foreign.filter(border)))
-    add("Threat", `${upper(whose(p))} ${troops(us)} came to your border, to ${places(us.map((u) => u.province))}.`, us[0].province, "Troops");
-
-  // A battle of its own last season: its troops beaten or lost, its attacks, and attacks on it. A move that got in has
-  // entered the land, never taken it: land changes hands as the next season begins, or by a siege, and the walls may hold.
-  for (const o of v.lastSeason) {
-    if (o.power === me) {
-      if (o.destroyed) add("Battle", `Your ${kind(o)} in ${name(o.province)} was destroyed.`, o.province, "Troops");
-      else if (o.fellBack !== null) add("Battle", `Your ${kind(o)} was beaten from ${name(o.province)} and fell back to ${name(o.fellBack)}.`, o.fellBack, "Troops");
-      else if (o.order === "move" && o.target !== null && !o.guest && o.targetOwner !== null && o.targetOwner !== me)
-        add("Battle", o.succeeded ? `Your ${kind(o)} entered ${name(o.target)}${heldBy(o.target, o.targetOwner)}.` : `Your ${kind(o)}'s attack from ${name(o.province)} on ${name(o.target)} failed.`, o.target, "Troops");
-    } else if (o.order === "move" && o.target !== null && !o.guest && o.targetOwner === me)
-      add("Battle", o.succeeded ? `${upper(whose(o.power))} ${kind(o)} entered ${name(o.target)}, your land.` : `${upper(whose(o.power))} ${kind(o)} attacked ${name(o.target)} and was held off.`, o.target, "Troops");
+  if (v.heldAt === null) {
+    const fought = battles(v);
+    const entered = new Set(fought.filter(l => l.kind === "Threat").map(l => l.at));
+    // A foreign army in its land, or at its border: its own cities under siege first, then troops in its land, then troops
+    // that came next to it last season (those that merely stand there, in their own land or another's, are no news).
+    for (const x of v.sieges.filter((x) => x.holder === me && x.besieger !== me)) {
+      const entry = fought.find(l => l.kind === "Threat" && l.at === x.province);
+      if (entry) entry.text += " Your city is under siege.";
+      else add("Threat", `${name(x.province)}, your city, is under siege by ${whose(x.besieger)} army.`, x.province, "Troops");
+    }
+    const besieged = new Set(v.sieges.filter((x) => x.holder === me).map((x) => x.province));
+    const foreign = v.units.filter((u) => u.power !== me && !besieged.has(u.province) && !entered.has(u.province));
+    const byPower = (us: readonly UnitView[]): Map<Power, UnitView[]> => {
+      const out = new Map<Power, UnitView[]>();
+      for (const u of us) out.set(u.power, [...(out.get(u.power) ?? []), u]);
+      return out;
+    };
+    for (const [p, us] of byPower(foreign.filter((u) => mine.has(u.province))))
+      add("Threat", `${upper(whose(p))} ${troops(us)} ${us.length === 1 ? "stands" : "stand"} in your land, in ${places(us.map((u) => u.province))}.`, us[0].province, "Troops");
+    const arrived = new Set(v.lastSeason.filter((o) => o.power !== me && o.order === "move" && o.succeeded && o.target !== null).map((o) => `${o.power}|${o.target}`));
+    const border = (u: UnitView): boolean => !mine.has(u.province) && arrived.has(`${u.power}|${u.province}`) && map.neighbors(u.province).some((n) => mine.has(n));
+    for (const [p, us] of byPower(foreign.filter(border)))
+      add("Threat", `${upper(whose(p))} ${troops(us)} came to your border last season, to ${places(us.map((u) => u.province))}.`, us[0].province, "Troops");
+    lines.push(...fought);
   }
 
   // The season's news that waits on the king: a letter or envoy, a promise kept or broken, an errand done.
   // Word and errands come to the court, where the map shows them; a promise of gold has no one place.
-  for (const i of v.inbox) {
+  for (const [index, i] of v.inbox.entries()) {
     const line = newsLine(i, v);
-    if (line !== null) add(line.kind, line.text, line.kind === "Promise" || v.courtAt === "" ? null : v.courtAt, line.answer);
+    if (line !== null) {
+      const text = i.lag > 0 ? line.text + " (Reached court " + (i.lag === 1 ? "last season" : i.lag + " seasons ago") + ".)" : line.text;
+      add(line.kind, text, line.kind === "Promise" || v.courtAt === "" ? null : v.courtAt, line.answer, index);
+    }
   }
 
   // Gold or grain running short.
+  if (v.heldAt === null) shortages(v, mine, add);
+  return compact(lines);
+}
+
+function shortages(v: SeatView, mine: Set<string>, add: (kind: BriefKind, text: string, at: string | null, answer: BriefAnswer) => void): void {
+  const me = v.power;
   const due = v.upkeep + v.worksUpkeep + v.fees;
   if (due > 0 && v.gold < due) add("Short", `Your treasury holds ${formatMoney(v.gold)}, less than a season's pay of your troops, works and servants (${formatMoney(due)}).`, null, "Treasury");
   // As the court knows them now: an old report of a far troop or province is not this season's news.
@@ -107,7 +115,9 @@ export function seasonBrief(v: SeatView): BriefLine[] {
   if (hungry.length > 0) add("Short", `Your ${troops(hungry)} in ${places(hungry.map((u) => u.province))} went ${hungry.every((u) => u.unpaid > 0 && u.hungry === 0) ? "unpaid" : "hungry"} last season.`, hungry[0].province, "Troops");
   const unfed = v.provinces.filter((x) => mine.has(x.province) && x.reported === null && x.fed < 1000);
   if (unfed.length > 0) add("Short", `Your people went short of grain last season in ${places(unfed.map((x) => x.province))}.`, unfed[0].province, "Treasury");
+}
 
+function compact(lines: BriefLine[]): BriefLine[] {
   // The same line twice is one line, with how many times ("Word from Haya, a spy's report (twice).").
   const merged: BriefLine[] = [];
   const times = new Map<string, number>();
@@ -135,6 +145,7 @@ function newsLine(i: InboxItem, v: SeatView): { kind: BriefKind; text: string; a
     case "EnvoyReport":
       return { kind: "Word", text: `${i.title} with his report.`, answer: "News" };
     case "SpyReport": {
+      if (!i.title.startsWith("Word from ")) return { kind: "Word", text: i.title + ".", answer: "News" };
       // Who sent it, and where the court posted him, as its own servants' list says.
       const spy = [...v.court, ...v.known].find((c) => c.id === i.subject) ?? null;
       const post = spy?.errandWhere ?? null;
@@ -146,6 +157,7 @@ function newsLine(i: InboxItem, v: SeatView): { kind: BriefKind; text: string; a
     case "Candidates":
       return i.title === "No candidates" ? null : { kind: "Errand", text: `${i.title}.`, answer: "Court" };
     case "Notice":
+      if (sentToKing(i)) return { kind: "Word", text: i.title + ".", answer: "News" };
       if (PromiseTitles.has(i.title)) return { kind: "Promise", text: firstSentence(i.body), answer: i.title === FeeDueTitle ? "Court" : "Treasury" };
       if (ErrandTitles.has(i.title) || i.title.endsWith(" returns")) return { kind: "Errand", text: firstSentence(i.body), answer: "Court" };
       return null;
@@ -164,4 +176,35 @@ const ErrandTitles: ReadonlySet<string> = new Set(["Agent returns", "Gold brough
 function firstSentence(body: string): string {
   const end = body.search(/[.!?](\s|$)/u);
   return end < 0 ? `${body.trim()}.` : body.slice(0, end + 1).trim();
+}
+
+/** Entry, destruction or retreat and the force still there belong to the same fight. Distinct failed attacks stay distinct. */
+function battles(v: SeatView): BriefLine[] {
+  const me = v.power;
+  const lines: BriefLine[] = [];
+  const beaten = new Map(v.lastSeason.filter(o => o.power === me && (o.destroyed || o.fellBack !== null)).map(o => [o.province, o]));
+  const loss = (o: OrderOutcome): string => o.destroyed
+    ? `Your ${kind(o)} in ${name(o.province)} was destroyed last season.`
+    : `Your ${kind(o)} was beaten from ${name(o.province)} last season and fell back to ${name(o.fellBack!)}.`;
+  for (const o of v.lastSeason) {
+    const at = o.target;
+    if (o.order !== "move" || at === null || o.guest) continue;
+    if (o.power === me) {
+      if (o.targetOwner === null || o.targetOwner === me || beaten.has(o.province)) continue;
+      const text = o.succeeded ? `Your ${kind(o)} entered ${name(at)}${heldBy(at, o.targetOwner)} last season.` : `Your ${kind(o)}'s attack from ${name(o.province)} on ${name(at)} failed last season.`;
+      lines.push({ kind: "Battle", text, at, answer: "Troops" });
+    } else if (o.targetOwner === me) {
+      const who = `${whose(o.power)} ${kind(o)}`;
+      const there = o.succeeded && v.units.some(u => u.power === o.power && u.province === at);
+      let text = o.succeeded ? `Last season ${who} entered ${name(at)}, your land.` : `Last season ${who} attacked ${name(at)} and was held off.`;
+      const lost = beaten.get(at);
+      if (o.succeeded && lost !== undefined) {
+        text += lost.destroyed ? ` Your ${kind(lost)} was destroyed.` : ` Your ${kind(lost)} fell back to ${name(lost.fellBack!)}.`;
+        beaten.delete(at);
+      }
+      lines.push({ kind: there ? "Threat" : "Battle", text, at, answer: "Troops" });
+    }
+  }
+  for (const o of beaten.values()) lines.push({ kind: "Battle", text: loss(o), at: o.fellBack ?? o.province, answer: "Troops" });
+  return lines;
 }

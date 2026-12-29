@@ -1,6 +1,7 @@
 import { NewsKinds, WorldMap, authorityText, nameFrom, newHostReply, newTabletProposal, renderClause, type AudienceView, type Clause, type HostReply, type SeatView } from "@amarna/engine";
 import { useState } from "react";
 import { powerName, shekels, when } from "../ui/format.ts";
+import { arrivalId } from "../ui/waiting.ts";
 import { ClauseEditor } from "./ClauseEditor.tsx";
 import { num } from "./orders/form.ts";
 
@@ -42,7 +43,7 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
 
   return (
     <>
-      <h3>An envoy of {powerName(a.from)} before your throne</h3>
+      <h3 id={arrivalId("Audience", 0)}>An envoy of {powerName(a.from)} before your throne</h3>
       <p className="muted">
         Round {a.round} of {a.maxRounds} · {nameFrom(a.envoy)} {a.envoy.knownFacts.length > 0 ? "· " + a.envoy.knownFacts.join(" ") : ""}
       </p>

@@ -10,6 +10,7 @@ import {
   distinct,
   groupBy,
   newTurnSubmission,
+  audienceWaits,
   type AudienceView,
   type TabletView,
   type GameConfig,
@@ -56,7 +57,7 @@ import {
 import { fieldsDiffer } from "./ladder.ts";
 import { ModelIds, OutputCaps } from "./models.ts";
 import { Parse } from "./parse.ts";
-import { courtBrief, identity, ordersLine, realmBrief, situation, sleepLine } from "./prompts.ts";
+import { courtBrief, identity, ordersLine, realmBrief, situation, sleepLine, waitingText } from "./prompts.ts";
 import { audience, ordersStandAtCourt } from "./prompt-audience.ts";
 import { tabletBrief, tabletLine } from "./prompt-letters.ts";
 import { GoldLifeline } from "./prompt-economy.ts";
@@ -386,6 +387,7 @@ export class LlmLeaderSeat implements ISeat {
   audienceCall(view: AudienceView, court: SeatView): CallSpec {
     const user = new Sb();
     this.courtOpening(user, view, court, [view.from]);
+    user.append(waitingText(audienceWaits(court, [view]), false));
     user.appendLine(audience(view));
     return {
       key: `t${view.turn}/aud/${view.audienceId}/host/${view.round}`,
@@ -410,6 +412,7 @@ export class LlmLeaderSeat implements ISeat {
     const first = views[0];
     const user = new Sb();
     this.courtOpening(user, first, court, distinct(views.map((v) => v.from)));
+    user.append(waitingText(audienceWaits(court, views), false));
     user.appendLine(
       views.length === 1
         ? "ONE ENVOY STANDS BEFORE YOU. Answer him under answers, by his id."

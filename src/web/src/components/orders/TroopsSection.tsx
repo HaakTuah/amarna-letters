@@ -1,3 +1,4 @@
+import { arrivalId } from "../../ui/waiting.ts";
 import {
   MaxStanding,
   payFee,
@@ -31,7 +32,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
             onChanged();
           };
           return (
-            <div className="unitrow" key={at}>
+            <div className="unitrow" key={at} id={arrivalId("Unit", v.units.indexOf(unit))}>
               <span>
                 <Emblem power={me} /> {unit.kind === "Army" ? "Army" : "Fleet"} {provinceName(at)}
                 {unit.men > 0 && <span className="muted"> · {unit.men} men</span>}

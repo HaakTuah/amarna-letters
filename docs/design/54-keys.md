@@ -13,14 +13,15 @@ an action adds its row there and its handler where it lives.
 keys, Escape, its windows on F1 to F10 (the ruler is the seat; the realm, the provinces; the military, the standings;
 the courtiers, the people; intrigue, the inbox; factions, the threads; decisions, the events; the encyclopedia, the
 rules; F10, the first free key, the chronicles), E for its realms map, and W, A, S, D with the arrows to move the map.
-Enter seals one's season, as in Civilization (seasons are turns). Where neither game has a like (the mood of the land, a
+Enter seals one's season, as in Civilization (seasons are turns). N visits the next thing waiting at the seal. A player
+who had already assigned N keeps that assignment. Where neither game has a like (the mood of the land, a
 model's own words, the trail, the follow, the legends, the timeline's and the zoom's buttons, item 17+++b's Search and History windows) the mood takes R, the next key
 of Crusader Kings III's map-mode row, and the rest have none until a player gives them one; the wheel zooms. F4, Crusader Kings III's council, waits for the council's window.
 
 **Each changeable.** A player's own keys are kept in this browser (`amarna-keys` in local storage; the page works without
 it). A key already given to an action is refused for a second, so no key ever does two things, and the keys the browser
 keeps (Tab, F11, F12, the modifiers) are never taken. No key acts while something is typed, nor with Ctrl, Alt or the
-Command key held; Enter on a button or a link is the button's own. Only the map's moving repeats while its key is held.
+Command key held. On a button, link or summary, Enter and Space keep their browser behaviour, even after remapping. Only the map's moving repeats while its key is held.
 
 **Space in the middle of a season.** Pausing holds the season playing out where it stands: the page's clock
 (`client.ts`, `holdPlayout`) and the map's (`svg-renderer.ts`, `hold`: its animations paused, its timers kept with what is

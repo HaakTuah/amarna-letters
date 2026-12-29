@@ -1,4 +1,5 @@
-import { clauseTag, inboxOf, ledger, type GameState, type InboxKind, type Power } from "@amarna/engine";
+import { clauseTag, inboxOf, ledger, waitingNews, type SeatView, type GameState, type InboxKind, type Power } from "@amarna/engine";
+import { arrivalId } from "../ui/waiting.ts";
 import { useState } from "react";
 import { dated, powerName, shekels, whenCap } from "../ui/format.ts";
 
@@ -15,12 +16,19 @@ const pill = (title: string, k: InboxKind): string => {
 };
 
 /** What has reached a court, the newest season first. */
-export function InboxPanel({ state, power }: { state: GameState; power: Power }) {
+export function InboxPanel({ state, power, view = null }: { state: GameState; power: Power; view?: SeatView | null }) {
   const [showAll, setShowAll] = useState(false);
-  const items = inboxOf(state, power);
+  // The page's last closed season can lack today's reports and include future deliveries.
+  // Keep the request's own objects so each report has the same index here and at its link.
+  const fresh = view ? waitingNews(view) : [];
+  const older = inboxOf(state, power).filter(i => view === null ? i.turn <= state.turn : i.turn < view.turn && !view.whileAsleep.some(
+    x => x.turn === i.turn && x.kind === i.kind && x.title === i.title && x.body === i.body && x.subject === i.subject
+  ));
+  const items = [...fresh, ...older];
   const turns = [...new Set(items.map((i) => i.turn))].sort((a, b) => b - a);
-  const shown = showAll ? turns : turns.slice(0, 1);
+  const shown = showAll ? turns : turns.filter((turn, i) => !i || fresh.some(x => x.turn === turn));
   const t = state.treasuries.get(power);
+  const lots = view?.unassayedGold.length ?? t.lots.length;
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: ".5rem" }}>
@@ -30,8 +38,8 @@ export function InboxPanel({ state, power }: { state: GameState; power: Power })
         </label>
       </div>
       <p className="muted">
-        Treasury (by your ledger): {shekels(ledger(t))}
-        {t.lots.length > 0 ? `, including ${t.lots.length} unassayed shipment${t.lots.length === 1 ? "" : "s"}` : ""}.
+        Treasury (by your ledger): {shekels(view?.gold ?? ledger(t))}
+        {lots > 0 ? `, including ${lots} unassayed shipment${lots === 1 ? "" : "s"}` : ""}.
       </p>
       {items.length === 0 && <p className="muted">Nothing has arrived yet.</p>}
       {shown.map((turn) => (
@@ -43,7 +51,7 @@ export function InboxPanel({ state, power }: { state: GameState; power: Power })
             .filter((i) => i.turn === turn)
             .sort((a, b) => order(a.kind) - order(b.kind))
             .map((item, i) => (
-              <div className="item" key={i}>
+              <div className="item" key={i} id={fresh.includes(item) ? arrivalId("News", fresh.indexOf(item)) : undefined}>
                 <h4>
                   {item.title} {pill(item.title, item.kind) !== "" && <span className="pill">{pill(item.title, item.kind)}</span>}
                 </h4>

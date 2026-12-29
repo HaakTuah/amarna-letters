@@ -35,7 +35,7 @@ describe("SaveVersionTests", () => {
   }
 
   test("New games are saved under the current version", async () => {
-    Assert.equal(96, CURRENT_VERSION);
+    Assert.equal(98, CURRENT_VERSION);
     Assert.equal(CURRENT_VERSION, newGame(1).version);
     let log = await playedLog(4, 1);
     Assert.equal(CURRENT_VERSION, log.header.version);
@@ -46,7 +46,7 @@ describe("SaveVersionTests", () => {
   // 4 the one before the fix pass after item 4, when kings could name a season to be woken in and script envoys kept
   // nothing from small lots of gold; version 5 the one before the siege package (Build order item 5), when free cities'
   // walls held with strength 1 and nothing else had walls.
-  test.each([[1], [3], [4], [5]] as const)("A log saved under an earlier version is neither replayed nor continued %s", async (version: number) => {
+  test.each([[1], [3], [4], [5], [96], [97]] as const)("A log saved under an earlier version is neither replayed nor continued %s", async (version: number) => {
     let log = await playedLog(4, 2);
     log.header.version = version;
     let old = GameLog.fromJsonl(log.toJsonl());

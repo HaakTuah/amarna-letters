@@ -23,7 +23,8 @@ import { MapLegend } from "../components/MapLegend.tsx";
 import { MarkInfo } from "../components/MarkInfo.tsx";
 import { OrdersPanel } from "../components/OrdersPanel.tsx";
 import { SeasonBrief } from "../components/SeasonBrief.tsx";
-import type { BriefRow } from "../ui/brief.ts";
+import { SealBar } from "../components/SealBar.tsx";
+import { atSeat, showDestination, type Destination } from "../ui/waiting.ts";
 import { PeoplePanel } from "../components/PeoplePanel.tsx";
 import { ProvinceInfo } from "../components/ProvinceInfo.tsx";
 import { ProvinceList } from "../components/ProvinceList.tsx";
@@ -242,8 +243,8 @@ export function Play() {
   const scene = s.scene(index, viewer);
   const frame = scene.frame;
   const history = s.historyTurn !== null;
-  const pendingOrders = !history ? (s.asks.find((a) => a.orders !== null) ?? null) : null;
-  const pendingAudience = !history ? (s.asks.find((a) => a.audience !== null) ?? null) : null;
+  const { pendingOrders, pendingAudience, other } = atSeat(s.asks, viewer, history || live.readOnly);
+  const request = pendingOrders ?? pendingAudience;
 
   // A new seat view for orders starts a new draft and opens the orders tab, once.
   let tab = tabRaw;
@@ -349,15 +350,15 @@ export function Play() {
     setTab("season");
   };
   /** A line of the season brief tapped (item 18b): its place on the map, and what answers it. */
-  const briefLine = (r: BriefRow): void => {
+  const briefLine = (r: Destination): void => {
     closeCards();
     setTracking(false);
     if (r.at !== null) map.current?.focus(city(r.at), 2.2);
     setTab(r.tab);
     setSheet(false);
-    if (r.section !== null) requestAnimationFrame(() => document.getElementById(r.section!)?.scrollIntoView({ block: "start" }));
+    showDestination(r.section);
   };
-  /** The season's orders sealed (item 19+++ plays the seal): by the orders' own button, or Enter. */
+  /** The season's orders sealed (item 19+++ plays the seal): by the seal bar or its shortcut. */
   const seal = (sleep: boolean): void => {
     if (pendingOrders === null || draft === null) return;
     player.play("seal");
@@ -635,11 +636,6 @@ export function Play() {
           <span className="sr">{sheet ? "Show the map" : "Enlarge the panel"}</span>
         </button>
         <div className="tabs" role="tablist" ref={sideScroll}>
-          {pendingAudience !== null && (
-            <button className={tabClass("audience", true)} onClick={() => pick("audience")} title={withKey("Audience!", "winSeat")}>
-              Audience!
-            </button>
-          )}
           {pendingOrders !== null && (
             <button className={tabClass("orders", true)} onClick={() => pick("orders")} title={withKey("Your orders", "winSeat")}>
               Your orders
@@ -747,6 +743,8 @@ export function Play() {
           {(s.godView || !s.hasHumans) && <FallbackNotice live={live} />}
         </div>
         {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.orders!} onLine={briefLine} />}
+        {request && <SealBar key={aKey ?? draftRef.current!.key} ask={request} canSleep={state.config.sleepingSeats} jump={briefLine} submit={seal} />}
+        {other !== null && <button onClick={() => s.setViewAs(other)}>Return to {powerName(other)} to answer</button>}
         <div className="panelbody">
           {panel()}
         </div>
@@ -832,11 +830,10 @@ export function Play() {
             draft={draft!}
             state={state}
             onChanged={() => bump((x) => x + 1)}
-            onSubmit={seal}
           />
         );
       case "inbox":
-        return <InboxPanel state={displayed} power={viewer!} />;
+        return <InboxPanel state={displayed} power={viewer!} view={pendingOrders?.orders ?? pendingAudience?.audience?.court ?? null} />;
       case "mind":
         return <MindPanel power={viewer!} turn={s.shownIndex} session={s} />;
       case "trail":

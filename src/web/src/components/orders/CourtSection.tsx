@@ -1,3 +1,4 @@
+import { arrivalId } from "../../ui/waiting.ts";
 import {
   AllPowers,
   captive,
@@ -270,7 +271,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
       {v.court
         .filter((c) => c.ready)
         .map((c) => (
-          <div className="row" style={{ marginTop: ".3rem" }} key={c.id}>
+          <div className="row" id={arrivalId("Servant", v.court.indexOf(c))} style={{ marginTop: ".3rem" }} key={c.id}>
             <small>
               {c.name}: {dated(c.term, me)}.
             </small>

@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 /** Every action with a key. Each item that adds a window, a view or an action adds its row here. */
 export type KeyAction =
   | "pause" | "pace1" | "pace2" | "pace3" | "pace4" | "faster" | "slower" | "stepBack" | "stepOn" | "toNow"
-  | "endSeason" | "escape"
+  | "endSeason" | "nextWaiting" | "escape"
   | "winSeat" | "winProvinces" | "winStandings" | "winPeople" | "winInbox" | "winThreads" | "winEvents" | "winRules" | "winChronicles"
   | "winMind" | "winTrail" | "winFollow" | "winLegends" | "winSearch" | "winHistory"
   | "viewRealms" | "viewMood" | "panUp" | "panLeft" | "panDown" | "panRight" | "zoomIn" | "zoomOut" | "wholeMap";
@@ -48,6 +48,7 @@ export const KeyDefaults: Record<KeyAction, { key: Binding; what: string; group:
   stepBack: { key: none, what: "One season back", group: "Time" },
   stepOn: { key: none, what: "One season on, or play one season", group: "Time" },
   toNow: { key: none, what: "Back to now", group: "Time" },
+  nextWaiting: { key: key(["KeyN"], "N"), what: "Go to the next thing waiting at your seat", group: "Turns and windows" },
   endSeason: { key: key(["Enter", "NumpadEnter"], "Enter"), what: "Seal your season's orders, when it is your turn", group: "Turns and windows" },
   escape: { key: key(["Escape"], "Esc"), what: "Close the window in front; open the menu when none is open", group: "Turns and windows" },
   winSeat: { key: key(["F1"], "F1"), what: "Your seat: the audience or your orders when they wait, else the season", group: "Turns and windows" },
@@ -116,6 +117,8 @@ export function keyLabel(code: string): string {
 /** An action's key now: the player's own, else the table's. */
 export function bindingOf(action: KeyAction): Binding {
   const c = own[action];
+  // A player may have given N to an older action before the waiting list was available.
+  if (c === undefined && action === "nextWaiting" && Object.values(own).includes("KeyN")) return none;
   if (c === undefined) return KeyDefaults[action].key;
   return c === "" ? none : { codes: [c], label: keyLabel(c) };
 }
@@ -175,7 +178,7 @@ function typing(e: KeyboardEvent): boolean {
 
 /** The action a key press asks for, if any. Enter on a button or a link is the button's own, as the browser has it. */
 export function actionOf(e: KeyboardEvent): KeyAction | null {
-  if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return null;
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return null;
   const all = Object.keys(KeyDefaults) as KeyAction[];
   // A key given to an action by its place first; only a key no action has by place is matched by what it types (+ and −).
   const action =
@@ -186,7 +189,8 @@ export function actionOf(e: KeyboardEvent): KeyAction | null {
     });
   if (action === undefined) return null;
   if (e.repeat && !Repeating.has(action)) return null;
-  if (action === "endSeason" && (e.target as HTMLElement | null)?.closest?.("button, a, summary") != null) return null;
+  // Native activation follows the key, even when the player remaps the action that usually owns it.
+  if (["Space", "Enter", "NumpadEnter"].includes(e.code) && (e.target as HTMLElement | null)?.closest?.("button, a, summary") != null) return null;
   return action;
 }
 
