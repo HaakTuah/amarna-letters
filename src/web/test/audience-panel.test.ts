@@ -244,3 +244,36 @@ test("A silent separate offer is independent of the longer tablet and carries no
     expect(sent.reply).toEqual(newHostReply({ sealProposal, counter: newTabletProposal({ clauses: [clause("peace")] }) }));
   }
 });
+
+test("The first answer points to the archive once before leaving a tablet choice", () => {
+  const peace = newTabletProposal({ clauses: [clause("peace")] });
+  const offer: Edit[] = [
+    (_, [, tablet]) => select(tablet, "peace"),
+    (_, [, tablet]) => click(tablet, "Add clause"),
+  ];
+  const greeting: Edit = (panel) => {
+    single(controls(panel, "textarea")).onChange!({ target: { value: "Welcome." } } as ChangeEvent<HTMLTextAreaElement>);
+  };
+  const counter = answer({ sealCarried: true }, [greeting, ...offer], false);
+  expect(counter.reply).toEqual(newHostReply({ speech: "Welcome.", counter: peace, end: true }));
+  expect(counter.summary).toMatch(/No seal of yours on Egypt’s tablet.*You offer your tablet to Keliya\./);
+
+  const separate = answer({ proposal: null, sealCarried: true }, offer);
+  expect(separate.reply).toEqual(newHostReply({ counter: peace, end: true }));
+  const signed = answer({}, [(panel) => tick(panel, "Seal Egypt’s whole tablet", true)]);
+  expect(signed.reply).toEqual(newHostReply({ sealProposal: true, end: true }));
+  const declined = answer({});
+  expect(declined.reply).toEqual(newHostReply({ end: true }));
+  for (const { html, summary } of [counter, separate, signed, declined, answer({ proposal: null, sealCarried: true })]) {
+    expect(html.split("Your archive")).toHaveLength(2);
+    expect(summary).toMatch(/next give orders.*tablets and seals.*bottom of Your orders.*Your archive/);
+    expect(summary).toContain('aria-describedby="audience-end answer-tablets"');
+  }
+});
+
+test("Speech and silence alone give no reason to look for a seal", () => {
+  const view = { proposal: null, shownMandate: "Hidden.", copiesShown: [proposal] };
+  for (const { html } of [answer(view), answer(view, [(_, [words]) => click(words, "Add clause")])]) {
+    expect(html).not.toMatch(/Your archive|Hidden\.|answer-tablets/);
+  }
+});
