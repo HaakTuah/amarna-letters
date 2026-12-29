@@ -1,0 +1,225 @@
+// #1079. From the repository root run node --input-type=module - BUILD_DIR < recovery/probe.mjs.txt
+import { chromium } from 'playwright'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
+import { isDeepStrictEqual as same } from 'node:util'
+import assert from 'node:assert/strict'
+
+const root = realpathSync(process.argv[2] || 'src/web/dist')
+const origin = 'https://consult.invalid'
+const browser = await chromium.launch({args: [
+  '--mute-audio', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'
+]})
+let stage = 'setup', failures = 0, outside = 0, errors = 0
+const draft = [1, 1, '7', false], blank = [0, 0, '0', true]
+function check(label, got, expected) {
+  const ok = same(got, expected)
+  if (!ok) failures++
+  console.log(ok ? 'PASS' : 'FAIL', label, JSON.stringify(got))
+}
+
+// Observe only this fresh game's pending question and the chosen parts of the actual submissions.
+function observe() {
+  window.sent = []
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args)
+      this.addEventListener('message', ({data: m}) => {
+        if (m.type !== 'update') return
+        const ask = m.live.pending.find(x => x.audience || x.orders)
+        const a = ask?.audience && JSON.parse(ask.audience.view)
+        window.question = !ask ? null : [m.live.generation, ask.power, a
+          ? [a.turn, a.audienceId, a.round] : JSON.parse(ask.orders).turn]
+      })
+    }
+    postMessage(m, ...args) {
+      if (m.type === 'answer') {
+        const a = JSON.parse(m.json)
+        const peace = list => list?.filter(c => c.kind === 'peace').length ?? 0
+        sent.push([peace(a.clauses), peace(a.counter?.clauses), String(a.bribe), a.end])
+      }
+      if (m.type === 'orders') {
+        const o = JSON.parse(m.json)
+        sent.push([o.orders.filter(x => x.type === 'sell' && x.amount === 1).length,
+          o.notes === 'sample-slate'])
+      }
+      super.postMessage(m, ...args)
+    }
+  }
+}
+
+async function run(power, seed, path) {
+  stage = power + ' ' + path
+  const ctx = await browser.newContext({offline:true, viewport:{width:1280,height:820},
+    serviceWorkers:'block', acceptDownloads:false})
+  await ctx.routeWebSocket('**/*', ws => { outside++; return ws.close() })
+  await ctx.route('**/*', r => {
+    const req = r.request(), u = new URL(req.url())
+    if (u.origin !== origin || req.method() !== 'GET') { outside++; return r.abort() }
+    if (req.resourceType() === 'media' || /\/audio\/|\.(m4a|mp3|ogg|opus|wav|aac)$/i.test(u.pathname)) return r.abort()
+    const f = resolve(root, '.' + (u.pathname === '/' ? '/index.html' : decodeURIComponent(u.pathname)))
+    if (!f.startsWith(root + sep) || !existsSync(f) || !realpathSync(f).startsWith(root + sep) ||
+      !statSync(f).isFile()) return r.abort()
+    return r.fulfill({path:f})
+  })
+  const p = await ctx.newPage()
+  p.on('pageerror', () => errors++)
+  p.setDefaultTimeout(12000)
+  await p.addInitScript(observe)
+  await p.goto(origin)
+  const btn = name => p.getByRole('button', {name,exact:true})
+  const click = name => btn(name).click()
+  const more = p.locator('summary[aria-label=More]')
+  const snapshot = () => p.evaluate(() => [window.question, window.sent.length])
+  const last = () => p.evaluate(() => window.sent.at(-1))
+  const submit = async name => {
+    const old = await btn(name).elementHandle()
+    await click(name)
+    await old.waitForElementState('hidden')
+  }
+  const flip = async (tab, back) => {
+    await click(tab)
+    await p.locator('.game.tab-' + tab.toLowerCase()).waitFor()
+    await click(back)
+  }
+  const about = async () => {
+    await more.click()
+    await p.getByRole('link',{name:'How it works',exact:true}).click()
+    await p.getByRole('heading',{name:'How it works',exact:true}).waitFor()
+    await p.getByRole('link',{name:'Play & watch',exact:true}).click()
+  }
+  await p.getByRole('radio',{name:/^The first game/i}).click()
+  await p.getByRole('radio',{name:/^Free/}).click()
+  const seat = p.getByLabel('Your seat')
+  const option = await seat.locator('option').filter({hasText:'Play as ' + power}).first().getAttribute('value')
+  await seat.selectOption(option)
+  await p.getByText('Customize the table', {exact:true}).click()
+  await p.getByLabel('Seed', {exact:true}).fill(String(seed))
+  await click('Begin the age')
+  const seal = 'Seal the orders for this season'
+  const next = () => btn('Answer').or(btn(seal)).first().waitFor()
+  await next()
+  assert.equal((await snapshot())[0][2], 1)
+  await submit(seal)
+  await next()
+  if (power === 'Arwad') {
+    const ask = await snapshot()
+    const gift = p.getByLabel(/Gift to the envoy/)
+    const end = p.getByLabel(/End the audience after/)
+    const edit = async () => {
+      for (const i of [0,1]) {
+        const box = p.locator('.clauses').nth(i)
+        await box.locator('select').first().selectOption('peace')
+        await box.getByText('Add clause',{exact:true}).click()
+      }
+      await gift.fill('7')
+      await end.uncheck()
+      assert.deepEqual(await read(), draft)
+    }
+    const read = async () => {
+      await p.getByText('An envoy of Egypt before your throne').waitFor()
+      await p.getByText(/Round 1 of 2.*Ili-iddina/).waitFor()
+      assert.deepEqual(await snapshot(), ask)
+      const count = i => p.locator('.clauses').nth(i).locator('.clause').filter({hasText:/peace/i}).count()
+      return [await count(0),await count(1),await gift.inputValue(),await end.isChecked()]
+    }
+    assert.deepEqual(await read(), blank)
+    await edit()
+    await more.click()
+    await p.locator('details.menu[open]').waitFor()
+    await more.click()
+    check('More', await read(), draft)
+    const map = p.locator('svg:has(path[data-province])').first()
+    await map.waitFor()
+    const point = await map.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      for (let y = 175; y < 635; y += 14) for (let x = 210; x < 640; x += 14) {
+        const hit = document.elementFromPoint(x,y)
+        if (el.contains(hit) && hit.matches('path[data-province]')) return {x,y}
+      }
+    })
+    assert(point)
+    await p.mouse.click(point.x,point.y)
+    await p.locator('.mapcard').waitFor()
+    check('map card', await read(), draft)
+    await p.locator('.mapcard').getByRole('button',{name:'Close',exact:true}).click()
+    check('map closed', await read(), draft)
+    if (path === 'consult') {
+      for (const tab of ['Provinces','Rules','How it works']) {
+        stage = tab
+        if (same(await read(),blank)) await edit()
+        if (tab === 'How it works') await about()
+        else await flip(tab,'Audience!')
+        check(tab, await read(), draft)
+      }
+    }
+    const visible = await read()
+    await submit('Answer')
+    await next()
+    check(path + ' reply agrees with screen', await last(), visible)
+    const [q,n] = await snapshot()
+    assert.equal(n,ask[1]+1)
+    assert(!same(q,ask[0]))
+    if (Array.isArray(q[2]) && q[2][1] === ask[0][2][1] && q[2][2] === 2) {
+      await p.getByText(/Round 2 of 2/).waitFor()
+      check('new round', [await p.locator('.clause').count(),await gift.inputValue(),await end.count()], [0,'0',0])
+    } else console.log(path, 'advanced to another request')
+  } else {
+    for (let i=0; i<10 && await btn('Answer').isVisible(); i++) {
+      await submit('Answer')
+      await next()
+    }
+    const ask = await snapshot()
+    assert.equal(ask[0][2], 2)
+    const row = p.locator('.row:has(> select > option[value=sell])')
+    const fields = row.locator('select')
+    const measures = row.getByPlaceholder('measures')
+    const notes = p.locator('.orders textarea').last()
+    const read = async () => {
+      await notes.waitFor()
+      assert.deepEqual(await snapshot(),ask)
+      return [await p.locator('.orders .row').filter({hasText:/sell 1 measures? of grain.*Ugarit/i}).count(),
+        await notes.inputValue() === 'sample-slate', await measures.inputValue()]
+    }
+    for (const tab of ['Rules','How it works','Season']) {
+      stage = 'Ugarit ' + tab
+      if ((await read())[0] === 0) {
+        await fields.first().selectOption('sell')
+        await fields.nth(1).selectOption({index:1})
+        await measures.fill('1')
+        await row.getByText('Add',{exact:true}).click()
+        await notes.fill('sample-slate')
+      }
+      await measures.fill('3')
+      assert.deepEqual(await read(), [1,true,'3'])
+      if (tab === 'Rules') await flip(tab,'Your orders')
+      else if (tab === 'How it works') await about()
+      else {
+        await p.getByRole('slider',{name:'Season'}).press('Home')
+        await btn('Now').waitFor()
+        assert.equal(await notes.count(),0)
+        await click('Now')
+      }
+      const current = await read()
+      check(tab + ' sale and note',current.slice(0,2),[1,true])
+      console.log('Unadded amount retained',current[2] === '3')
+    }
+    const before = await read()
+    await submit(seal)
+    check('orders agree with screen',await last(),before.slice(0,2))
+  }
+  await ctx.close()
+}
+try {
+  console.log('Chromium',browser.version())
+  await run('Arwad',76291,'control')
+  await run('Arwad',76291,'consult')
+  await run('Ugarit',7,'orders')
+  check('outside and page errors',[outside,errors],[0,0])
+  process.exitCode = failures ? 1 : 0
+} catch (err) {
+  console.log('Incomplete',stage,err.name,err.message.slice(0,180),err.stack.match(/eval1\]:\d+/g)?.slice(0,3))
+  process.exitCode = 2
+} finally {
+  await browser.close()
+}
