@@ -1,0 +1,238 @@
+// #1079. Read from stdin at the repository root with Node 24.22.3.
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { registerHooks } from "node:module"
+import ts from "typescript"
+import { createElement, isValidElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import {
+  AllPowers, Dict, TurnEngine, bestShared, clause, dispatch, newAuthority, newGame,
+  newGameConfig, newHostReply, newTabletProposal, newTurnSubmission, renderClauses
+} from "@amarna/engine"
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { Board } from "./src/game/src/bots/board.ts"
+import { Brain } from "./src/game/src/bots/brain.ts"
+import { fugitivePartners } from "./src/game/src/bots/borders.ts"
+
+// No files emitted. Node handles .ts directly. The three .tsx components need JSX translation.
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!/\/(AudiencePanel|ClauseEditor|InboxPanel)\.tsx$/.test(url)) return next(url, context)
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName: url, compilerOptions: {
+        module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
+      }
+    }).outputText
+    return { format: "module", shortCircuit: true, source }
+  }
+})
+const { AudiencePanel } = await import("./src/web/src/components/AudiencePanel.tsx")
+const { ClauseEditor } = await import("./src/web/src/components/ClauseEditor.tsx")
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx")
+hooks.deregister()
+
+const host = "Hatti", sender = "Carchemish", envoy = "Yashdata"
+const powers = [host, sender, "Mitanni"]
+const peace = [clause("peace")], longer = [...peace, clause("fugitives")]
+const accept = [clause("accept", { answers: "peace" })]
+const speech = renderClauses(accept, host, sender)
+const original = renderClauses(longer, sender, host)
+const shorter = renderClauses(peace, host, sender)
+const said = "I seal it with my lord's seal, in his name."
+const thanks = "I am grateful, Great King."
+const one = xs => { assert.equal(xs.length, 1); return xs[0] }
+function nodes(x, tag) {
+  if (Array.isArray(x)) return x.flatMap(y => nodes(y, tag))
+  if (!isValidElement(x)) return []
+  return [...(x.type === tag ? [x] : []), ...nodes(x.props.children, tag)]
+}
+const words = x => Array.isArray(x) ? x.map(words).join("") :
+  isValidElement(x) ? words(x.props.children) : typeof x === "string" ? x : ""
+const button = (x, name) => one(nodes(x, "button").filter(n => words(n) === name)).props
+const box = (x, name) => one(nodes(one(nodes(x, "label").filter(n => words(n).trim() === name)), "input")).props
+
+// A fresh server render per round. Run the panel and its editors as hooks in this harness
+// so their own handlers can update React state during render. No DOM events or layout.
+function answer(a, court, kind) {
+  const first = a.round === 1, counter = first && kind === "counter"
+  const spoken = first && kind === "spoken", seal = first && kind === "original"
+  let step = 0, reply
+  function Form() {
+    const panel = AudiencePanel({ a, court, structured: true, onAnswer: x => { reply = x } })
+    const editors = nodes(panel, ClauseEditor).map(e => ClauseEditor(e.props))
+    assert.equal(editors.length, a.sealCarried ? 2 : 1)
+    const check = box(panel, "Seal the tablet")
+    if (step === 0) {
+      assert.equal(check.checked, false)
+      assert.ok(words(panel).includes(original))
+      assert.ok(words(panel).includes("Already sealed by Carchemish."))
+      assert.equal(words(panel).includes("A tablet of your own"), a.sealCarried)
+      assert.ok(words(panel).includes("Ammistamru carries his words to you"))
+      if (!first) assert.ok(words(panel).includes("You said: " + a.soFar[0].host + a.soFar[0].envoy))
+    }
+    if (first && step === 0) {
+      const end = box(panel, "End the audience after this")
+      assert.equal(end.checked, true)
+      step++
+      end.onChange({ target: { checked: false } })
+      if (seal) check.onChange({ target: { checked: true } })
+      if (counter || spoken) {
+        const menu = one(nodes(editors[Number(counter)], "select"))
+        const choice = spoken ? "accept" : "peace"
+        assert.ok(nodes(menu, "option").some(n => n.props.value === choice))
+        menu.props.onChange({ target: { value: choice } })
+      }
+    } else if ((counter || spoken) && step === 1) {
+      step++
+      const editor = editors[Number(counter)]
+      if (spoken) assert.equal(nodes(editor, "select")[1].props.value, "peace")
+      button(editor, "Add clause").onClick()
+    } else {
+      assert.equal(check.checked, seal)
+      button(panel, "Answer").onClick()
+    }
+    return panel
+  }
+  const html = renderToStaticMarkup(createElement(Form))
+  assert.deepEqual(reply, newHostReply({
+    end: !first, sealProposal: seal, clauses: spoken ? accept : [],
+    counter: counter ? newTabletProposal({ clauses: peace }) : null
+  }))
+  return { html, reply }
+}
+
+async function run(kind, show = false) {
+  const counter = kind === "counter", sealed = kind === "original", spoken = kind === "spoken"
+  const state = newGame(1, newGameConfig({
+    pressMode: "structured", absent: AllPowers.filter(p => !powers.includes(p))
+  }))
+  const seats = new Dict(powers.map(p => [p, new HumanSeat(p)]))
+  const runner = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator())
+  const brains = new Map([sender, host].map(p => [p, new Brain(p, 1)]))
+  const rounds = [], turns = [], records = []
+  let report
+  function audience(a, court) {
+    rounds.push(a.round)
+    assert.deepEqual([a.from, a.host, a.envoy.name, a.turn, a.maxRounds, a.heardThrough],
+      [sender, host, envoy, 2, 2, "Ammistamru"])
+    assert.ok(a.greeting.startsWith("Say to Suppiluliuma, Great King, king of Hatti"))
+    assert.ok(a.greeting.includes("thus says the Great King of Karkamish"))
+    assert.equal(a.spoken, 'I come from the king of Karkamish, Great King, with his words. He says: "' + shorter + '"')
+    assert.deepEqual(a.clauses, peace)
+    assert.deepEqual([a.proposal.text, a.proposal.clauses, a.proposal.seals], [original, longer, [sender]])
+    assert.equal(a.proposalSealed, sealed && a.round === 2)
+    assert.equal(a.sealCarried, !(counter && a.round === 2))
+    assert.equal(a.credentials !== null, show)
+    assert.equal(a.soFar.length, a.round - 1)
+    if (a.round === 2) {
+      const x = a.soFar[0]
+      assert.deepEqual([x.host, x.clauses], spoken ? [speech, accept] : ["", []])
+      assert.equal(x.envoy, spoken ? "The king who sent me will hear your answer." : counter ? said : thanks)
+      assert.equal(court.tablets.some(t => t.seals.includes(sender)), false)
+    }
+    // Only language names in this fixture. The panel identifies the intermediary.
+    const carrier = one(state.characters.filter(c => c.id === a.envoy.id))
+    const bridge = one(state.characters.filter(c => c.name === a.heardThrough && c.at === host))
+    assert.equal(bestShared(carrier.tongues, bridge.tongues)[0], "Hurrian")
+    assert.equal(bestShared(bridge.tongues, state.kingTongues.get(host))[0], "Hittite")
+    const form = answer(a, court, kind)
+    records.push(form.html)
+    return form.reply
+  }
+  function check(v) {
+    const here = v.power, home = here === sender, other = home ? host : sender
+    const holds = (counter || sealed) && v.turn >= (home ? 4 : 2)
+    const copies = v.tablets.filter(t => t.seals.includes(other) && t.seals.includes(here))
+    assert.equal(copies.length, Number(holds))
+    if (holds) {
+      const t = one(copies)
+      assert.deepEqual([t.text, t.clauses, t.seals, t.sealedTurn, t.byHand, t.byHandOf, t.within],
+        counter ? [shorter, peace, [host, sender], 2, envoy, sender, home || show ? true : null]
+          : [original, longer, [sender, host], 2, null, null, null])
+      assert.equal(t.source, home ? "brought home by your envoy" :
+        counter ? "sealed at audience by the hand of Yashdata" : "sealed at audience")
+      assert.deepEqual([t.allianceOath, t.vassal], [false, null])
+    }
+    const brain = brains.get(here)
+    brain.learn(v, new Board(v))
+    const r = brain.rel.get(other)
+    assert.deepEqual([r.treaty, r.allied, r.against, fugitivePartners(v).has(other)],
+      [holds, false, null, holds && sealed])
+    if (home && v.turn > 1) {
+      const l = one(v.letters.filter(x => x.envoyName === envoy))
+      assert.deepEqual([l.message, l.tablet, l.reportedTurn], [shorter, original, v.turn === 4 ? 4 : null])
+    }
+    const entries = v.inbox.filter(i => i.kind === (home ? "EnvoyReport" : "Audience") && i.title.includes(envoy))
+    if (v.turn !== (home ? 4 : 2)) return assert.deepEqual(entries, [])
+    const item = one(entries)
+    const html = renderToStaticMarkup(createElement(InboxPanel, { state, power: here }))
+    assert.deepEqual(item.clauses, home && spoken ? accept : [])
+    if (home) {
+      report = item.body.split("What I saw:")[0].trim()
+      assert.equal(/seal/i.test(item.body), sealed)
+      assert.equal(item.body.includes(speech), spoken)
+      assert.doesNotMatch(item.body, /in your name/)
+      assert.ok(html.includes("Yashdata returns"))
+    } else {
+      const lines = item.body.split("\n")
+      assert.equal(lines[2], 'You said: "' + (spoken ? speech : "") + '"')
+      assert.equal(lines[4], 'You said: ""')
+      assert.equal(lines[5], 'Yashdata answered: "' + thanks + '"')
+      assert.equal(html.includes("in your name"), counter)
+      if (counter) {
+        assert.equal(lines[3], 'Yashdata answered: "' + said + '"')
+        assert.equal(lines[6], "Outcome: sealed a tablet of Hatti's in your name, by his own hand, within his authority.")
+        assert.ok(html.includes("within his authority"))
+      } else if (sealed) assert.equal(lines[6], "Outcome: the tablet was sealed by both kings.")
+      else assert.equal(lines.length, 6)
+    }
+  }
+  for (const [p, seat] of seats) seat.changed.push(() => {
+    const a = seat.pendingAudience, v = seat.pendingOrders
+    if (a) seat.answer(audience(a, seat.audienceCourt))
+    if (!v) return
+    const orders = []
+    if (p !== "Mitanni") {
+      turns.push(p + v.turn)
+      check(v)
+      if (v.turn === 1) {
+        const king = one(v.court.filter(c => c.kingOf === p))
+        assert.equal(king.name, p === host ? "Suppiluliuma" : "Tulpi-Teshup of Karkamish")
+        if (p === sender) {
+          const c = one(v.court.filter(c => c.ready && c.name === envoy))
+          orders.push(dispatch(c.id, host, "", {
+            clauses: peace, proposal: newTabletProposal({ clauses: longer }),
+            authority: newAuthority({ seal: true, show })
+          }))
+        }
+      }
+    }
+    seat.submitOrders(newTurnSubmission({ orders }))
+  })
+  for (let i = 1; i <= 4; i++) {
+    await runner.playTurn()
+    assert.deepEqual(runner.errors, [])
+    const tablets = state.tablets.filter(t => t.createdTurn > 0 && [sender, host].includes(t.proposedBy) &&
+      [sender, host].includes(t.partner))
+    assert.equal(tablets.length, 1 + Number(counter && i >= 2))
+    for (const t of tablets) {
+      assert.equal(new TurnEngine(state).tabletTongue(t), "Akkadian")
+      if (t.proposedBy === sender) {
+        const both = sealed && i >= 2
+        assert.deepEqual([t.text, t.seals, t.sealedTurn], [original, both ? [sender, host] : [sender], both ? 2 : null])
+      } else assert.deepEqual([t.text, t.seals, t.sealedTurn], [shorter, [host, sender], 2])
+    }
+  }
+  assert.deepEqual(rounds, [1, 2])
+  assert.deepEqual(turns.sort(), [sender, host].flatMap(p => [1, 2, 3, 4].map(n => p + n)).sort())
+  assert.ok(report)
+  console.log(kind + (show ? " (credentials shown)" : ""), "passed. Report opening", report)
+  return records[1]
+}
+await run("counter")
+await run("counter", true)
+const signed = await run("original")
+const blank = await run("blank")
+assert.equal(signed === blank, true, "Round two markup differs for original and blank")
+console.log("The two round-two forms match byte for byte.")
+await run("spoken")
