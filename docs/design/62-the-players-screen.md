@@ -75,8 +75,11 @@ action or the report, gives it keyboard focus, and shows the place on the map wh
 changes neither the count nor an order. Seal sends the orders even if the player has visited nothing and added
 nothing. Seal and sleep is available at tables with sleeping seats. An open audience comes before orders.
 **Return to audience** or N goes back to the same envoy without answering, as does F1. The tabs keep their places.
-“This audience” names the encounter now
-open. The king cannot yet tell how many more visitors will come.
+“1 answer due” counts the current exchange. Ending the audience applies only to this envoy. Another may follow.
+
+On the opening board a human sees that the first decision opens automatically. Season distinguishes an
+available manual step, an open decision and a season in progress. It says orders are being sent only while
+the submitted request remains with the page. The phase alone cannot tell whether a player has acted.
 
 The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
 leaves out the empty brief. “0 new matters” counts changes since the last seal, even with orders queued. The line above

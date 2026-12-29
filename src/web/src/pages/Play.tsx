@@ -243,6 +243,7 @@ export function Play() {
   const frame = scene.frame;
   const history = s.historyTurn !== null;
   const canStep = history || s.canPlay;
+  const opening = s.opening;
   const { pendingOrders, pendingAudience, waitingFor } = s;
   const draft = pendingOrders?.draft ?? null;
   const request = pendingAudience ?? pendingOrders;
@@ -448,7 +449,7 @@ export function Play() {
             )}
           </div>
           <div className="ending" title={endingLine}>
-            {!history && <span className="phase">{phaseText(live.phase)} · </span>}
+            {!history && <span className="phase">{opening === "starting" ? "Starting…" : phaseText(live.phase)} · </span>}
             <span className="long">{endingLine}</span>
             {/* The short form, as in dense lists: the turn is in the tooltip. */}
             <span className="short">{shortLine}</span>
@@ -906,7 +907,7 @@ export function Play() {
         return <EventsPanel state={state} upTo={s.historyTurn} viewer={viewer} />;
       default:
         return <SeasonPanel scene={scene} ledger={s.ledger(index, viewer)} onProvince={clicked} onPerson={follow}
-          opening={pendingAudience ? "audience" : pendingOrders ? "orders" : canStep && !s.replaying ? "step" : undefined} />;
+          opening={opening} />;
     }
   }
 

@@ -197,10 +197,11 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
           </label>
           {a.round < a.maxRounds && (
             <label>
-              <input type="checkbox" checked={draft.endsAudience} disabled={detain} onChange={(e) => edit({ end: e.target.checked })} /> End the audience after this
+              <input type="checkbox" aria-describedby="audience-end" checked={draft.endsAudience} disabled={detain} onChange={(e) => edit({ end: e.target.checked })} /> End the audience after this
             </label>
           )}
         </div>
+        <p id="audience-end">The audience is with this envoy only. Another envoy may follow.</p>
         <p className="muted">
           <small>Treasury: {shekels(court.gold)}. Gifts and gold sent back are paid at once; service the envoy accepts is paid three seasons ahead at once, as far as the treasury goes.</small>
         </p>
@@ -211,7 +212,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
             {a.sealCarried && <div>{counter ? `You offer your tablet to ${a.envoy.name}.` : "No tablet of your own this round."}</div>}
           </div>
         )}
-        <button className="primary" aria-describedby={hasTablets ? "answer-tablets" : undefined} onClick={answer}>
+        <button className="primary" aria-describedby={hasTablets ? "audience-end answer-tablets" : "audience-end"} onClick={answer}>
           Answer
         </button>
         {court.answers.length === 0 && (

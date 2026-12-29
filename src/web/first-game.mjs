@@ -97,7 +97,7 @@ async function audience(page) {
   await tab(page, "Season").click();
   assert(!(await heading.isVisible()));
   assert.equal(await seal(page).count(), 0);
-  const action = "Return to audience · 1 waiting";
+  const action = "Return to audience · 1 answer due";
   const label = action + before.slice("This audience".length);
   const back = button(bar(page), label);
   await reachable(back);
@@ -183,7 +183,7 @@ async function orders(page, name) {
   await checkBar(page);
   await tab(page, "Season").click();
   const opening = await page.locator(".season-panel p").first().innerText();
-  assert.match(opening, /Your orders.*Seal ends your turn/);
+  assert(opening.startsWith("Open Your orders to make changes. Seal ends your turn. "));
   assert.doesNotMatch(opening, /Step forward/);
   assert(await button(page, "Play one season").isDisabled());
   await checkBar(page);

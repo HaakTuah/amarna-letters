@@ -50,6 +50,15 @@ function answer(view: Partial<AudienceView>, edits: Edit[] = [], structured = tr
   return { html, summary, reply: single(sent) };
 }
 
+test("ending an audience concerns this envoy alone, even on the last round", () => {
+  const first = answer({ proposal: null });
+  expect(first.html).toMatch(/aria-describedby="audience-end"[^>]*> End the audience after this/);
+  for (const { html, reply } of [first, answer({ round: 2 })]) {
+    expect(html).toMatch(/id="audience-end">[^<]*this envoy only\. Another envoy may follow\./);
+    expect(reply.end).toBe(true);
+  }
+});
+
 test("Only a host still deciding is asked to seal the original, beside its terms and before evidence", () => {
   const copiesShown = [newTabletView({ text: "Older agreement.", seals: ["Hatti", "Egypt"] })];
   const later = answer({ round: 2, proposalSealed: true, copiesShown });
