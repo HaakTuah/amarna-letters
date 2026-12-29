@@ -1,0 +1,155 @@
+// Run from repository root with the locked workspace dependencies and Node 24.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { transformSync } from "esbuild";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AllPowers, Views, TurnEngine, newGame, newGameConfig, WorldMap, seatOf, wordHomeAt, Dict, clause, newTablet, TidingsTitle, inboxOf } from "@amarna/engine";
+registerHooks({
+  load(url, ctx, next) {
+    // No static image is needed to inspect card text, SVG labels or table cells.
+    if (/\.(jpg|png|webp|svg)$/u.test(url)) return { format: "module", shortCircuit: true, source: 'export default "";' };
+    if (!url.endsWith(".tsx")) return next(url, ctx);
+    const source = transformSync(readFileSync(new URL(url), "utf8"), { loader: "tsx", jsx: "automatic", format: "esm" }).code;
+    return { format: "module", shortCircuit: true, source };
+  }
+});
+const { frameFrom, fromWire, toWire } = await import("./src/web/src/session/frames.ts");
+const { buildScene, captureLine } = await import("./src/web/src/map/scene.ts");
+const { ProvinceInfo } = await import("./src/web/src/components/ProvinceInfo.tsx");
+const { MapLegend } = await import("./src/web/src/components/MapLegend.tsx");
+const { StandingsPanel } = await import("./src/web/src/components/StandingsPanel.tsx");
+const html = (c, props) => renderToStaticMarkup(createElement(c, props));
+const plain = h => h.replace(/<[^>]*>/gu, " ").replaceAll("&#x27;", "'").replace(/\s+/gu, " ").trim();
+const powers = ["Babylonia", "Carchemish", "Mitanni", "Assyria", "Hatti"];
+const king = "Babylonia", witness = "Carchemish", id = "nesa";
+function world(ally, repudiate) {
+  const s = newGame(1, newGameConfig({ absent: AllPowers.filter(p => !powers.includes(p)), catastropheChance: 0 }));
+  // Keep the starting vassal bond in both ally runs. Vassal runs omit the added alliance.
+  if (ally) {
+    s.tablets.push(newTablet({ id: "t990", text: "Let us be allies.", clauses: [clause("alliance")], proposedBy: witness, partner: king, seals: [witness, king], sealedTurn: 0, allianceOath: true }));
+    for (const holder of [witness, king]) s.copies.push({ id: "k990" + holder[0], tabletId: "t990", holder, acquiredTurn: 0, source: "sealed", authResult: null, authTurn: 0, unread: null });
+  }
+  if (repudiate) Object.assign(s.tablets.find(t => t.vassal === witness && t.partner === "Mitanni"), { repudiatedTurn: 0, byHandOf: witness });
+  return s;
+}
+const { fog, tints } = await import("./src/web/src/map/land-layers.ts");
+const { city, F } = await import("./src/web/src/map/art.ts");
+const { About } = await import("./src/web/src/pages/About.tsx");
+function mapLabels(scene) {
+  const at = city(id);
+  const text = fog(scene).split(`translate(${F(at.x)},${F(at.y)})`)[1]?.match(/>(as of [^<]+)/u)?.[1];
+  const title = tints(scene, "realms").split('data-province="nesa">')[1]?.match(/<title>([^<;]+)/u)?.[1];
+  return [text, title];
+}
+const noop = () => { };
+const help = plain(html(About, {}));
+assert(help.includes("elsewhere as late as word or its own people bring it"));
+assert(help.includes("Who holds each province is known to every court at once"));
+function checkStandings(s, viewer, owner) {
+  const panel = html(StandingsPanel, { state: s, viewer, seats: null, onHistory: noop });
+  assert(plain(panel).includes("the yield of the land a power holds now"));
+  const rows = [...panel.matchAll(/<tr>(.*?)<\/tr>/gs)].map(m => plain(m[1]));
+  const row = p => rows.find(r => r.startsWith(p + " "));
+  const changed = owner === "Assyria";
+  assert(row("Hatti").startsWith(changed ? "Hatti 0.85 (165 of 195)" : "Hatti 1.00 (195 of 195)"));
+  assert(row("Assyria").startsWith(changed ? "Assyria 1.22 (165 of 135)" : "Assyria 1.00 (135 of 135)"));
+  if (viewer !== null) {
+    assert(row("Hatti").endsWith(changed ? "? 5 ? ?" : "? 6 ? ?"));
+    assert(row("Assyria").endsWith(changed ? "? 5 ? ?" : "? 4 ? ?"));
+  }
+}
+
+function checkScreen(s, frames, viewer, owner, asOf) {
+  const scene = buildScene(frames, frames.length - 1, viewer);
+  const [date, title] = mapLabels(scene);
+  const card = plain(html(ProvinceInfo, { state: s, id, scene, onClose: noop, onHistory: noop, onPerson: noop }));
+  assert.equal(scene.owner.get(id), owner);
+  assert.equal(title, "Nesa: held by " + owner);
+  assert(card.includes("Held by " + owner));
+  const troops = scene.units.filter(u => u.province === id).map(u => u.power);
+  if (asOf === null) {
+    assert.equal(date, undefined);
+    assert(!card.includes("as far as you have heard"));
+    assert.deepEqual(troops, ["Hatti"]);
+  } else {
+    const age = s.turn - asOf;
+    assert.equal(scene.fogAge.get(id), age);
+    assert.equal(date, asOf === 4 ? "as of season 1, 1345 BCE" : "as of season " + asOf + ", 1346 BCE");
+    assert(card.includes("as of " + age + " season" + (age === 1 ? "" : "s") + " ago, as far as you have heard"));
+    assert(!frames.some(f => f.sight.get(viewer).has(id)));
+    assert.deepEqual(troops, []);
+    // Observe the misleading line on this revision. This is evidence, not a desired assertion for future tests.
+    assert(card.includes("you last saw troops here in") && card.includes("(turn " + asOf + ")"));
+    assert(card.includes("Who holds it is known to every court."));
+    const capture = scene.captures.find(c => c.province === id);
+    const before = frames.at(-2)?.knownOwner.get(viewer).get(id).owner ?? owner;
+    assert.equal(capture?.how, before === owner ? undefined : "Unseen");
+    if (capture) assert.equal(captureLine(capture), "now held by " + owner + ", no longer by " + before);
+  }
+  checkStandings(s, viewer, owner);
+}
+
+function run(change, viewer, bound, expected) {
+  const isAlly = viewer === king;
+  const s = world(isAlly && bound, !isAlly && !bound), map = WorldMap.default, frames = [], trace = [];
+  const bond = isAlly ? "ally" : "vassal";
+  const legend = plain(html(MapLegend, { config: s.config, onClose: noop }));
+  assert(legend.includes("the denser, the older the news (land: of who holds it)"));
+  const court = seatOf(s, map, viewer);
+  assert.deepEqual([1, 2, 3].map(t => wordHomeAt(s, map, court, id, t)), isAlly ? [3, 5, 5] : [1, 4, 3]);
+  for (let t = 1; t <= 5; t++) {
+    // Same boundary as GameRunner snapshots, before beginTurn.
+    assert.equal(s.turn, t);
+    const e = new TurnEngine(s), prev = frames.at(-1) ?? null;
+    const f = fromWire(structuredClone(toWire(frameFrom(s, t - 1, prev), prev)), prev);
+    frames.push(f);
+    const view = Views.for(s, viewer), { owner, turn } = f.knownOwner.get(viewer).get(id);
+    const source = view.ownerFrom.tryGet(id);
+    assert.equal(view.owner.get(id), owner);
+    assert.equal(view.ownerAsOf.tryGet(id), turn || undefined);
+    // The report wins only while it is newer. Ordinary word wins a tie.
+    const earlier = bound && t > change && t < (isAlly ? 5 : 4);
+    assert.equal(source, turn === 0 ? undefined : earlier ? "your " + bond + " Carchemish" : "word from abroad");
+    trace.push(owner[0] + turn);
+    const actual = t === change + 1 ? "Assyria" : "Hatti";
+    assert.equal(s.owner.get(id), actual);
+    assert(f.sight.get(witness).has(id));
+    assert.equal(f.knownOwner.get(witness).get(id).turn, t);
+    assert.equal(f.knownOwner.get(viewer).get(id).source, undefined);
+    checkScreen(s, frames, viewer, owner, turn);
+    checkScreen(s, frames, witness, actual, null);
+    checkScreen(s, frames, null, actual, null);
+    const letters = inboxOf(s, viewer).filter(i => i.title === TidingsTitle);
+    assert.equal(letters.length, bound ? Math.max(0, Math.min(t - change, 2)) : 0);
+    letters.forEach((m, n) => {
+      assert.equal(m.turn, change + n + 1);
+      assert.equal(m.body, "Your " + bond + " Karkamish sends word of turn " + (change + n) + ": Nesa now answers to " + (n === 0 ? "Assyria" : "Hatti") + ".");
+    });
+    if (t === 5) break;
+    e.beginTurn();
+    if (t === change + 1) {
+      // The engine returns Nesa to Hatti at upkeep. The distant court still has the dated news.
+      assert.equal(s.owner.get(id), "Hatti");
+      assert.equal(Views.for(s, viewer).owner.get(id), owner);
+    }
+    if (t === change) e.setOwner(id, "Assyria"); // sole imposed change, no unit move
+    e.resolve(new Dict());
+  }
+  assert.deepEqual(s.ownerLog.filter(c => c.province === id).map(c => [c.turn, c.owner]), [[change, "Assyria"], [change + 1, "Hatti"]]);
+  assert(s.events.some(ev => ev.kind === "obey" && ev.text.includes("Nesa") && !ev.visibleTo.includes(viewer)));
+  assert(s.events.filter(ev => ev.kind === "sack" && ev.text.includes("Nesa")).every(ev => !ev.visibleTo.includes(viewer)));
+  assert.equal(trace.join(" "), expected);
+  console.log("Change", change, viewer, bound ? bond : "without", expected);
+}
+
+// Initial of the reported holder and season of that information at the five snapshots.
+run(1, king, false, "H0 H0 A1 A1 H3");
+run(1, king, true, "H0 A1 H2 H2 H3");
+run(2, king, false, "H0 H0 H1 H1 H3");
+run(2, king, true, "H0 H0 A2 H3 H3");
+run(2, "Mitanni", false, "H0 H1 H1 H3 H4");
+run(2, "Mitanni", true, "H0 H1 A2 H3 H4");
+
+// _Generated by [Codex](https://openai.com/codex/)_
