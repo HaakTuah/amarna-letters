@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseConfig, standing, survey } from './core/scripts/shape.mjs';
+
+const config = parseConfig(readFileSync('recovery/boundaries.json', 'utf8'));
+const { texts, tests } = standing(config);
+const manifest = Object.entries(texts).filter(([name]) => name.endsWith('/package.json'));
+const base = Object.fromEntries(manifest);
+const web = 'src/web/src/session/frames.ts', batch = 'src/batch/src/main.ts';
+const seats = 'src/game/src/contracts.ts', node = 'src/llm/src/node/index.ts';
+const game = 'src/game/src/index.ts', test = 'src/game/test/people-play.test.ts';
+const support = 'src/engine/test/support.ts';
+const simple = (file, spec) => {
+  const line = texts[file].split('\n').find(line => line.endsWith('from "' + spec + '";'));
+  assert.ok(line?.startsWith('import '));
+  return line;
+};
+const cases = [
+  [web, simple(web, '@amarna/game'), game, 'allowed'],
+  [batch, simple(batch, '@amarna/llm/node'), node, 'allowed'],
+  [test, simple(test, '../../engine/test/support.ts'), support, 'allowed'],
+  [seats, 'import type { FrameUnit } from "../../web/src/session/frames.ts";', web, 'crossing'],
+  [web, 'import { FileCharacters } from "@amarna/llm/node";', node, 'crossing'],
+  [batch, 'import { FileCharacters } from "../../llm/src/node/file-exchange.ts";', 'src/llm/src/node/file-exchange.ts', 'inside'],
+  [test, 'import "../../engine/test/press.test.ts";', 'src/engine/test/press.test.ts', 'inside'],
+  [seats, 'import "@amarna/web";', null, 'unresolved'],
+  [seats, 'import "@amarna/llm/node-extra";', null, 'unresolved'],
+  [web, 'import "@amarna/game/src/index.ts";', game, 'allowed'],
+];
+for (const [from, source, to, expected] of cases) {
+  assert.ok(texts[from] && (!to || texts[to]));
+  const input = { ...base, [from]: source };
+  if (to) input[to] = 'export {};';
+  const out = survey(input, config, tests);
+  assert.equal(out.read.imports, 1);
+  assert.deepEqual([...(out.reach.get(from) ?? [])], to ? [to] : []);
+  assert.deepEqual([...out.entries.values()].map(value => value.kind), ['allowed', 'unresolved'].includes(expected) ? [] : [expected]);
+  assert.equal(out.read.nowhere, to ? 0 : 1);
+  console.log(from, source, expected, out.unsure.has(from) ? 'uncertain' : '');
+}

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseConfig, standing, survey } from './core/scripts/shape.mjs';
+import { systemOf } from './core/scripts/shape-survey.mjs';
+import { numbersOf } from './core/scripts/shape-baseline.mjs';
+import { isDeepStrictEqual } from 'node:util';
+
+const read = path => readFileSync(path, 'utf8');
+const configs = ['checks/shape.json', 3, 'recovery/boundaries.json'].map(path => parseConfig(read(path)));
+const { texts, tests, missing } = standing(configs[0]);
+assert.equal(missing, null);
+const listed = JSON.parse(read(configs[0].baseline)).listed;
+const [main, pilot, candidate] = configs.map(config => {
+  const found = survey(texts, config, tests);
+  const links = [...found.reach].flatMap(([a, targets]) => [...targets].map(b => a + ' -> ' + b));
+  console.log(found.read, found.entries.size, links.length, found.unsure.size);
+  for (const [id, value] of found.entries) if (!Object.hasOwn(listed, id)) console.log(id, value.n);
+  return { ...found, links: new Set(links) };
+});
+for (const [id, value] of Object.entries(listed)) {
+  const actual = numbersOf(main.entries.get(id).n);
+  if (!isDeepStrictEqual(actual, value)) console.log(id, value, actual);
+}
+assert.deepEqual(pilot.links, candidate.links);
+assert.deepEqual(pilot.unsure, candidate.unsure);
+for (const result of [main, pilot]) {
+  for (const [id, value] of result.entries) assert.deepEqual(candidate.entries.get(id), value, id);
+  console.log('Missing', result.links.difference(candidate.links), 'added', candidate.links.difference(result.links));
+}
+
+const files = [...candidate.readers.keys()];
+function allowed(config) {
+  const owner = new Map(files.map(file => [file, systemOf(config, file)]));
+  const pairs = new Set();
+  for (const [from, source] of owner) for (const [to, target] of owner) {
+    const { entrance } = config.systems[target];
+    if (source === target ? from !== to : config.systems[source].uses.includes(target) && (!entrance || entrance === to))
+      pairs.add(from + ' -> ' + to);
+  }
+  return pairs;
+}
+const before = allowed(configs[1]), after = allowed(configs[2]);
+assert.equal(after.difference(before).size, 0);
+const removed = before.difference(after);
+console.log('Possible', before.size, after.size, 'removed', removed.size, 'observed', removed.intersection(candidate.links).size);
+const direction = pair => pair.split(' -> ').map(file => systemOf(configs[1], file)).join(' -> ');
+for (const [key, pairs] of Map.groupBy(removed, direction))
+  console.log(key, pairs.length, pairs.filter(pair => candidate.links.has(pair)).length);
+const across = [...candidate.links].filter(pair => /^src\/(\w+)\/src\/.* -> src\/(?!\1\/)\w+\/src\//.test(pair));
+console.log('Production pairs', across.length, 'disallowed', across.filter(pair => !after.has(pair)));
+const testPairs = [...candidate.links].filter(pair => /^src\/(\w+)\/test\/.* -> src\/\1\/src\/(?!index\.ts$)/.test(pair));
+console.log('Own implementation', testPairs.length, 'disallowed', testPairs.filter(pair => !after.has(pair)));
