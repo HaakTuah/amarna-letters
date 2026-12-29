@@ -7,7 +7,6 @@ import type { OrderDraft } from "../ui/order-draft.ts";
 import { destination, requestView, waitingRows, type Destination, type WaitingView } from "../ui/waiting.ts";
 import { QueuedOrders } from "./QueuedOrders.tsx";
 
-const quiet = "0 to review";
 const seal = "Seal the orders for this season";
 const sleep = "Seal and sleep until something concerns me";
 
@@ -30,9 +29,12 @@ export function SealBar({ ask, draft, canSleep, jump, submit }: {
     jump(destination(rows[next]));
   };
   useKeys({ nextWaiting: visit });
-  const label = n ? `Next of ${n} waiting · ${shown(rows[next].text)}` : quiet;
   const { power } = requestView(ask);
   const audience = "court" in ask;
+  const returning = audience && n === 1;
+  const caption = returning ? "Return to audience · 1 waiting" : `${n ? "Next · " : ""}${n} new matter${n === 1 ? "" : "s"}`;
+  const count = returning ? caption : caption + " since the last seal";
+  const label = n ? `${count} · ${shown(rows[next].text)}` : count;
   const position = audience ? "This audience" : current < 0 ? "First" : `${current + 1} of ${n}`;
   return (
     <section className="seal-bar" aria-label="What waits">
@@ -45,8 +47,8 @@ export function SealBar({ ask, draft, canSleep, jump, submit }: {
         <span role="status"><QueuedOrders ask={ask} draft={draft} jump={jump} /></span>
       </div>
       <div>
-        <button disabled={!n} onClick={visit} aria-label={label} title={withKey(label, "nextWaiting")}>
-          {n ? `Next · ${n} waiting` : quiet}
+        <button disabled={!n} onClick={visit} aria-label={label} title={n ? withKey(label, "nextWaiting") : label}>
+          {caption}
         </button>
         {!audience && <>
           {canSleep && (

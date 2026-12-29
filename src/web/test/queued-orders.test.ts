@@ -16,14 +16,15 @@ const empty = () => {};
 const render = (draft: OrderDraft, ask: WaitingView = { view: draft.view }) =>
   renderToStaticMarkup(createElement(SealBar, { draft, ask, canSleep: true, jump: empty, submit: empty }));
 
-test("a dispatch, a toll and equal sales each have a removable entry and never change the review count", () => {
+test("a dispatch, a toll and equal sales each have a removable entry and never change the count of new matters", () => {
   const draft = new OrderDraft(newSeatView({ power }));
   const orders = [dispatch("envoy", "Hatti", "Private words"), toll(5), sell("gaza", 20), sell("gaza", 20)];
   for (const order of orders) {
     draft.other.push(order);
     const html = render(draft);
     expect(html).toContain("Seal sends Egypt’s orders and ends your turn.");
-    expect(html).toContain("0 to review");
+    expect(html).toContain('aria-label="0 new matters since the last seal"');
+    expect(html).toContain(">0 new matters</button>");
     expect(html).toContain(`Show ${draft.other.length} queued order`);
     expect(html).not.toContain("Private words");
   }

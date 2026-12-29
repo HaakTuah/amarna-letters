@@ -242,6 +242,7 @@ export function Play() {
   const scene = s.scene(index, viewer);
   const frame = scene.frame;
   const history = s.historyTurn !== null;
+  const canStep = history || s.canPlay;
   const { pendingOrders, pendingAudience, waitingFor } = s;
   const draft = pendingOrders?.draft ?? null;
   const request = pendingAudience ?? pendingOrders;
@@ -773,7 +774,7 @@ export function Play() {
         )}
         <button
           className="tb"
-          disabled={!history && !s.canPlay}
+          disabled={!canStep}
           onClick={() => s.stepForward()}
           title={withKey(history ? "One season on" : "Play one season", "stepOn")}
           aria-label={history ? "One season on" : "Play one season"}
@@ -904,7 +905,8 @@ export function Play() {
       case "events":
         return <EventsPanel state={state} upTo={s.historyTurn} viewer={viewer} />;
       default:
-        return <SeasonPanel scene={scene} ledger={s.ledger(index, viewer)} onProvince={clicked} onPerson={follow} />;
+        return <SeasonPanel scene={scene} ledger={s.ledger(index, viewer)} onProvince={clicked} onPerson={follow}
+          opening={pendingAudience ? "audience" : pendingOrders ? "orders" : canStep && !s.replaying ? "step" : undefined} />;
     }
   }
 

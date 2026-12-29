@@ -35,11 +35,13 @@ export function sleepLine(s: FrameSleep, court: Power | null): string {
  */
 export const SeasonPanel = memo(function SeasonPanel({
   scene,
+  opening,
   ledger,
   onProvince,
   onPerson,
 }: {
   scene: MapScene;
+  opening?: "orders" | "audience" | "step";
   ledger: readonly LedgerLine[];
   onProvince: (id: string) => void;
   onPerson: (id: string) => void;
@@ -62,7 +64,12 @@ export const SeasonPanel = memo(function SeasonPanel({
       {scene.index === 0 ? (
         <>
           <h3>The opening positions</h3>
-          <p className="muted">Every power holds its homeland, the city-states their cities. Step forward to see the first season.</p>
+          <p className="muted">
+            {opening === "orders" && "Open Your orders to make changes. Seal ends your turn. "}
+            {opening === "audience" && "Return to the audience to answer the envoy. "}
+            Every power holds its homeland, the city-states their cities.
+            {opening === "step" && " Step forward to see the first season."}
+          </p>
         </>
       ) : (
         <>
@@ -206,4 +213,4 @@ export const SeasonPanel = memo(function SeasonPanel({
       )}
     </div>
   );
-}, (a, b) => a.scene === b.scene && a.ledger.length === b.ledger.length && a.ledger.every((l, i) => l.index === b.ledger[i].index && l.line === b.ledger[i].line));
+}, (a, b) => a.scene === b.scene && a.opening === b.opening && a.ledger.length === b.ledger.length && a.ledger.every((l, i) => l.index === b.ledger[i].index && l.line === b.ledger[i].line));

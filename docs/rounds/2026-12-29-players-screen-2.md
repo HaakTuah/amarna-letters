@@ -7,7 +7,7 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
 
 - A letter waiting can be a declaration from a province, a letter the king holds or is offered, or a letter
   addressed to the king directly. A king's own outgoing letter stays in the correspondence. A report about an
-  audience already held belongs in the brief. During the audience itself Next returns to the answer.
+  audience already held belongs in the brief. During the audience the button returns to the same envoy.
 - “Since the last seal” needs a memory of the ruler's own view. Opening positions, including free servants and
   border guards, establish that memory. A sighting must still be visible. A normal hold continues quietly.
   Sleep can outlast a finished order, so the list remembers the date of a finished move through the skipped seasons.
@@ -89,6 +89,12 @@ Remove was clipped under the three-line status. Tighter spacing left the whole b
 The same walk checked the jump and keyboard access to Remove at 320 × 568, 568 × 320, 390 × 844 and 1280 × 800.
 A long mandate, a separate limit of 23, a proposed alliance and a remaining unit order were checked by touch
 and keyboard on the larger upright phone.
+
+In the opening, “0 to review” still looked like an empty queue beside a drafted toll. The count now names
+new matters since the last seal. Season used to suggest stepping forward while +1 was disabled, even with
+orders open. It now points to the open decision and suggests stepping only when available. “Return to
+audience” takes the ruler back to the same visitor, leaving the answer open. Five focused tests failed
+before the wording changed.
 
 ## Still to check
 

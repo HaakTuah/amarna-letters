@@ -14,6 +14,7 @@ import { OrderDraft } from "../src/ui/order-draft.ts";
 import { SealBar } from "../src/components/SealBar.tsx";
 import { destination, requestView, waitingRows } from "../src/ui/waiting.ts";
 import { nameSettings, setNames } from "../src/ui/names.ts";
+import { resetKeys, setKey } from "../src/ui/keys.ts";
 import { briefRows } from "../src/ui/brief.ts";
 
 function requested(text: string) {
@@ -28,7 +29,7 @@ test("an empty seal is always available at orders", () => {
   const ask = { view: newSeatView({ power }) };
   const html = renderToStaticMarkup(createElement(SealBar, { ask, canSleep: false, jump: empty, submit: empty }));
   expect(html).toContain("Seal sends Egypt’s orders and ends your turn.");
-  expect(html).toMatch(/disabled="" aria-label="0 to review"[^>]*>0 to review/);
+  expect(html).toMatch(/disabled="" aria-label="0 new matters since the last seal"[^>]*>0 new matters/);
   const explanation = html.match(/<p id="([^"]+)"/)?.[1];
   expect(explanation).toBeTruthy();
   expect(html).toContain(`aria-describedby="${explanation}"`);
@@ -65,6 +66,18 @@ test("the audience queue belongs to the still-open exchanges only", () => {
   const html = renderToStaticMarkup(createElement(SealBar, { ask: { view, court }, canSleep: true, jump: empty, submit: empty }));
   expect(html).toContain("This audience");
   expect(html).toContain("Maya");
+  const action = "Return to audience · 1 waiting";
+  const label = action + " · " + rows[0].text;
+  expect(html).toContain(`aria-label="${label}"`);
+  expect(html).toContain(`title="${label} (N)">${action}</button>`);
+  expect(html).not.toContain("Next");
+  try {
+    setKey("nextWaiting", "KeyJ");
+    const remapped = renderToStaticMarkup(createElement(SealBar, { ask, canSleep: true, jump: empty, submit: empty }));
+    expect(remapped).toContain(`title="${label} (J)"`);
+  } finally {
+    resetKeys();
+  }
   expect(html).not.toMatch(/First|1 of 1/);
   expect(html).not.toContain("Seal");
   court.inbox = [newInboxItem({ kind: "Audience", title: "Audience with Maya" })];

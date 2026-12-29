@@ -1,4 +1,4 @@
-import { NewsKinds, newHostReply, type ClauseKind, type HostReply, type Power } from "@amarna/engine";
+import { NewsKinds, newHostReply, type AudienceView, type ClauseKind, type HostReply, type Power } from "@amarna/engine";
 
 /** The partly filled clause is separate from the ones already added. It never goes into a reply on its own. */
 export function clauseDraft(turn: number, kind: ClauseKind = "wellWishes") {
@@ -25,8 +25,16 @@ export class AudienceDraft {
     return structured && this.reply.bribe > 0;
   }
 
-  build(structured: boolean, sealCarried: boolean): HostReply {
-    const { speech, clauses, bribe, bribeAsk, bribeClauses, jobOffer, sealProposal, detain, goldBack, goldBackPurity, counter } = this.reply;
+  tablets(a: AudienceView) {
+    const { sealProposal, counter } = this.reply;
+    return {
+      sealProposal: a.proposal !== null && !a.proposalSealed && sealProposal,
+      counter: a.sealCarried && counter?.clauses.length ? counter : null,
+    };
+  }
+
+  build(structured: boolean, a: AudienceView): HostReply {
+    const { speech, clauses, bribe, bribeAsk, bribeClauses, jobOffer, detain, goldBack, goldBackPurity } = this.reply;
     return newHostReply({
       speech: structured ? "" : speech.trim(),
       clauses,
@@ -34,12 +42,11 @@ export class AudienceDraft {
       bribeAsk: structured ? "" : bribeAsk.trim(),
       bribeClauses: this.asksForNews(structured) ? bribeClauses : [],
       jobOffer: Math.max(0, jobOffer),
-      sealProposal,
       detain,
       goldBack: Math.max(0, goldBack),
       goldBackPurity: Math.min(Math.max(goldBackPurity, 10), 100),
       end: this.endsAudience,
-      counter: sealCarried ? counter : null,
+      ...this.tablets(a),
     });
   }
 }
