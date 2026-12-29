@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { newGame, newGameConfig, newStandingAnswerRequest, newTurnSubmission } from "@amarna/engine";
+import { GameLog, GameRunner, ScriptMind, TemplateNarrator } from "@amarna/game";
+import { smallSeats, IdleSeat } from "./src/game/test/small-world.ts";
+import { LlmLeaderSeat } from "./src/llm/src/leader-seat.ts";
+import { ModelClient } from "./src/llm/src/client.ts";
+import { ApiStatusError, LimiterDefaults } from "./src/llm/src/limiter.ts";
+import { ModelIds, PriceTable } from "./src/llm/src/models.ts";
+import { jsonSchema } from "./src/llm/src/schema-tools.ts";
+
+const powers = ["Egypt", "Hatti", "Babylonia", "Mitanni", "Assyria", "Arzawa", "Alashiya"];
+const models = [ModelIds.Sonnet, "openai:gpt-4.1", ModelIds.Haiku];
+const prices = new PriceTable(Object.fromEntries(models.map(m => [m, [1, 5, 0]])));
+const tokens = s => Math.ceil(s.length / 4);
+const text = JSON.stringify({
+  notes: "", summary: "", ledger: [], units: [], command: [], letters: [], other_orders: [],
+  standing_orders: [], cancel_standing: [], cancel_answers: [],
+  standing_answers: [{from: "", brings: "gold", min_gold: 10, seal: false,
+                      gold_back_percent: 50, say: "", conditions: []}]
+});
+class Fixed extends IdleSeat {
+  label = "Script";
+  async decide() {
+    return newTurnSubmission({answers: [newStandingAnswerRequest({brings:"Gold", minGold:10, goldBack:50})]});
+  }
+}
+
+// Queue all simulated send, admission and retry delays together. A setImmediate boundary
+// drains the promises runnable at this instant before advancing to the next event.
+function timeline() {
+  let now = 0;
+  const queue = [];
+  function tick() {
+    now = Math.min(...queue.map(q => q.until));
+    for (const q of queue.filter(q => q.until === now)) {
+      queue.splice(queue.indexOf(q), 1);
+      q.resolve();
+    }
+    if (queue.length) setImmediate(tick);
+  }
+  function sleep(ms) {
+    return new Promise(resolve => {
+      if (!queue.length) setImmediate(tick);
+      queue.push({ until: now + ms, resolve });
+    });
+  }
+  return {now: () => now, sleep, pending: () => queue.length};
+}
+
+async function play(r) {
+  r.writeChronicles = r.tellThreads = false;
+  await r.prepare();
+  await r.playTurn();
+  assert.equal(r.snapshots.length, 2);
+}
+
+async function run(mode, n, group, expectedPeaks, expectedWaves) {
+  const state = newGame(31, newGameConfig({
+    sleepingSeats: false, catastropheChance: 0, endMedian: 10000, pressMode: "full"
+  }));
+  const log = new GameLog(), time = timeline(), sends = [], requests = [], waits = [];
+  const clock = { now: time.now, sleep(ms) { waits.push(ms); return time.sleep(ms); } };
+  const providers = ["anthropic","openai"].map((id, i) => ({
+    id,
+    async send(spec, model, user) {
+      const row = {key: spec.key, start: time.now(), i};
+      sends.push(row);
+      if (sends.length > 9) throw Error("fixture cap");
+      const busy = mode === "busy" && sends.length === 1;
+      await time.sleep(2000);
+      row.end = time.now();
+      if (busy) throw new ApiStatusError("busy", 429);
+      const reply = mode === "bad" && spec.role === "leader:Alashiya" ? "[]" : text;
+      return { model, text: reply, input: tokens(spec.sharedSystem + spec.seatSystem + user
+        + JSON.stringify(jsonSchema(spec.schema))), output: tokens(reply), cacheRead: 0,
+        cacheWrite: 0, category: null, stopReason: "end_turn" };
+    }
+  }));
+  const meter = new ModelClient(providers, c => log.addCall(c), prices, clock);
+  const client = {async askJson(spec, signal) {
+    requests.push({key: spec.key, role: spec.role, model: spec.model, at: time.now()});
+    if (mode === "later" && spec.model === models[1]) await time.sleep(4000);
+    return meter.askJson(spec, signal);
+  }};
+  const modelFor = p => models[powers.indexOf(p) < 4 ? 0 : group];
+  // Take the orders path only. Omit council analysis and optional seat functions.
+  const seats = smallSeats(p => {
+    if (powers.indexOf(p) >= n) return new Fixed();
+    const seat = new LlmLeaderSeat(p, client, modelFor(p), "medium", true, state.config);
+    return {label:seat.label, decide:seat.decide.bind(seat)};
+  }, powers);
+  const r = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator(), {log});
+  await play(r);
+  const bad = mode === "bad", busy = mode === "busy";
+  const calls = log.calls;
+  assert.equal(time.pending(), 0);
+  assert.equal(requests.length, n);
+  for (const p of powers.slice(0, n)) {
+    const key = "t1/orders/" + p;
+    const req = requests.find(q => q.key === key);
+    assert.deepEqual(req, {key, role: "leader:" + p, model: modelFor(p), at: 0});
+    const attempts = sends.filter(s => s.key === key);
+    assert.ok(attempts.every(s => s.i === +(req.model === models[1])));
+    const rows = calls.filter(c => c.key === key);
+    assert.equal(rows.length, attempts.length);
+    assert.deepEqual(rows.map(c => c.attempt), bad && p === "Alashiya" ? [1,2]
+      : busy && p === "Egypt" ? [1,1] : [1]);
+    assert.ok(rows.every(c => c.model === req.model && c.role === req.role && !c.usedFallback));
+  }
+  assert.equal(calls.length, n + (+bad) + (+busy));
+  assert.equal(sends.length, calls.length);
+  assert.deepEqual(waits, busy ? [2000] : []);
+  assert.equal(calls.filter(c => c.error !== null).length, 2 * bad + (+busy));
+  if (busy) assert.ok(calls[0].error.includes("429") && !calls[0].inputTokens && !calls[0].outputTokens);
+  if (bad) {
+    const invalid = calls.filter(c => c.error);
+    assert.ok(invalid.every(c => c.error.startsWith("did not fit") && c.role === "leader:Alashiya"));
+    assert.ok(invalid[1].prompt.includes("Your previous reply"));
+    assert.ok(JSON.parse(log.decisions.find(d => d.key === "t1/orders/Alashiya").json).fromFallback);
+  }
+  assert.equal(r.errors.length, +bad);
+  assert.deepEqual(log.decisions.filter(d => d.by?.kind === "fallback").map(d => d.key),
+    bad ? ["t1/orders/Alashiya"] : []);
+  for (const p of powers.slice(0, bad ? -1 : powers.length)) {
+    const a = state.answers.get(p).answers;
+    assert.equal(a.length, 1);
+    assert.deepEqual([a[0].brings, a[0].minGold, a[0].goldBack], ["Gold",10,50]);
+  }
+  assert.equal(log.costUnknown, false);
+  const input = calls.reduce((s,c) => s+c.inputTokens,0);
+  const output = calls.reduce((s,c) => s+c.outputTokens,0);
+  assert.ok(Math.abs(log.totalCost - (input + 5*output) / 1e6) < 1e-12);
+
+  // Count half-open send intervals, including retries, excluding waiting.
+  const starts = [...new Set(sends.map(s => s.start))];
+  const peak = [0,1,null].map(i => Math.max(0, ...starts.map(t =>
+    sends.filter(s => (i === null || s.i === i) && s.start <= t && t < s.end).length)));
+  assert.ok(sends.every(s => s.end - s.start === 2000));
+  const trace = starts.map(t => t/1000 + "=" + sends.filter(s => s.start === t)
+    .map(s => "AB"[s.i]).join("")).join(" ");
+  assert.equal(peak.join("/"), expectedPeaks);
+  assert.equal(trace, expectedWaves);
+  assert.equal(time.now(), Math.max(0, ...sends.map(s => s.end)));
+  console.log(mode, requests.length, sends.length, peak.join("/"), time.now()/1000,
+    input, output, log.totalCost.toFixed(6), trace);
+
+  const replay = GameRunner.forReplay(GameLog.fromJsonl(log.toJsonl()));
+  assert.ok(replay.isReplay);
+  await play(replay);
+  assert.equal(replay.log.calls.length + replay.errors.length, 0);
+  for (const t of [0,1]) assert.ok(replay.snapshots.get(t) === r.snapshots.get(t), "replay");
+  return r.snapshots.get(1);
+}
+
+assert.equal(LimiterDefaults.start,4);
+console.log("mode calls sends peak_A/B/all seconds in out USD starts");
+const cpu = process.cpuUsage();
+const baseline = await run("fixed", 0, 0, "0/0/0", "");
+for (const args of [
+  ["one",   1, 0, "1/0/1", "0=A"],
+  ["same",  7, 0, "4/0/4", "0=A 2=AAAA 4=AA"],
+  ["two",   7, 2, "4/0/4", "0=AA 2=AAAA 4=A"],
+  ["split", 7, 1, "3/2/5", "0=AB 2=AAABB"],
+  ["later", 7, 1, "3/2/3", "0=A 2=AAA 4=B 6=BB"],
+  ["busy",  7, 0, "3/0/3", "0=A 4=A 6=AA 8=AAA 10=A"]
+]) assert.ok(await run(...args) === baseline, args[0]);
+assert.ok(await run("bad", 7, 0, "4/0/4", "0=A 2=AAAA 4=AA 6=A") !== baseline);
+const used = process.cpuUsage(cpu);
+console.log("CPU ms after imports",Math.ceil((used.user+used.system)/1000));
