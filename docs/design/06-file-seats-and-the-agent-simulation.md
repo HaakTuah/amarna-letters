@@ -13,9 +13,9 @@ Requests and replies left in a folder by an earlier game are moved aside when a 
 Only a file seat's request ends with a footer for the agent answering it (`Footer`):
 its final message must be the single word "done", and earlier reply files cannot be read, so its
 record of earlier seasons is in the request. A model king called through the API never sees it.
-The request is headed "# Your decision" (`Heading`), not with the call's key, which holds the season as an id
-and a person's id ("t2/aud/present/c7"): since the fix pass after item 4 ("Requests are rules too") nothing a king or
-character reads offers it an internal id to repeat. The key stays the file's name, which the kit needs, and the log's.
+The file request opens with `# Your decision` (`Heading`). Putting a call key such as `t2/aud/present/c7` in the heading
+would give a king or character internal ids to repeat ("Requests are rules too"). The kit normally uses a filename-safe
+form of the logged key. Spy reports use a separate name.
 The request prints the schema indented, but with each field (an object that holds no other object:
 its type, enum and description) on one line, and without escaping apostrophes
 (`readable`): the same schema, 14,681 characters in 219 lines for the orders schema
@@ -47,6 +47,21 @@ secrets) for the kit. A map names a folder per character id and carries `"seed"`
 counter and differ from seed to seed, so a map made for one seed is refused for another. A character left out of the
 map is a script character; city-states stay scripts and the narrator stays the template. File characters do not mix
 with `--characters haiku|sonnet`.
+
+**Spy reports.** Suppose several reports from `c5` reach court together in season 3. For a file character or a local
+agent using the bridge, `t1_spy_c5_1` marks the first of those reports about observations made in season 1. The count
+includes saved answers. Undated reports use the season shown to the spy and a separate count marked `u`.
+The call and its shadow use `t3/spy/c5/r9/file/t1_spy_c5_1`, linking the files to decision `t3/mind/r9` while keeping
+the arrival season and global request number out of the dated filenames. A retry stays under the same logged call.
+In this example, `src/llm/src/node/file-exchange.ts` writes the first file in the spy's folder and waits for the second.
+
+```text
+t1_spy_c5_1.retry.request.md
+t1_spy_c5_1.retry.reply.json
+```
+
+For an API call, including a simulated one, `t3/spy/c5/r9` identifies the call, its retries, its shadow and any audit
+record. The higher rung's audit call adds `/audit`.
 
 **The script's shadow.** For each decision a model character makes, through the API or as a file character, the runner
 also logs what the script mind with the same traits decides in the same situation (`ShadowDecision`, a `"shadow"` line
