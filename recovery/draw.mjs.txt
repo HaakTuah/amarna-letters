@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import {realpathSync} from 'node:fs'
+import {resolve,sep} from 'node:path'
+import {chromium} from 'playwright'
+
+// Run from the checkout with the build. Observe one fresh season, never seal.
+const dist=realpathSync('src/web/dist'), origin='https://draw.invalid'
+const browser=await chromium.launch({args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+const same=assert.deepEqual
+try {
+  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1280,height:800}})
+  const ctx=page.context()
+  page.setDefaultTimeout(20000)
+  let denied=0, missing=0, errors=[], consoles=[]
+  await ctx.routeWebSocket('**/*',socket=>{denied++; return socket.close()})
+  await ctx.route('**/*',async route=>{
+    const req=route.request(), u=new URL(req.url())
+    if(req.method()!=='GET'||u.origin!==origin){denied++; return route.abort()}
+    const path=['/','/play'].includes(u.pathname)?'/index.html':u.pathname
+    try {
+      const file=realpathSync(resolve(dist,'.'+path))
+      if(!file.startsWith(dist+sep)){denied++; return route.abort()}
+      await route.fulfill({path:file})
+    }catch{missing++; await route.abort()}
+  })
+  page.on('pageerror',e=>{errors.push(e.message);console.log('pageerror',e.stack?.split('\n').slice(0,10))})
+  page.on('console',m=>{if(m.type()==='error'){consoles.push(m.text());console.log('console',m.text())}})
+  await page.addInitScript(()=>{
+    const watch=window.probe={starts:[],orders:0,turn:0,pending:false}
+    window.Worker=class extends Worker {
+      constructor(...args){
+        super(...args)
+        this.addEventListener('message',({data})=>{
+          if(data.type!=='update')return
+          watch.turn=data.live.turn
+          watch.pending=data.live.pending.some(q=>q.power==='Hatti'&&q.orders)
+        })
+      }
+      postMessage(m,...args){
+        if(m.type==='start')watch.starts.push([m.settings.game,m.settings.seed])
+        if(m.type==='orders')watch.orders++
+        super.postMessage(m,...args)
+      }
+    }
+  })
+  console.log('Chromium',browser.version())
+  const btn=name=>page.getByRole('button',{name,exact:true})
+  const seal=btn('Seal the orders for this season')
+  const notes=page.locator('.orders .field').filter({hasText:'Private notes'}).locator('textarea')
+  const army=name=>page.locator('#orders-troops .unitrow').filter({hasText:'Army '+name}).locator('select')
+  const hattusa=army('Hattusa'), nesa=army('Nesa')
+  const crash=page.locator('.crash[role=alert]')
+  const frame=()=>page.evaluate(()=>new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>res())))))
+  async function choose(row,i,value){
+    same(await row.nth(i).selectOption({value}),[value])
+    await frame()
+  }
+  const marker='count the wagons'
+  const live={starts:[['first',1]],orders:0,turn:1,pending:true}
+  async function board(step,h,n,hasNote){
+    await page.waitForFunction(()=>document.querySelector('[data-layer=units] > *')||document.querySelector('.crash'))
+    await frame()
+    const state=await page.evaluate(()=>window.probe)
+    same(state,live)
+    same(await crash.count(),0)
+    same(await seal.isVisible(),true)
+    same(await page.locator('svg.map-lower').isVisible(),true)
+    const values=loc=>loc.evaluateAll(rows=>rows.map(x=>x.value))
+    same(await values(hattusa),h)
+    same(await values(nesa),n)
+    same(await notes.inputValue(),hasNote?marker:'')
+    const paths=await page.locator('[data-layer=selection] path.draft').evaluateAll(nodes=>nodes.map(x=>({
+      support:x.classList.contains('support'), d:x.getAttribute('d'), length:x.getTotalLength()
+    })))
+    for(const path of paths)assert(path.length>0 && !/NaN|undefined/.test(path.d))
+    console.log(step,h,n,hasNote,paths.map(x=>[x.support?'Support':'Move',Math.round(x.length)]),state.orders)
+    return paths
+  }
+  async function recover(step){
+    await crash.waitFor({timeout:5000})
+    const report=await crash.locator('pre').innerText()
+    console.log(step,report.split('\n').filter(l=>/^(Build|Error|Caught)/.test(l)))
+    assert.match(report,/seed 1, .*\(season 1\)/)
+    assert.match(report,/Caught: uncaught on the page/)
+    assert.match(report,/The given key '' was not present in the dictionary/)
+    assert.match(await crash.innerText(),/nothing is lost/)
+    same(await page.locator('svg.map-lower').count(),0)
+    same(await notes.count(),0)
+    same(await page.evaluate(()=>window.probe),live)
+    await btn('Back to the game').click()
+    await seal.waitFor()
+    same(await board('Back',['hold'],['hold'],false),[])
+  }
+  await page.goto(origin)
+  await page.getByRole('radio',{name:/^The first game/}).click()
+  await page.getByRole('radio',{name:/^Free/}).click()
+  await page.getByLabel('Your seat').selectOption('Hatti')
+  await page.getByText('Customize the table',{exact:true}).click()
+  await page.getByLabel('Seed',{exact:true}).fill('1')
+  await btn('Begin the age').click()
+  await seal.waitFor({timeout:60000})
+  same(await board('start',['hold'],['hold'],false),[])
+  await notes.fill(marker)
+  await choose(hattusa,0,'support')
+  same(await board('no target',['support',''],['hold'],true),[])
+  await choose(hattusa,1,'nesa')
+  const def=await board('untouched to hold',['support','nesa',''],['hold'],true)
+  same(def.map(x=>x.support),[true])
+  await choose(nesa,0,'move')
+  await choose(nesa,1,'samuha')
+  await choose(hattusa,2,'samuha')
+  const into=await board('into Samuha',['support','nesa','samuha'],['move','samuha'],true)
+  same(into.map(x=>x.support).sort(),[false,true])
+  assert.notEqual(into.find(x=>x.support).d,def[0].d)
+  await btn('Standings').click()
+  await page.getByRole('heading',{name:'Opening positions (known to every court)'}).waitFor()
+  await frame()
+  same(await notes.count(),0)
+  await btn('Your orders').click()
+  await seal.waitFor()
+  same(await board('tab round trip',['support','nesa','samuha'],['move','samuha'],true),into)
+  same(errors,[])
+  await choose(hattusa,2,'')
+  await recover('to hold again')
+  same(errors.length,1)
+  await notes.fill(marker)
+  await choose(hattusa,0,'move')
+  same(await board('untouched Move',['move',''],['hold'],true),[])
+  await choose(hattusa,1,'samuha')
+  const move=await board('Move Samuha',['move','samuha'],['hold'],true)
+  same(move.map(x=>x.support),[false])
+  same(move[0].d,into.find(x=>x.support).d)
+  await choose(hattusa,1,'')
+  await recover('clear Move')
+  await choose(hattusa,0,'support')
+  await choose(hattusa,1,'nesa')
+  same(await board('re-enter',['support','nesa',''],['hold'],false),def)
+  console.log({denied,missing,errors,consoleErrors:consoles.length})
+  same([denied,missing,errors.length,consoles.length],[0,0,2,0])
+  same(errors,Array(2).fill("The given key '' was not present in the dictionary."))
+  await ctx.close()
+} finally {await browser.close()}
