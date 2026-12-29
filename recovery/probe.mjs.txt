@@ -1,0 +1,177 @@
+// Run with Node 24, <built dist directory> <new result folder> [phone|desktop|egypt|egypt-control].
+// Only local GETs from the supplied build. The only scripted page mutation is scrolling the visible panel.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { resolve, join, relative, sep } from "node:path";
+const { chromium } = createRequire(resolve(process.cwd(), "package.json"))("playwright");
+const [site, run, only] = process.argv.slice(2);
+assert(site && /^[a-z0-9_-]+$/.test(run));
+const out = join(import.meta.dirname, run);
+await mkdir(out);
+const assets = new Map();
+for (const item of await readdir(site, { recursive: true, withFileTypes: true })) {
+  if (!item.isFile()) continue;
+  const path = join(item.parentPath, item.name);
+  assets.set("/" + relative(site, path).split(sep).join("/"), path);
+}
+const origin = "https://offline.invalid";
+async function offline(route) {
+  const req = route.request();
+  const url = new URL(req.url());
+  const file = assets.get(url.pathname === "/" ? "/index.html" : url.pathname);
+  if (url.origin !== origin || req.method() !== "GET" || !file || req.resourceType() === "media" || url.pathname.startsWith("/audio/")) return route.abort();
+  await route.fulfill({ path: file });
+}
+
+const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+const records = [];
+const failures = [];
+const report = (test, reason) => { if (!test) failures.push(reason); };
+const settled = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+async function check(page, tag, distance) {
+  const panel = page.locator(".panelbody");
+  const orders = panel.locator(".orders");
+  const heading = panel.getByRole("heading", { name: /^An envoy of .+ before your throne/ });
+  const first = panel.locator("h2, h3, h4").first();
+  const next = page.locator(".seal-bar").getByRole("button", { name: /^Next of/ });
+  const bar = page.locator(".seal-bar");
+  const tabs = page.locator(".tabs");
+  const photo = (step) => page.screenshot({path:join(out, tag + "-" + step + ".png")});
+  const offset = () => panel.evaluate(el => el.scrollTop);
+
+  async function measure(step, title = first) {
+    await settled(page);
+    if (!await title.count()) title = panel.locator(":scope > *").first();
+    const info = await title.evaluate(el => {
+      const box = el.closest(".panelbody");
+      const p = box.getBoundingClientRect();
+      const h = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(h.left + h.width/2, h.top + h.height/2);
+      return {
+        title: el.innerText.slice(0, 75), top: box.scrollTop, max: box.scrollHeight - box.clientHeight,
+        area: Math.round(p.height), heading: Math.round(h.top - p.top),
+        visible: h.top >= Math.max(p.top,0) && h.bottom <= Math.min(p.bottom,innerHeight) && el.contains(hit),
+        focused: document.activeElement === el
+      };
+    });
+    records.push({ tag, step, ...info });
+    console.log(tag, step, info.title, "scroll", info.top, "heading", info.heading, "visible", info.visible);
+    await photo(step);
+    return info;
+  }
+  async function move(d) {
+    await panel.evaluate((el, amount) => el.scrollTo({top: amount, behavior: "instant"}), d);
+    await settled(page);
+    return offset();
+  }
+
+  const [seat, seed] = tag.startsWith("egypt") ? ["Egypt", "76546"] : ["Hatti", "1"];
+  await page.goto(origin);
+  await page.getByLabel("Your seat").selectOption(seat);
+  const customize = page.getByText("Customize the table",{exact:true});
+  await customize.click();
+  await page.getByLabel("Seed",{exact:true}).fill(seed);
+  await customize.click();
+  for (const name of [/^The first game/, /^Free:/]) assert(await page.getByRole("radio",{name,checked:true}).isVisible());
+  await button(page,"Begin the age").click();
+  console.log(tag,"Free First",seat,seed,"started");
+  await page.locator(".orders").waitFor({timeout: 240000});
+  assert(await orders.isVisible(), "Orders is outside visible panel");
+  await settled(page);
+  console.log(tag,"orders ready");
+  if (distance) await move(distance);
+  assert.equal(await offset(),distance);
+  await measure("orders");
+  await button(page,"Seal the orders for this season").click();
+  await heading.waitFor();
+  const opened = await measure("first", heading);
+  report(opened.visible && opened.top === 0, tag + ": first heading");
+  if (!distance || seat === "Egypt") return;
+
+  // A real change of the same form must not force the player back to its heading.
+  const fields = panel.locator('textarea:visible, input[type="text"]:visible, input[type="number"]:visible');
+  const choices = await fields.evaluateAll(list => list.map((el,i) => ({
+    i, type: el.type, editable: !el.disabled && !el.readOnly,
+    y: Math.round(el.getBoundingClientRect().top - el.closest(".panelbody").getBoundingClientRect().top + el.closest(".panelbody").scrollTop)
+  })));
+  const candidate = choices.filter(c=>c.editable && c.y>120).sort((a,b) => (a.type === "number")-(b.type === "number") || b.y-a.y)[0];
+  assert(candidate,"No scrolled audience edit");
+  const input = fields.nth(candidate.i);
+  await move(candidate.y-55);
+  await input.click();
+  await settled(page);
+  const was = await input.inputValue();
+  const before = await offset();
+  const value = candidate.type === "number" ? (was === "1" ? "2" : "1") : "The messenger is welcome.";
+  await input.fill(value);
+  await settled(page);
+  const after = await offset();
+  const retained = await input.inputValue() === value;
+  const focused = await input.evaluate(el => document.activeElement === el);
+  const edit = {tag,step:"edit", type:candidate.type, before, after, retained, focused};
+  console.log(tag,"edit",candidate.type,before,after,retained,focused);
+  records.push(edit);
+  report(before > 0 && before === after && retained && focused,tag + ": same-form edit");
+  await photo("edit");
+  await input.fill(was);
+
+  // Leave each report scrolled wherever there is room, then return through the named Next action.
+  for (const tab of ["Season","Inbox"]) {
+    await button(tabs,tab).click();
+    assert(!await heading.isVisible());
+    const reportPanel = await measure(tab);
+    report(reportPanel.visible && reportPanel.top === 0,tag + ": " + tab);
+    const from = await move(1050);
+    const label = await next.getAttribute("aria-label");
+    assert(label.includes("envoy of " + opened.title.match(/^An envoy of (.+) before your throne/)[1]));
+    await next.click();
+    await heading.waitFor();
+    const back = await measure("return-" + tab,heading);
+    back.from = from;
+    report(back.visible && back.focused && back.title === opened.title, tag + ": Next from " + tab);
+    await move(1050);
+  }
+  const prior = await bar.elementHandle();
+  const answer = button(panel,"Answer");
+  await answer.scrollIntoViewIfNeeded();
+  records.push({tag,step:"before-answer",top:await offset()});
+  await answer.click();
+  await page.waitForFunction(el=>!el.isConnected,prior);
+  await prior.dispose();
+  await heading.or(orders).waitFor();
+  const second = await measure("second");
+  report(second.visible && second.top === 0,tag + ": second heading");
+}
+const browser = await chromium.launch({args:["--mute-audio"]});
+try {
+  for (const [tag,width,height,distance] of [["phone",390,844,1050],["desktop",1024,768,1050],["egypt",390,844,1050],["egypt-control",390,844,0]]) {
+    if (only && only !== tag) continue;
+    const phone = width < 600;
+    const ctx = await browser.newContext({viewport:{width,height},isMobile:phone,hasTouch:phone,colorScheme:phone?"dark":"light",serviceWorkers:"block"});
+    try {
+      await ctx.route("**/*",offline);
+      await ctx.routeWebSocket("**/*",socket => socket.close());
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(90000);
+      page.on("pageerror",e => failures.push(tag+" page error "+e.name));
+      try { await check(page,tag,distance); }
+      catch(error) { await page.screenshot({path:join(out,tag + "-at-error.png")}); throw error; }
+    } catch (err) {
+      const detail = tag + " " + err.message.split("\n").slice(0,3).join(" ");
+      failures.push(detail);
+      console.error(detail);
+    } finally {
+      await ctx.close();
+      await writeFile(join(out,"summary.json"), JSON.stringify({records,failures},null,2));
+    }
+  }
+} finally {
+  await browser.close();
+}
+assert(records.length>0);
+if (failures.length) {
+  console.log("Failed:",failures.join(", "));
+  process.exitCode=1;
+}

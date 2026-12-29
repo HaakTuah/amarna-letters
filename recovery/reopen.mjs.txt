@@ -1,0 +1,72 @@
+// Verify a static local build with the browser cache in an isolated profile.
+// Run from the game checkout. GAME_DIR is the extracted directory that contains index.html.
+import assert from "node:assert/strict"
+import {spawn} from "node:child_process"
+import {once} from "node:events"
+import {readFileSync} from "node:fs"
+import {resolve} from "node:path"
+import {chromium} from "playwright"
+const root=resolve(process.env.GAME_DIR)
+const sw=readFileSync(resolve(root,"service-worker.js"),"utf8")
+const assets=JSON.parse(sw.match(/^const assets = (.+);$/m)[1]).map(x=>x.url).sort()
+assert.equal(JSON.parse(readFileSync(resolve(root,"version.json"))).save,98)
+const server=spawn("python3",["-I","-B","-S","-u","-m","http.server","0","--bind","127.0.0.1","--directory",root],{stdio:["ignore","pipe","ignore"]})
+const stopped=once(server,"exit")
+let browser
+try {
+ const start=await Promise.race([once(server.stdout,"data").then(([d])=>d.toString()),stopped.then(()=>{throw Error("static test server exited early")})])
+ const port=Number(start.match(/127\.0\.0\.1 port (\d+)/)[1])
+ assert(port>0&&port<65536)
+ const base="http://127.0.0.1:"+port
+ browser=await chromium.launch({args:["--mute-audio","--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1"]})
+ const ctx=await browser.newContext({serviceWorkers:"allow",viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+ const p=await ctx.newPage()
+ const errors=[]
+ let outside=0
+ p.on("pageerror",e=>errors.push(e.name))
+ ctx.on("request",r=>{const u=new URL(r.url()); if(u.protocol==="https:"||u.protocol==="http:"&&u.origin!==base) outside++})
+ await ctx.route("**/*",r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
+ await ctx.routeWebSocket("**/*",ws=>{outside++;return ws.close()})
+ p.setDefaultTimeout(150000)
+ await p.goto(base+"/")
+ const first=p.getByRole("radio",{name:/^The first game/})
+ await first.waitFor()
+ await p.waitForFunction(()=>navigator.serviceWorker?.controller?.state==="activated")
+ const cached=await p.evaluate(async()=>{
+  const names=(await caches.keys()).filter(n=>n.startsWith("offline-cache-"))
+  if (names.length!==1) return []
+  return (await (await caches.open(names[0])).keys()).map(r=>new URL(r.url).pathname.slice(1)).sort()
+ })
+ assert.deepEqual(cached,assets)
+ console.log("PASS exact local worker cache",cached.length)
+ server.kill("SIGTERM")
+ await stopped
+ await ctx.setOffline(true)
+ await p.reload({waitUntil:"domcontentloaded"})
+ await first.waitFor()
+ assert(await first.isChecked())
+ const free=p.getByRole("radio",{name:/^Free:/})
+ assert(await free.isChecked())
+ console.log("PASS start screen returned offline after stopping the server")
+ await p.getByLabel("Your seat").selectOption("Arwad")
+ await p.getByText("Customize the table",{exact:true}).click()
+ await p.getByLabel("Seed",{exact:true}).fill("76291")
+ await p.getByRole("button",{name:"Begin the age",exact:true}).click()
+ const seal=p.getByRole("button",{name:"Seal the orders for this season",exact:true})
+ await seal.waitFor()
+ assert.equal(await p.locator(".seal-bar p").innerText(),"Seal sends Arwad’s orders and ends your turn.")
+ console.log("PASS cached game and worker reached Arwad")
+ await seal.click()
+ const heading=p.getByRole("heading",{name:/An envoy of Egypt before your throne/})
+ await heading.waitFor()
+ assert.equal(await p.locator(".panelbody").evaluate(box=>box.scrollTop),0)
+ console.log("PASS first Egyptian visitor started at the heading offline")
+ assert.deepEqual(errors,[])
+ assert.equal(outside,0)
+ console.log("PASS no page errors and no external requests")
+ await ctx.close()
+} finally {
+ if(server.exitCode===null && server.signalCode===null)server.kill("SIGTERM")
+ await stopped
+ await browser?.close()
+}
