@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { newGame, newGameConfig, newStandingAnswerRequest, newTurnSubmission, TurnEngine, inboxOf } from "@amarna/engine";
+import { GameLog, GameRunner, ScriptMind, TemplateNarrator } from "@amarna/game";
+import { Sender } from "./src/game/test/audience-support.ts";
+import { smallSeats } from "./src/game/test/small-world.ts";
+import { LlmLeaderSeat } from "./src/llm/src/leader-seat.ts";
+import { ModelClient } from "./src/llm/src/client.ts";
+import { ModelIds, PriceTable } from "./src/llm/src/models.ts";
+import { ApiStatusError } from "./src/llm/src/limiter.ts";
+import { jsonSchema } from "./src/llm/src/schema-tools.ts";
+
+// One scripted standing answer. Only its phrasing can use a stand-in.
+async function run(mode) {
+  const state = newGame(31, newGameConfig({ catastropheChance: 0, endMedian: 10000, pressMode: "full" }));
+  const turns = 1 + new TurnEngine(state).travelTurns("Egypt","Alashiya");
+  const envoy = state.characters.find(c => c.employer === "Egypt" && c.at === "Egypt" && c.contract !== null);
+  const sender = new Sender(envoy.id, "Alashiya", 40);
+  const log = new GameLog();
+  const host = {
+    label: "Script", canSleep: true,
+    async decide(v) {
+      return newTurnSubmission({ answers: v.turn === 1 ? [newStandingAnswerRequest({
+        from: "Egypt", brings: "Gold", minGold: 10, goldBack: 50
+      })] : [] });
+    },
+    async hostAudience() { throw Error("unexpected audience"); },
+    async phrase(req) { return voice.phrase(req); }
+  };
+  const seats = smallSeats(p => p === "Egypt" ? sender : host, ["Egypt", "Alashiya"]);
+  const r = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator(), { log });
+  async function play(runner) {
+    runner.writeChronicles = runner.tellThreads = false;
+    await runner.prepare();
+    for (let n = 0; n < turns; n++) await runner.playTurn();
+  }
+  // Meter sends separately from askJson. Each send advances the virtual clock.
+  let elapsed = 0, active = 0, peak = 0, logical = 0, sends = 0;
+  const waits = [];
+  const clock = { now: () => elapsed, async sleep(ms) { waits.push(ms); elapsed += ms; } };
+  const tokens = s => Math.ceil(s.length / 4);
+  const stub = {
+    id: "anthropic",
+    async send(spec, model, user) {
+      if (++sends > 2) throw Error("fixture send cap");
+      peak = Math.max(peak, ++active);
+      try {
+        await Promise.resolve();
+        elapsed += 2000;
+        if (mode === "busy" && sends === 1) throw new ApiStatusError("busy", 429);
+        const text = mode === "invalid" ? "[]" : JSON.stringify({ speech: words });
+        const input = tokens(spec.sharedSystem + spec.seatSystem + user + JSON.stringify(jsonSchema(spec.schema)));
+        return { text, model, input, output: tokens(text), cacheRead: 0, cacheWrite: 0, category: null, stopReason: "end_turn" };
+      } finally { active--; }
+    }
+  };
+  const meter = new ModelClient(stub, call => log.addCall(call), new PriceTable(), clock);
+  const client = { askJson(spec, signal) { logical++; return meter.askJson(spec, signal); } };
+  const voice = new LlmLeaderSeat("Alashiya", client, ModelIds.Haiku, "medium", true, state.config, null, mode === "plain" ? null : ModelIds.Haiku);
+  await play(r);
+  const key = "t2/aud/a1/host/1";
+  const reply = JSON.parse(log.decisions.find(d => d.key === key).json);
+  const trail = state.trails.find(t => t.envoyId === envoy.id);
+  const calls = log.calls;
+  const sent = mode !== "plain";
+  const failed = mode === "invalid";
+  assert.equal(turns, 2);
+  assert.equal(log.decisions.filter(d => d.key.endsWith("/host/1")).length, 1);
+  assert.ok(r.snapshots.get(0) && r.snapshots.get(1));
+  assert.equal(reply.byAnswer, "a1");
+  assert.equal(reply.goldBack, 20);
+  assert.equal(reply.fromFallback, false);
+  assert.equal(reply.end, true);
+  assert.equal(state.sleep.get("Alashiya").asleep, true);
+  assert.equal(trail.exchanges.length, 1);
+  assert.equal(trail.exchanges[0].host, reply.speech);
+  assert.deepEqual(trail.outcomes, ["Alashiya sent back 20 shekels"]);
+  const news = inboxOf(state, "Alashiya").find(i => i.body.includes("standing answer a1")).body;
+  assert.ok(news.includes("weighers found 40 shekels") && news.includes(reply.speech));
+  assert.equal(reply.speech, sent && !failed ? words : plain);
+  assert.equal(log.costUnknown, false);
+  assert.equal(log.decisions.filter(d => d.by?.kind === "fallback").length, 0);
+  assert.equal(r.errors.length, +failed);
+  assert.equal(logical, +sent);
+  assert.equal(peak, +sent);
+  assert.equal(sends, calls.length);
+  assert.deepEqual(calls.map(c => c.attempt), {plain:[], ok:[1], busy:[1,1], invalid:[1,2]}[mode]);
+  assert.deepEqual(waits, mode === "busy" ? [2000] : []);
+  for (const c of calls) {
+    assert.equal(c.key, "t2/aud/a1/phrase");
+    assert.equal(c.role, "phrase:Alashiya");
+    assert.equal(c.model, ModelIds.Haiku);
+    assert.equal(c.usedFallback, false);
+    assert.equal(c.cacheReadTokens + c.cacheWriteTokens, 0);
+    assert.ok(Math.abs(c.costUsd - (c.inputTokens + 5*c.outputTokens) / 1e7) < 1e-12);
+  }
+  if (failed) {
+    assert.ok(calls.every(c => c.error?.startsWith("did not fit")));
+    assert.ok(calls[1].prompt.includes("Your previous reply"));
+    assert.ok(r.errors[0].includes("/phrase"));
+  }
+  if (mode === "ok") assert.equal(calls[0].error, null);
+  if (mode === "busy") assert.ok(calls[0].error.includes("429") && calls[1].error === null);
+  // Strict replay consumes only the recorded decisions. Compare unmodified snapshots.
+  const replay = GameRunner.forReplay(GameLog.fromJsonl(log.toJsonl()));
+  await play(replay);
+  assert.equal(replay.log.calls.length, 0);
+  assert.equal(replay.errors.length, 0);
+  assert.equal(replay.snapshots.length, turns + 1);
+  for (let i = 0; i <= turns; i++)
+    assert.ok(r.snapshots.get(i) === replay.snapshots.get(i), "replay snapshot " + i);
+  const end = r.snapshots.get(turns);
+  assert.equal(end.split(reply.speech).length - 1, 3);
+  console.log(mode, logical, sends, peak, elapsed, calls.map(c => [c.attempt,c.inputTokens,c.outputTokens]), log.totalCost.toFixed(7), end.split(reply.speech).length - 1);
+  return end.replaceAll(reply.speech, plain);
+}
+const plain = "The king receives the envoy of Egypt; he accepts the gift with thanks; he sends 20 shekels back with the envoy for his lord.";
+const words = "Welcome, envoy of Egypt. I thank your lord for his gift. Carry these 20 shekels back to him.";
+const cpuStart = process.cpuUsage();
+console.log("mode logical sends peak virtual_ms [attempt,in,out] USD speech_occurrences");
+const baseline = await run("plain");
+for (const mode of ["ok", "busy", "invalid"]) assert.ok(await run(mode) === baseline, "cross-run match " + mode);
+const cpu = process.cpuUsage(cpuStart);
+console.log("Whole fixture including replays, process CPU ms", Math.round((cpu.user + cpu.system) / 1000));
