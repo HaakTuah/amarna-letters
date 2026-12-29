@@ -1,0 +1,252 @@
+// A wheel zoom should survive ordinary scrubbing and a trip out of Play.
+// The camera must release its pending work when the old map disappears.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { build } from 'esbuild'
+import { chromium } from 'playwright'
+
+const web = 'src/web/src'
+const css = readFileSync(web + '/main.tsx', 'utf8').match(/^import ".*css";/gm).join('\n')
+const entry = css + `
+import { createRoot } from 'react-dom/client'
+import { App } from './App.tsx'
+import { session as s } from './session/client.ts'
+import { frameFrom, toWire } from './session/frames.ts'
+import { firstGameConfig, newGame } from '@amarna/engine'
+import { pauseForScrub, scrubPaused, scrubSeason } from '../scrub-season.ts'
+import { getView } from './map/zoom.ts'
+
+s.state = newGame(1, firstGameConfig({catastropheChance:0}))
+const first = {...frameFrom(s.state, 0, null), units:[], knownUnits:new Map(), moves:[]}
+const frames = [0,1,2].map(index => ({...first,index,turn:first.turn + index}))
+const commands = []
+function send(auto, start, count) {
+  const batch = frames.slice(start, start + count)
+  s.worker.onmessage({data:{
+    type:'update', reset:start === 0,
+    frames:batch.map(f => toWire(f, frames[f.index-1] ?? null)),
+    live:{...s.live, gameId:'three', hasRunner:true, auto, turn:batch.at(-1)?.turn ?? s.live.turn}
+  }})
+}
+s.worker.postMessage = m => {
+  if (m.type === 'auto') {
+    commands.push(m.on)
+    setTimeout(() => send(m.on,2,m.on ? 1 : 0), 0)
+  }
+}
+send(false,0,2)
+s.setDelay(50)
+window.probe = {s,commands,getView,pauseForScrub,scrubPaused,target:scrubSeason('1',1)}
+createRoot(document.querySelector('#app')).render(<App/>)
+`
+const pack = await build({
+  stdin:{contents:entry,loader:'tsx',resolveDir:process.cwd() + '/' + web},
+  bundle:true,write:false,outfile:'pair.js',jsx:'automatic',metafile:true,
+  define:{'import.meta.url':'"https://fixture.invalid/"','import.meta.env.DEV':'true',
+          'import.meta.env.PROD':'false','process.env.NODE_ENV':'"production"'},
+  loader:{'.png':'dataurl','.jpg':'dataurl'},
+  plugins:[{name:'worker-url',setup(b) {
+    b.onResolve({filter:/worker\.ts\?worker&url$/},()=>({path:'fixture',namespace:'worker'}))
+    b.onLoad({filter:/.*/,namespace:'worker'},()=>({contents:'export default "stub"'}))
+  }}]
+})
+for (const path of ['src/web/scrub-season.ts',web+'/map/zoom.ts',web+'/App.tsx']) {
+  assert.ok(Object.hasOwn(pack.metafile.inputs,path),path)
+}
+
+// Trace only work requested synchronously by the wheel event. Preserve handles
+// and let Playwright's clock dispatch callbacks and perform cancellations.
+function setup() {
+  localStorage.setItem('amarna-audio',JSON.stringify({music:false,sound:false}))
+  window.Worker = class {postMessage(){}}
+  let trace
+  function observe(request,cancel,kind) {
+    const ask = window[request].bind(window), stop = window[cancel].bind(window)
+    const jobs = new Map()
+    window[request] = (fn,...args) => {
+      if (!trace) return ask(fn,...args)
+      const job = {kind,state:'pending'}
+      trace.push(job)
+      const id = ask((...values) => {
+        jobs.delete(id)
+        job.state='ran'
+        fn(...values)
+      },...args)
+      jobs.set(id,job)
+      return id
+    }
+    window[cancel] = id => {
+      const job = jobs.get(id)
+      if (job) {
+        job.state='cancelled'
+        jobs.delete(id)
+      }
+      return stop(id)
+    }
+  }
+  observe('requestAnimationFrame','cancelAnimationFrame','frame')
+  observe('setTimeout','clearTimeout','timer')
+  window.wheel = () => {
+    const el = document.querySelector('.mapview')
+    const r = el.getBoundingClientRect()
+    const e = new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-120,
+      clientX:r.left+r.width/2,clientY:r.top+r.height/2})
+    window.jobs=trace=[]
+    try { el.dispatchEvent(e) } finally { trace=null }
+    if (!e.defaultPrevented) throw Error('Wheel event escaped the map')
+    return probe.getView(el)
+  }
+}
+function sameCamera(actual,expected) {
+  for (const key of ['zoom','x','y']) assert.ok(Math.abs(actual[key]-expected[key])<1e-7, key)
+}
+async function run(browser,pending) {
+  const p = await browser.newPage({offline:true,serviceWorkers:'block',viewport:{width:1280,height:800}})
+  const errors=[], blocked=[]
+  try {
+    p.setDefaultTimeout(6000)
+    p.on('pageerror',e=>errors.push(e.message))
+    const url='https://fixture.invalid/play'
+    await p.route('**/*',route=>{
+      if (route.request().url()===url && route.request().isNavigationRequest()) {
+        return route.fulfill({contentType:'text/html',body:'<!doctype html><base href="/"><link rel="icon" href="data:,"><div id="app"></div>'})
+      }
+      blocked.push(route.request().resourceType())
+      return route.abort()
+    })
+    await p.routeWebSocket("**/*", ws => {blocked.push("websocket"); return ws.close()})
+    await p.goto(url)
+    const base=new Date('2026-01-01T00:00:00Z')
+    await p.clock.install({time:base})
+    await p.clock.pauseAt(new Date(+base+60000))
+    await p.evaluate(setup)
+    for (const f of pack.outputFiles) {
+      if (f.path.endsWith('.css')) await p.addStyleTag({content:f.text})
+      else await p.addScriptTag({content:f.text})
+    }
+    await p.waitForFunction(()=>window.__map?.scene?.index===1,null,{polling:25})
+    const tick = n=>p.clock.runFor(n)
+    const click = async selector => {
+      const {x,y}=await p.evaluate(selector=>{
+        const el=document.querySelector(selector)
+        const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2
+        if (el.disabled || !el.contains(document.elementFromPoint(x,y))) throw Error(selector)
+        return {x,y}
+      },selector)
+      await p.mouse.click(x,y)
+    }
+    async function check(index,viewer=null,fresh=false) {
+      const row=await p.evaluate(()=>{
+        const el=document.querySelector('.mapview')
+        const slider=document.querySelector('.slider')
+        return {
+          turns:[+slider.value,probe.s.shownIndex,__map.scene.index], max:+slider.max,
+          viewers:[probe.s.viewer,__map.scene.viewer],
+          same:[el===old,el.querySelector('.mapzoom')===layer,__map===renderer],
+          camera:probe.getView(el), label:el.dataset.zoom,
+          jobs:(window.jobs??[]).map(job=>job.kind+'='+job.state),
+          motion:el.querySelector('.mapzoom').style.transform,
+          layers:el.querySelectorAll('.mapzoom').length
+        }
+      })
+      assert.deepEqual(row.turns,[index,index,index])
+      assert.equal(row.max,2)
+      assert.deepEqual(row.viewers,[viewer,viewer])
+      assert.deepEqual(row.same,[!fresh,!fresh,!fresh])
+      assert.equal(row.layers,1)
+      return row
+    }
+    const both = state => ['frame='+state,'timer='+state]
+    const expected = both(pending?'pending':'ran')
+    const zoom = async prior => {
+      if (pending) await tick(256)
+      const camera=await p.evaluate(()=>wheel())
+      assert.ok(camera.zoom>prior.zoom)
+      if (!pending) await tick(256)
+      return camera
+    }
+
+    await tick(512)
+    await p.evaluate(()=>{
+      window.old=document.querySelector('.mapview')
+      window.layer=old.querySelector('.mapzoom')
+      window.renderer=__map
+    })
+    await click('[aria-label="Auto-play"]')
+    await tick(16)
+    const before=await check(2)
+    const first=await zoom(before.camera)
+    assert.equal(await p.evaluate(()=>probe.pauseForScrub(probe.target)),true)
+    await tick(2)
+    assert.equal(await p.evaluate(()=>probe.scrubPaused()),true)
+    assert.deepEqual(await p.evaluate(()=>probe.commands),[true,false])
+    await click('[aria-label="One season back"]')
+    const back=await check(1)
+    sameCamera(back.camera,first)
+    assert.deepEqual(back.jobs,expected)
+    assert.equal(back.motion===before.motion,pending)
+    await tick(3000)
+    const still=await check(1)
+    sameCamera(still.camera,first)
+    assert.equal(still.label,first.zoom.toFixed(2))
+    assert.notEqual(still.motion,before.motion)
+    assert.deepEqual(still.jobs,both('ran'))
+    assert.deepEqual(await p.evaluate(()=>[probe.s.autoPlaying,probe.s.replaying]),[false,false])
+
+    await p.selectOption('[aria-label="Whose eyes"]','Hatti')
+    await tick(256)
+    const seat=await check(1,'Hatti')
+    assert.equal(seat.camera.zoom,2.5)
+    await p.selectOption('[aria-label="Whose eyes"]','')
+    await tick(256)
+    const god=await check(1)
+    sameCamera(god.camera,first)
+    await click('summary[aria-label="More"]')
+    const second=await zoom(god.camera)
+    const leaving=await check(1)
+    assert.deepEqual(leaving.jobs,expected)
+    assert.equal(leaving.motion===god.motion,pending)
+    await click('.menu-body a[href="about"]')
+    const detached=async()=>p.evaluate(()=>({
+      removed:!old.isConnected && !layer.isConnected && !old.querySelector('.mapzoom'),
+      camera:probe.getView(old),renderer:renderer.getView(), willChange:layer.style.willChange,
+      label:old.dataset.zoom,motion:layer.style.transform,
+      jobs:jobs.map(job=>job.kind+'='+job.state)
+    }))
+    const gone=await detached()
+    assert.equal(gone.removed,true)
+    assert.equal(gone.camera,null)
+    assert.equal(gone.renderer,null)
+    assert.equal(gone.willChange,'auto')
+    assert.equal(gone.label,leaving.label)
+    assert.equal(gone.motion,leaving.motion)
+    assert.deepEqual(gone.jobs,both(pending?'cancelled':'ran'))
+    await click('.topbar nav a[href="play"]')
+    await tick(512)
+    const restored=await check(1,null,true)
+    sameCamera(restored.camera,second)
+    assert.equal(restored.label,second.zoom.toFixed(2))
+    assert.deepEqual(await detached(),gone)
+    await click('[aria-label="One season on"]')
+    await tick(512)
+    const current=await check(2,null,true)
+    sameCamera(current.camera,second)
+    assert.deepEqual(await detached(),gone)
+    assert.deepEqual(errors,[])
+    assert.deepEqual(blocked,[])
+    console.log(pending?'pending':'settled', 'back',back.jobs.join(','),'exit',gone.jobs.join(','),
+      'zoom',before.label,still.label,seat.label,god.label,restored.label,current.label)
+    return current.camera
+  } catch (e) {
+    console.error({errors,blocked})
+    throw e
+  } finally {await p.close()}
+}
+
+const browser=await chromium.launch({args:['--mute-audio','--disable-background-networking']})
+try {
+  console.log('Chromium',browser.version())
+  const settled=await run(browser,false)
+  const pending=await run(browser,true)
+  sameCamera(pending,settled)
+} finally {await browser.close()}
