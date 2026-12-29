@@ -1,0 +1,118 @@
+import { registerHooks } from 'node:module'
+import assert from 'node:assert/strict'
+const root = new URL('./src/',import.meta.url)
+registerHooks({resolve(name,context,next) {
+  return name === '@amarna/engine' ? {shortCircuit:true,url:new URL('engine/src/index.ts',root).href} : next(name,context)
+}})
+const E = await import('@amarna/engine')
+const {GameRunner} = await import('./src/game/src/runner.ts')
+const {ScriptMind} = await import('./src/game/src/bots/script-mind.ts')
+const {clause,newGameConfig,newStandingAnswerRequest,newMessageTrail,newDispatch,newPendingAudience,TurnEngine,Dict} = E
+const {standingAnswersRules} = await import('./src/llm/src/rules-plan.ts')
+const {audience} = await import('./src/llm/src/prompt-audience.ts')
+assert.match(standingAnswersRules('orders'),/whatever he says beyond his gifts and his tablet goes unanswered/)
+const from='Egypt',host='Alashiya'
+const config = newGameConfig({endMedian:10000,catastropheChance:0,pressMode:'structured'})
+const S = E.newGame(31,config)
+const e = new TurnEngine(S)
+const people = S.characters.filter(c=>c.employer===from && c.at===from && c.contract && !c.secretMaster).slice(0,2)
+S.treasuries.get(host).gold = 100
+const bare = process.argv[2]==='bare'
+const mixed = gold => bare ? [clause('askProtect')] : [clause('tribute',{amount:gold}),clause('askProtect')]
+const make = (i,gold,opts={}) => newPendingAudience({id:'a'+(90+i),envoyId:people[i].id,from,host,
+  dispatch:newDispatch({trailId:'m'+(90+i),gold,clauses:mixed(gold),...opts})})
+const rule = newStandingAnswerRequest({brings:'Gold',minGold:20,goldBack:50})
+e.keepAnswers(host,[rule],[])
+assert.match(E.answerText(S.answers.get(host).answers[0]),/inventory states at least 20/)
+
+// Eligibility controls only. No dispatch, travel or court play.
+const pick = (gold,opts={},brings='Gold') => {
+  const a = make(0,gold,opts)
+  const answer = S.answers.get(host).answers[0]
+  const original = {...answer}
+  answer.brings = brings
+  if(brings !== 'Gold') answer.minGold = 0
+  S.audiences = [a]
+  e.assignAnswers()
+  S.audiences = []
+  Object.assign(answer,original)
+  return a
+}
+for(const inventory of [true,false]) {
+  assert.equal(pick(19,{inventory}).answer,null)
+  assert.equal(pick(20,{inventory}).answer,'a1')
+}
+assert.equal(pick(20,{copyIds:['k1']}).answer,null)
+assert.equal(pick(20,{proposalTabletId:'t1'}).answer,null)
+assert.equal(pick(20,{proposalTabletId:'t1'},'Tablet').answer,'a1')
+assert.equal(pick(20,{},'Words').answer,null)
+assert.equal(pick(0,{inventory:false,clauses:[clause('askProtect')]},'Words').answer,'a1')
+assert.equal(pick(50).answerGold,25)
+assert.equal(pick(52).answer,null)
+const a=pick(20)
+people[0].belief.forge=config.forgeMinCompetence
+for(const swap of [false,true]) {
+  const v=e.buildAudienceView(a,'',4,[],1,[],swap,a.dispatch.clauses)
+  assert.deepEqual([v.inventory,v.goldStated,v.goldWeighed,a.answerGold,e.answerReply(a,v.goldWeighed).goldBack],
+    [true,swap?16:20,16,10,8])
+}
+
+// One court, two pending audiences. The host chooses a direct protection offer if asked.
+const pair=[make(0,20,{inventory:false}),make(1,19,{inventory:false})]
+S.audiences.push(...pair)
+for (const [i,a] of pair.entries()) {
+  const c=people[i]
+  Object.assign(c.traits,{greed:i===0?100:90,loyalty:40,ambition:30,sympathy:null})
+  const {trailId:id,gold:goldStated,clauses}=a.dispatch
+  S.trails.push(newMessageTrail({id,from,to:host,envoyId:c.id,envoyName:c.name,
+    turn:1,audienceTurn:1,goldStated,noInventory:true,clauses}))
+}
+const asked=[],heard=[]
+const seat={label:'Human',canSleep:true,async hostAudience(v){
+  asked.push(v)
+  return E.newHostReply({end:true,clauses:[clause('protect')]})
+}}
+class Witness extends ScriptMind {
+  react(ctx,h) {
+    heard.push(h)
+    return super.react(ctx,h)
+  }
+}
+const runner = new GameRunner(S,new Dict([[host,seat]]),new Witness(),{label:'Template'})
+e.assignAnswers()
+assert.deepEqual(pair.map(a=>a.answer),['a1',null])
+await runner.audiences(e,1)
+const logs = runner.log.decisions.filter(d=>d.key.endsWith('/host/1'))
+const news=E.inboxOf(S,host).filter(i=>i.kind==='Audience').map(i=>i.body)
+assert.deepEqual(runner.errors,[])
+assert.deepEqual(asked.map(v=>[v.envoy.id,v.inventory,v.goldStated,v.goldWeighed]),
+  [[people[1].id,false,16,16]])
+assert.match(audience(asked[0]),/nobody can say what was sent. Your weighers found 16 shekels/)
+assert.deepEqual(logs.map(d=>[d.key,d.by.name,d.by.kind]),[
+  ['t1/aud/a90/host/1','Human, standing answer','model'],
+  ['t1/aud/a91/host/1','Human','human']])
+assert.deepEqual(runner.fallbacksIn(1),{asked:1,fallen:[]})
+const saved=JSON.parse(logs[0].json)
+assert.equal(saved.byAnswer,'a1')
+assert.equal(saved.sealProposal,false)
+assert.equal(JSON.parse(logs[1].json).sealProposal,false)
+assert.match(saved.speech,/accepts the gift with thanks/)
+assert.deepEqual(heard.map(h=>[h.byAnswer,h.end,h.goldBack]),[[null,true,8],[null,true,0]])
+assert.deepEqual(heard[0].clauses.map(c=>[c.kind,c.answers]),[['wellWishes',null],['accept','gift']])
+assert.match(heard[0].speech,/I accept your words\.$/)
+assert.equal(heard[1].clauses[0].kind,'protect')
+assert.match(heard[1].speech,/Your land is under my protection/)
+assert.equal(news.length,2)
+for(const [i,body] of news.entries()) {
+  const t=S.trails.find(t=>t.id===pair[i].dispatch.trailId)
+  assert.deepEqual(t.deliveredClauses.map(c=>c.kind),bare?['askProtect']:['tribute','askProtect'])
+  if(bare) assert.doesNotMatch(t.delivered,/\d/)
+  assert.equal(t.goldDelivered,16)
+  assert.equal(t.exchanges.length,1)
+  assert.equal(t.exchanges[0].host,heard[i].speech)
+  assert.equal(body.includes('Your standing answer a1'),i===0)
+  assert.ok(body.includes(heard[i].speech))
+  assert.ok(body.includes('no inventory; your weighers found 16 shekels'))
+  assert.ok(body.includes('Outcome: kept '+(4-i)+' shekels of the gold'))
+}
+console.log(bare?'Request alone':'Tribute and request','— two audiences verified')
