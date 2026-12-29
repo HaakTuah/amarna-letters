@@ -12,7 +12,8 @@ tab with his notes, summary, plan and ledger as they stood at the season shown. 
 season's events, the trail, the people, the provinces, the standings and the rules; with a mouse,
 the tabs and the courts along the map scroll with the wheel or by dragging. The timeline
 steps back through the seasons; signals mark sealed tablets, accusations, forgeries, broken
-promises and more. After the game, compare two nations' self-serving annals with the true record.
+promises and more. With **Chronicles at the end** ticked under **Customize the table**, compare two nations'
+self-serving annals with the true record after the game.
 
 The **Threads** tab, open wherever the whole record is (a game without a human, or once the age ends), lists the few
 live stories with the most at stake this season, as the narrator picks them: a city a season from falling, an envoy
@@ -59,6 +60,10 @@ game at its last season. Your own season always waits for your orders.
 Games are saved in the browser, and a game's log can be exported ("Export log" in the menu) and loaded again to replay
 it exactly. The export can leave out the human players' words and the names they made up, so it can be shared; keys,
 addresses and account details are never recorded at all.
+
+Continuing a browser save or an exported log keeps that game's **Chronicles at the end** setting. If an older log
+has no record of the choice, the narrator writes no new annals when the age ends. You can still read any annals
+and retellings already in the log.
 
 ## On a phone
 

@@ -9,8 +9,9 @@ know (#424); the page's session asks its worker for no export otherwise.
 - **What it holds, by default everything** (the log's JSON lines, `GameLog.toJsonl`), each record giving only the fields
   listed for it (`ExportFields`):
   - the header: save version, seed, the game's settings (`config`), each seat's label ("Human", "Script", "Haiku 5.5
-    leader", "File seat", "Local agent"), the sleepers, the characters' and narrator's labels, the table's model choices
-    (`jobs`: models by job, ladders, the spending plan) and a note;
+    leader", "File seat", "Local agent"), the sleepers, the characters' and narrator's labels, the table's choices
+    (`jobs`) and a note. The browser records the **Chronicles at the end** checkbox as a boolean in `jobs`, even
+    for a Free game. A table with model jobs also keeps the models by job, ladders and spending plan there.
   - every decision under its key, with who wrote it (kind, label, the ladder's rung and model and why, or a fallback's
     kind of failure) and its value: orders, notes, summaries, ledger lines, letters, speeches, answers, chronicles;
   - every model call: key, season, role, model, the system text and prompt sent, the reply in full (each model's notes,

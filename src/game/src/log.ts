@@ -43,8 +43,8 @@ export interface LogHeader {
   narrator: string;
   /**
    * The table's choices for every job beyond the seats ("Every model is the table's choice"): each job's ladder, planning,
-   * the spending limit, a season's cost or a target, and the share audited, as JSON (the model layer reads it back). Empty
-   * in a game with no model jobs, and in logs written before item 6c.
+   * the spending limit, a season's cost or a target, the share audited and the choice of chronicles, as JSON.
+   * A script table may keep just the chronicles choice. Empty where no choices were recorded.
    */
   jobs: string;
   note: string;

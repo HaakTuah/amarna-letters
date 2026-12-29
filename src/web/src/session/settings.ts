@@ -141,6 +141,7 @@ export function choicesOf(s: GameSettings): SeatChoices {
   for (const p of FixedPowers) c.leaders.set(p, c.absent.includes(p) ? "Script" : s.leaders[p]);
   c.characters = s.characters;
   c.narrator = s.narrator;
+  c.chronicles = s.chronicles;
   c.leaderEffort = s.leaderEffort;
   c.bridgeAddress = s.bridgeAddress;
   c.localAgentMinutes = s.localAgentMinutes;
@@ -163,6 +164,7 @@ export function withChoices(s: GameSettings, c: SeatChoices): GameSettings {
     leaders: Object.fromEntries(FixedPowers.map((p) => [p, c.leaders.get(p)])),
     characters: c.characters,
     narrator: c.narrator,
+    chronicles: c.chronicles ?? s.chronicles,
     leaderEffort: c.leaderEffort,
     bridgeAddress: c.bridgeAddress,
     localAgentMinutes: c.localAgentMinutes,
@@ -218,6 +220,8 @@ export function settingsFromHeader(header: LogHeader, table: TableSettings | nul
   const s = withChoices(
     {
       ...newSettings(),
+      // A missing choice in a saved game gives no reason to request new histories.
+      chronicles: false,
       seed: header.seed,
       game: isFirstGame(header.config) ? "first" : "full",
       customsPrimer: header.config.customsPrimer,

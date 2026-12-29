@@ -87,6 +87,8 @@ export class SeatChoices {
   absent: Power[] = [];
   characters: CharacterKind = "Script";
   narrator: NarratorKind = "Template";
+  /** Whether to write annals when the age ends. Older tables did not record a choice. */
+  chronicles?: boolean;
   leaderEffort = "medium";
   /** Local play: where the local bridge listens. */
   bridgeAddress = DefaultAddress;
@@ -126,14 +128,24 @@ export class SeatChoices {
 
   /** The table's choices beyond the seats, as the log header keeps them (JSON), so a game can be compared and continued. */
   get jobs(): string {
-    if (!this.usesModels) return "";
-    return JSON.stringify({ small: this.small, smallFor: this.smallFor, plays: this.plays, charactersUp: this.charactersUp, planning: this.planning, spending: this.spending });
+    const { chronicles } = this;
+    if (!this.usesModels) return chronicles === undefined ? "" : JSON.stringify({ chronicles });
+    return JSON.stringify({ small: this.small, smallFor: this.smallFor, plays: this.plays, charactersUp: this.charactersUp, planning: this.planning, spending: this.spending, chronicles });
   }
 
   /** Reads the table's choices beyond the seats back from a log header's JSON. */
   readJobs(json: string): void {
     if (json.trim().length === 0) return;
-    const j = JSON.parse(json) as Partial<{ small: string; smallFor: Partial<Record<Power, string>>; plays: "large" | "small"; charactersUp: string; planning: string; spending: Partial<SpendingSettings> }>;
+    const j = JSON.parse(json) as Partial<{
+      small: string;
+      smallFor: Partial<Record<Power, string>>;
+      plays: "large" | "small";
+      charactersUp: string;
+      planning: string;
+      spending: Partial<SpendingSettings>;
+      chronicles: unknown;
+    }>;
+    if (typeof j.chronicles === "boolean") this.chronicles = j.chronicles;
     if (typeof j.small === "string") this.small = j.small;
     if (j.smallFor !== undefined) this.smallFor = { ...j.smallFor };
     if (j.plays === "small" || j.plays === "large") this.plays = j.plays;
@@ -163,6 +175,7 @@ export class SeatChoices {
     c.absent = [...this.absent];
     c.characters = this.characters;
     c.narrator = this.narrator;
+    c.chronicles = this.chronicles;
     c.leaderEffort = this.leaderEffort;
     c.bridgeAddress = this.bridgeAddress;
     c.localAgentMinutes = this.localAgentMinutes;
