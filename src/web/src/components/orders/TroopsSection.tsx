@@ -6,7 +6,7 @@ import {
 } from "@amarna/engine";
 import { describeOrder, powerName, provinceName } from "../../ui/format.ts";
 import { OrderDraft, byName } from "../../ui/order-draft.ts";
-import { Emblem } from "../Emblem.tsx";
+import { DispatchReports, TroopLabel } from "./TroopReports.tsx";
 import { StandingAnswersPanel } from "../StandingAnswersPanel.tsx";
 import { map, unitLetter } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
@@ -14,12 +14,14 @@ import type { OrdersContext } from "./use-orders.ts";
 /** The orders panel's Troops, standing answers and standing orders. */
 export function TroopsSection({ c }: { c: OrdersContext }) {
   const { draft, onChanged, v, me, f, set, structured, visibleUnits, others, addStandingOrder, addStanding, add } = c;
+  const holds = new Set(draft.build().orders.filter(o => o.type === "hold").map(o => o.unit));
   // The owner's answers to item 11b+: a job's order to pay the rest when it is done is a standing order of yours, to cancel like any.
   const payOnDone = [...new Map([...v.court, ...v.known].filter((s) => s.ours && s.payOnDone).map((s) => [s.id, s])).values()];
   return (
     <>
     <div className="section" id="orders-troops">
       <h3>Troops</h3>
+      <DispatchReports view={v} />
       {draft.units.size === 0 && <p className="muted">You have no troops.</p>}
       {[...draft.units]
         .sort((a, b) => byName(a[0], b[0]))
@@ -33,11 +35,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
           };
           return (
             <div className="unitrow" key={at} id={arrivalId("Unit", v.units.indexOf(unit))}>
-              <span>
-                <Emblem power={me} /> {unit.kind === "Army" ? "Army" : "Fleet"} {provinceName(at)}
-                {unit.men > 0 && <span className="muted"> · {unit.men} men</span>}
-                {unit.march !== null && <span className="muted"> · on the road to {provinceName(unit.march)}, about {unit.marchDays} days left</span>}
-              </span>
+              <TroopLabel unit={unit} holds={holds.has(at)} />
               <select value={d.kind} onChange={(e) => change({ kind: e.target.value, target: null, to: null })}>
                 <option value="hold">Hold</option>
                 <option value="move">Move</option>
