@@ -39,7 +39,7 @@ function fleetWarning(draft: OrderDraft, order: Order) {
   if (order.type !== "ship") return null;
   const at = draft.fleetFor(order.from, order.fleet);
   if (at === null || (draft.units.get(at)?.kind === "default" && draft.otherFor(at).length === 1)) return null;
-  return <strong> The fleet in {provinceName(at)} has more than one order. To sail, choose Ship cargo under Troops and remove the other orders using this fleet.</strong>;
+  return <>. <strong>The fleet in {provinceName(at)} has more than one order. To sail, choose Ship cargo under Troops and remove the other orders using this fleet.</strong></>;
 }
 
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */

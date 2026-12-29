@@ -426,7 +426,7 @@ export function Play() {
   const localAgents = choicesOf(live.settings).usesLocalAgents;
 
   return (
-    <div className={`game${sheet ? " sheet" : ""} tab-${tab}`}>
+    <div className={`game${sheet ? " sheet" : ""} tab-${tab}`} data-orders={draft !== null}>
       <header className="ghead">
         <a
           className="brand"

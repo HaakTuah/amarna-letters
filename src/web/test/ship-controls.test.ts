@@ -90,6 +90,7 @@ test("An explicit Hold competes with a voyage until the player clears it", () =>
   choose(fleet(), "hold");
   expect(draft.build().orders).toEqual([hold("sumurwaters"), voyage]);
   expect(preview()).toContain("more than one order");
+  expect(preview()).toContain("trade at Ugarit. <strong>The fleet");
   choose(fleet(), initial);
   expect(draft.build().orders).toEqual([voyage]);
   expect(preview()).not.toContain("more than one order");

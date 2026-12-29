@@ -65,8 +65,14 @@
 .author.fallback { color: var(--danger, #b3261e); font-weight: 600; }
 .model-picker { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
 
-.orders .unitrow { display: grid; grid-template-columns: 6.5rem 6.2rem 1fr; gap: .4rem; align-items: center; margin-bottom: .35rem; }
-@container (max-width: 420px) { .orders .unitrow { grid-template-columns: 1fr 1fr; } .orders .unitrow > :last-child { grid-column: 1 / -1; } }
+/* Keep army and fleet orders aligned. Wrap below the unit if the longest orders would be cut off. */
+.orders .unitrow { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-bottom: .35rem; }
+.orders .unitrow > span:first-child { flex: 1 1 8rem; overflow-wrap: anywhere; }
+.orders .unitrow select { flex: auto; min-width: 0; }
+.orders .unitrow > select { flex-basis: 20rem; }
+.orders .unitrow > .row { width: 100%; }
+.orders .unitrow > .row:empty { display: none; }
+@container (max-width: 20rem) { .orders .unitrow .row select { padding-inline: .15rem; } }
 .section { margin: 1rem 0 .4rem; padding-top: .6rem; border-top: 1px solid var(--line); }
 .section:first-child { border-top: none; margin-top: 0; padding-top: 0; }
 
@@ -143,6 +149,7 @@ label.volume input[type="range"] { width: 7rem; vertical-align: middle; }
     .zoombtns .zb { width: 44px; height: 44px; }
     button.small { min-height: 36px; }
     select, input, textarea { font-size: 16px; }
+    .orders .unitrow select { min-height: 44px; }
     input[type=checkbox] { width: 1.3rem; height: 1.3rem; }
     .lines li, .life li.tap { min-height: 40px; }
     .legend-btn { min-height: 44px; padding-inline: .8rem; }
