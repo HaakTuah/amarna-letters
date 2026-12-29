@@ -1,0 +1,247 @@
+// Can a ruler find a draft from Inbox and reach Remove without scrolling?
+import { chromium } from 'playwright'
+import { realpath, mkdir, stat } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
+import assert from 'node:assert/strict'
+const [dist='src/web/dist',pictures,mode='current'] = process.argv.slice(2)
+const root = await realpath(dist), origin='https://offline.invalid'
+const before=mode==='before'
+if (pictures) await mkdir(pictures,{mode:0o700})
+const stamp=()=>new Date().toISOString()
+const browser=await chromium.launch({headless:true,args:['--mute-audio','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+let errors=0,blocked=0,media=0
+console.log(stamp(),mode,process.version,browser.version())
+try {
+const c=await browser.newContext({offline:true,serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+await c.routeWebSocket('**/*',ws=>{blocked++;return ws.close()})
+await c.route('**/*',async route=>{
+  const req=route.request(),u=new URL(req.url())
+  if(u.origin!==origin||req.method()!=='GET'){blocked++;return route.abort()}
+  try{
+    const path=decodeURIComponent(u.pathname)
+    if(req.resourceType()==='media'||/^\/audio\//i.test(path)||/\.(?:mp[34]|wav|ogg|m4a|aac|webm|opus|flac)$/i.test(path)){media++;return route.abort()}
+    const file=resolve(root,'.'+(path==='/'?'/index.html':path))
+    if(file.startsWith(root+sep)&&file===await realpath(file)&&(await stat(file)).isFile()&&/\.(?:html|js|css|png|jpe?g|svg|json|webmanifest|woff2?)$/i.test(file))
+      return route.fulfill({path:file})
+  }catch{}
+  blocked++;return route.abort()
+})
+const p=await c.newPage()
+p.on('pageerror',()=>errors++)
+p.setDefaultTimeout(120000)
+const button=(name,scope=p)=>scope.getByRole('button',{name,exact:true})
+const tab=name=>button(name,p.locator('.tabs'))
+const bar=p.locator('.seal-bar'),queue=bar.getByRole('button',{name:/^Show \d+ queued/})
+const seal=button('Seal the orders for this season',bar)
+const news=bar.getByRole('button',{name:/^(0 to review|Next of )/})
+const panel=p.locator('.panelbody'),other=p.locator('#orders-other'),remove=button('Remove',other)
+const toll=p.locator('.orders .row').filter({has:p.getByText('Toll',{exact:true})})
+const wait=()=>p.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok()))))
+const shot=async name=>{if(pictures)await p.screenshot({path:join(pictures,name+'.png')})}
+const resize=async(width,height)=>{await p.setViewportSize({width,height});await wait()}
+const doc=()=>p.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,document.documentElement.scrollHeight-innerHeight,scrollX,scrollY])
+function box(el){
+  const {x,y,width:w,height:h}=el.getBoundingClientRect()
+  const hits=[3,h/2,h-3].flatMap(dy=>[3,w/2,w-3].map(dx=>+el.contains(document.elementFromPoint(x+dx,y+dy)))).join('')
+  return {rect:[x,y,w,h].map(Math.round),hits,ok:w>=44&&h>=44&&hits==='111111111'}
+}
+const sizes=[[390,844],[320,568],[568,320],[844,390],[1064,716],[1280,800]]
+await p.goto(origin)
+await p.getByRole('radio',{name:/^The first game/}).click()
+await p.getByRole('radio',{name:/^Free:/}).click()
+await p.getByLabel('Your seat').selectOption('Egypt')
+const custom=p.getByText('Customize the table',{exact:true})
+await custom.click();await p.getByLabel('Seed',{exact:true}).fill('76546');await custom.click()
+assert(await p.getByRole('radio',{name:/^Free:/,checked:true}).isVisible())
+await button('Begin the age').click()
+const take=button("Take the chief of the bodyguard's orders")
+await take.or(seal).first().waitFor()
+if(!await seal.isVisible())await take.click()
+await seal.waitFor()
+if(!await p.locator('.orders').isVisible())await tab('Your orders').click()
+await p.keyboard.press('3')
+assert(await button('0 to review',bar).isDisabled())
+await toll.locator('input').fill('5')
+assert.equal(await queue.count(),0)
+await button('Add',toll).click();await wait()
+if(!before)assert((await queue.evaluate(box)).ok)
+await shot('added')
+await tab('Inbox').click()
+const clipped=[], manual=[], keyboard=[]
+const checkBar=async key=>{
+ const controls=await bar.getByRole('button').all()
+ const boxes=await Promise.all(controls.map(el=>el.evaluate(box)))
+ assert.equal(boxes.length,before?3:4)
+ assert(boxes.every(b=>b.ok),key+' unreachable seal control')
+ assert.deepEqual(await doc(),[0,0,0,0])
+ assert(await button('0 to review',bar).isDisabled())
+ assert(await button('Seal and sleep until something concerns me',bar).isEnabled())
+ assert(await seal.isEnabled())
+}
+const barNode=await bar.elementHandle()
+const draftButton=button('Show 1 queued order',bar)
+const qNode=before?null:await draftButton.elementHandle()
+const position=()=>panel.evaluate(el=>el.scrollTop)
+for(const [width,height] of sizes){
+  await resize(width,height)
+  const key=width+'x'+height
+  if(width<900)await shot(key+'-inbox')
+  await checkBar(key)
+  if(before){assert.equal(await queue.count(),0);continue}
+  assert.equal(await queue.count(),1)
+  assert(await draftButton.isEnabled())
+  const hook=await draftButton.evaluate(box)
+  const toList=async()=>{
+    await draftButton.click()
+    await p.locator('#orders-other:focus').waitFor()
+    await wait()
+    assert.equal(await remove.count(),1)
+    assert.equal(await other.getByText(/toll of 5%/).count(),1)
+    assert.deepEqual(await doc(),[0,0,0,0])
+  }
+  await toList()
+  if(width<900)await shot(key+'-jump')
+  const first=await remove.evaluate(box)
+  const top=await position()
+  const panelBox=await panel.boundingBox()
+  assert(panelBox)
+  console.log(stamp(),key,'queue',hook.rect,'panel',Math.round(panelBox.height),'remove',first.rect,first.hits)
+  if(!first.ok){
+    clipped.push(key)
+    const {x,y,width:w,height:h}=panelBox
+    const dy=Math.round(first.rect[1]+22-y-h/2)
+    await p.mouse.move(x+w/2,y+h/2)
+    await p.mouse.wheel(0,dy)
+    await p.waitForFunction(start=>document.querySelector('.panelbody').scrollTop!==start,top,{timeout:5000})
+    await wait()
+    const scrolled=await remove.evaluate(box)
+    if(!scrolled.ok)manual.push(key)
+    console.log(key,'wheel',await position()-top,scrolled.hits)
+    await shot(key+'-wheel')
+    await toList()
+    assert.equal((await remove.evaluate(box)).hits,first.hits)
+  }
+  await p.keyboard.press('Tab')
+  await wait()
+  assert(await remove.evaluate(el=>el===document.activeElement))
+  const tabbed=await remove.evaluate(box)
+  if(!tabbed.ok)keyboard.push(key)
+  console.log(key,'Tab',await position()-top,tabbed.hits)
+  if(!first.ok||!tabbed.ok)await shot(key+'-tab')
+  assert.deepEqual(await doc(),[0,0,0,0])
+  assert(await qNode.evaluate(el=>el.isConnected))
+  await tab('Inbox').click()
+}
+console.log(stamp(),'sizes',sizes.length,'not fully reachable',{clipped,manual,keyboard})
+assert(await barNode.evaluate(el=>el.isConnected))
+if(!before){
+await resize(390,844)
+const jump=async(name='Show 1 queued order')=>{
+  const control=button(name,bar)
+  await control.press('Enter')
+  const target=p.locator('#orders-other:focus')
+  await target.waitFor()
+  await wait()
+}
+const addToll=async()=>{
+  await toll.locator('input').fill('5')
+  await button('Add',toll).click()
+  await wait()
+}
+const quiet=async()=>assert(await button('0 to review',bar).isDisabled())
+await jump()
+await quiet()
+const firstList=await other.elementHandle()
+await queue.click();await wait()
+assert(await firstList.evaluate(el=>el===document.activeElement))
+await addToll()
+await jump('Show 2 queued orders')
+assert.equal(await remove.count(),2)
+assert.equal(await other.getByText(/toll of 5%/).count(),2)
+await shot('two')
+await p.keyboard.press('Tab')
+assert(await remove.first().evaluate(el=>el===document.activeElement))
+await p.keyboard.press('Enter')
+assert.equal(await remove.count(),1)
+assert.equal(await button('Show 1 queued order',bar).count(),1)
+await remove.click()
+assert.equal(await queue.count(),0)
+await quiet()
+console.log(stamp(),'repeated toll, focus, removal OK')
+const env=p.locator('.orders .section').filter({has:p.getByRole('heading',{name:'Envoys',exact:true})})
+assert.equal(await env.count(),1)
+assert(await env.locator('select').first().locator('option').count()>1)
+await env.locator('select').first().selectOption({index:1})
+await button('Add clause',env).first().click()
+assert.equal(await queue.count(),0)
+await button('Send this envoy',env).click()
+await tab('Inbox').click()
+await jump()
+assert.equal(await remove.count(),1)
+await shot('envoy')
+await remove.click()
+assert.equal(await queue.count(),0)
+await quiet()
+console.log(stamp(),'envoy OK')
+let i=0
+for(const [from,to] of [['Akhetaten','Men-nefer'],['Men-nefer','Akhetaten']]){
+  const unit=p.locator('#orders-troops .unitrow').filter({hasText:'Army '+from}).locator('select')
+  await unit.first().selectOption({label:'Support'})
+  assert.equal(await queue.count(),i)
+  await unit.nth(1).selectOption({label:'Egypt A '+to})
+  ++i
+  assert.equal(await button(i===1?'Show 1 queued unit order':'Show 2 queued unit orders',bar).count(),1)
+}
+await tab('Inbox').click()
+await queue.click()
+await p.locator('.unitrow:focus').waitFor()
+await shot('units')
+await addToll()
+await tab('Inbox').click()
+await jump('Show 3 queued orders · 2 units · 1 other')
+await shot('mixed')
+await remove.click()
+assert.equal(await button('Show 2 queued unit orders',bar).count(),1)
+await quiet()
+console.log(stamp(),'units and mixed OK')
+async function finish(control){
+ const old=await bar.elementHandle()
+ await control.click()
+ await p.waitForFunction(el=>!el.isConnected,old)
+ await old.dispose()
+ await bar.waitFor();await wait()
+}
+await finish(seal)
+for(let i=0;!await seal.isVisible();i++){
+ assert(i<25)
+ assert.equal(await queue.count(),0)
+ await finish(button('Answer'))
+}
+assert.equal(await queue.count(),0)
+const nextLabel=()=>news.getAttribute('aria-label')
+const initial=await nextLabel()
+assert.match(initial,/^Next of 3 waiting .*Seir/)
+assert(await news.isEnabled())
+await addToll()
+assert.equal(await nextLabel(),initial)
+await tab('Inbox').click()
+await jump()
+assert.equal(await nextLabel(),initial)
+await news.click();await p.locator('#orders-troops:focus').waitFor()
+const second=await nextLabel()
+assert.notEqual(second,initial)
+assert.match(second,/^Next of 3 waiting .*support order/)
+await jump()
+assert.equal(await nextLabel(),second)
+await remove.click()
+assert.equal(await nextLabel(),second)
+assert.equal(await queue.count(),0)
+console.log(stamp(),'new season and Next OK')
+}
+if(clipped.length||keyboard.length||manual.length)process.exitCode=1
+await c.close()
+}finally{
+ await browser.close()
+ console.log(stamp(),{blocked,media,errors})
+ if(blocked||errors)process.exitCode=1
+}
