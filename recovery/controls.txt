@@ -1,0 +1,58 @@
+// Synthetic phase probes. No character model, game-service call or fixture in the suite. Codex.
+import { TurnEngine, newMindReply, Waiting, GameStateSchema, serialize, deserialize } from "@amarna/engine";
+function controls(r,live,trial) {
+  const encode = v => JSON.stringify(v,(_k,x) => x instanceof Map || x instanceof Set ? [...x] : x);
+  const run = (opts={}) => {
+    const s=r.stateAt(3);
+    const letters=s.journeys.filter(j=>j.kind==="SpyReport" && j.characterId==="c17" && j.to==="Egypt");
+    const yes=s.characters.find(c=>c.at==="Egypt"), no=s.characters.find(c=>c.at==="Hatti");
+    letters.forEach((j,i)=>{
+      j.id=i===0?"j8":"j10";
+      j.carrier=i===opts.lost?no.id:yes.id;
+      j.report.poison="fixed"; // avoid deducing the report from a land update
+      j.report.tabletIds=[]; j.report.stolenIds=[];
+      if (opts.places && i===1) { j.report.court="Ugarit"; j.report.province="ugarit"; }
+      if (opts.wait===i) { j.carrier=null; j.arriveTurn=Waiting; }
+    });
+    s.journeys=opts.shuffle?[...letters].reverse():[...letters];
+    if (opts.foreign) s.journeys.unshift({...letters[0],id:"j7",to:"Hatti",carrier:null});
+    const previous=frameFrom(s,3,live[2]);
+    const engine=new TurnEngine(s);
+    engine.lettersGo();
+    engine.arrivals();
+    const calls=opts.reverse?[...engine.mindRequests].reverse():engine.mindRequests;
+    const truth=calls.map(req=>letters.find(j=>j.report===req.report).id);
+    const expected=calls.map(req=>req.report.observedTurn);
+    for(const req of calls) engine.fulfil(req,newMindReply({text:"An unchanged account."}));
+    s.turn=5;
+    const current=serialize(GameStateSchema,s);
+    const frame=frameFrom(s,4,previous);
+    const received=fromWire(structuredClone(toWire(frame,previous)),previous);
+    const restored=frameFrom(deserialize(GameStateSchema,current),4,previous);
+    same(restored.news,frame.news);
+    same(received.news,frame.news);
+    const rows=frame.news.filter(n=>n.kind==="SpyReport" && n.court==="Egypt");
+    same(rows.length,calls.length);
+    same(rows.every(n=>n.body==="An unchanged account."),true);
+    const frames=[...live.slice(0,3),previous,received];
+    same(buildScene(frames,4,"Hatti").news.some(n=>n.body==="An unchanged account."),false);
+    const markers=buildScene(frames,4,"Egypt").news.filter(n=>n.body==="An unchanged account.");
+    return {previous:encode(previous),current,truth,expected,seen:rows.map(n=>n.observed),
+      places:markers.map(n=>n.province)};
+  };
+  const equal=run(), reverse=run({reverse:true}), shuffled=run({shuffle:true,foreign:true,places:true});
+  const later=run({wait:0}), earlier=run({wait:1});
+  same([equal.truth,equal.expected,equal.seen],[["j8","j10"],[1,2],trial?[1,2]:[1,1]]);
+  same([shuffled.truth,shuffled.seen,shuffled.places],[equal.truth,trial?[1,2]:[2,2],trial?["byblos","ugarit"]:["ugarit"]]);
+  same([earlier.truth,earlier.seen,later.truth,later.seen],[["j8"],[1],["j10"],trial?[2]:[1]]);
+  const lostA=run({lost:0}), lostB=run({lost:1});
+  for (const [a,b] of [[lostA,lostB],[equal,reverse]]) {
+    same(a.previous===b.previous && a.current===b.current,true);
+    same(a.seen,b.seen);
+  }
+  same([lostA.truth,lostB.truth,lostA.seen],[["j10"],["j8"],[1]]);
+  same(reverse.truth,["j10","j8"]);
+  return {equal:equal.seen, reversed:reverse.seen, shuffled:shuffled.seen,
+    places:shuffled.places, survivor:[earlier.seen,later.seen],
+    lost:[lostA.seen,lostB.seen]};
+}

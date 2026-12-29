@@ -1,0 +1,73 @@
+// Offline observer for the repository root. No server or provider. Codex.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {build} from "esbuild";
+import {chromium} from "playwright";
+assert.equal(process.version, "v24.22.3");
+const read = file => readFileSync(file, "utf8");
+const css = [...read("src/web/src/main.tsx").matchAll(/import "\.\/(styles\/[^"]+\.css)"/g)]
+  .map(m => read("src/web/src/" + m[1])).join("\n");
+const browser = await chromium.launch();
+async function measure(trial) {
+const script = await build({
+  stdin: {contents:read("recovery/observer.txt")+"\n"+read("recovery/controls.txt"), resolveDir:process.cwd(), loader:"tsx"},
+  bundle:true, write:false, platform:"browser", format:"iife", jsx:"automatic",
+  loader:{".png":"dataurl",".jpg":"dataurl"},
+  plugins: trial ? [{name:"scratch",setup(api) {
+    api.onLoad({filter:/session\/frames\.ts$/},({path})=>{
+      const original=read(path);
+      const line=/^        const j = previous\?\.journeys\.find.*"SpyReport".*$/gm;
+      assert.equal([...original.matchAll(line)].length,1);
+      return {loader:"ts",contents:'import {idNumber} from "@amarna/engine";\n' +
+        original.replace(line,()=>read("recovery/candidate.txt"))};
+    });
+  }}] : [],
+  define:{TRIAL:String(trial),"process.env.NODE_ENV":'"production"', "import.meta.env.PROD":"true"},
+});
+
+  const page = await browser.newPage({viewport:{width:1600,height:900}, offline:true,
+    serviceWorkers:"block", reducedMotion:"reduce"});
+  const errors = [], requests = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", r => requests.push(r.resourceType()));
+  await page.route("**/*", route => route.abort());
+  await page.setContent('<div class="mapview" style="right:460px"></div><aside style="position:absolute;right:0;width:450px;height:900px;overflow:auto"></aside>');
+  await page.addStyleTag({content:css});
+  await page.addScriptTag({content:script.outputFiles[0].text});
+  assert.deepEqual(errors, []);
+  const record = await page.evaluate(() => window.observe());
+  const marker = page.locator('.map-upper .news.report[data-court="byblos"]');
+  await marker.waitFor({state:"visible"});
+  await marker.evaluate(m=>m.addEventListener("mouseover", e=>{
+    window.hover = e.isTrusted && m.contains(document.elementFromPoint(e.clientX,e.clientY));
+  }));
+  await marker.hover();
+  assert.equal(await marker.isVisible(), true);
+  assert.equal(await page.evaluate(() => window.hover), true);
+  const title = await marker.locator(":scope > title").textContent();
+  const rows = page.locator(".season-panel li").filter({hasText:record.title});
+  assert.equal(await rows.count(), 2);
+  const dates = [];
+  for (const item of await rows.all()) {
+    await item.scrollIntoViewIfNeeded();
+    assert.equal(await item.isVisible(), true);
+    dates.push((await item.innerText()).match(/(?:Akhet|Peret), \d+ BCE \(turn \d+\)/)?.[0]);
+    await item.click();
+  }
+  assert.deepEqual(await page.evaluate(() => window.selected), ["byblos","byblos"]);
+  assert.equal(title, record.title + " (observed in " + record.label + "): " + record.body);
+  assert.deepEqual(dates,record.panel);
+  const {body, ...summary} = record;
+  assert.deepEqual(errors, []);
+  assert.deepEqual(requests, []);
+  await page.close();
+  return {...summary, svg:title.split(".")[0], hits:2};
+}
+try {
+  const main = await measure(false);
+  const trial = await measure(true);
+  assert.equal(main.log,trial.log);
+  console.log(JSON.stringify({browser:browser.version(),main,trial},null,2));
+} finally {
+  await browser.close();
+}

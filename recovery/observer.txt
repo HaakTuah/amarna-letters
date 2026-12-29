@@ -1,0 +1,67 @@
+// Same seed and order as the earlier arrival-path observer. Codex.
+import { AllPowers, Dict, newGame, newGameConfig, newHostReply, newTurnSubmission, recall, dateLabel, sha256, utf8 } from "@amarna/engine";
+import { GameLog, GameRunner, ScriptMind, TemplateNarrator } from "@amarna/game";
+import { createRoot } from "react-dom/client";
+import { SeasonPanel } from "./src/web/src/components/SeasonPanel.tsx";
+import { SvgMapRenderer } from "./src/web/src/map/svg-renderer.ts";
+import { city } from "./src/web/src/map/art.ts";
+import { buildScene } from "./src/web/src/map/scene.ts";
+import { catchUpFrames, frameFrom, fromWire, toWire } from "./src/web/src/session/frames.ts";
+
+const same = (a,b) => { if (JSON.stringify(a)!==JSON.stringify(b))
+  throw new Error(JSON.stringify({actual:a,expected:b}).slice(0,500)); };
+const seat = {
+  label:"Recall on turn three", hostAudience:async () => newHostReply(),
+  async decide(view) {
+    const watching = view.power === "Egypt" && view.turn === 3 ? view.court.filter(c =>
+      c.employer===view.power && c.errandWhat==="spy" && c.duty.startsWith("watching ")) : [];
+    return newTurnSubmission({orders: watching.map(c => recall(c.id))});
+  },
+};
+async function play(r) {
+  const frames = [];
+  await r.prepare();
+  catchUpFrames(frames,r);
+  for(let i=1;i<=4;i++) { await r.playTurn(); catchUpFrames(frames,r); }
+  same([frames.length,r.errors.length],[5,0]);
+  return frames;
+}
+window.observe = async () => {
+  const r = new GameRunner(newGame(3,newGameConfig({openAge:true,catastropheChance:0})),
+    new Dict(AllPowers.map(p=>[p,seat])),new ScriptMind(),new TemplateNarrator());
+  const live = await play(r);
+  same([r.log.header.version,r.log.calls.length],[96,0]);
+  const digest = text => [...sha256(utf8(text))].map(n=>n.toString(16).padStart(2,"0")).join("");
+  const log = digest(r.log.toJsonl());
+  const replay = GameRunner.forReplay(GameLog.fromJsonl(r.log.toJsonl()));
+  const again = await play(replay);
+  const rebuilt = [], wire = [];
+  for(let i=0;i<5;i++) {
+    same(r.snapshots.get(i)===replay.snapshots.get(i),true);
+    rebuilt.push(frameFrom(r.stateAt(i),i,rebuilt.at(-1)??null));
+    wire.push(fromWire(structuredClone(toWire(live[i],live[i-1]??null)),wire.at(-1)??null));
+    for (const f of [rebuilt[i],wire[i],again[i]]) same(f.news,live[i].news);
+  }
+  const prior = r.stateAt(3);
+  const q = prior.journeys.filter(j=>j.kind==="SpyReport" && j.to==="Egypt" && j.characterId==="c17");
+  same(q.map(j=>[j.id,j.report.observedTurn,j.report.province]),[["j1",1,"byblos"],["j8",2,"byblos"]]);
+  const mail = r.state.inbox.get("Egypt").filter(m=>m.kind==="SpyReport" && m.subject==="c17");
+  same(mail.map(m=>[m.turn,m.lag,/season of turn (\d+)/.exec(m.body)?.[1]]),[[4,0,"1"],[4,0,"2"]]);
+  const title = mail[1].title, body = mail[1].body;
+  const news = wire[4].news.filter(n=>n.court==="Egypt" && n.title===title);
+  same(news.map(n=>n.body),mail.map(m=>m.body));
+  const scene = buildScene(wire,4,"Egypt");
+  for(const other of ["Hatti",null]) same(buildScene(wire,4,other).news.some(n=>n.title===title),false);
+  const noop=()=>{};
+  window.selected=[];
+  const renderer = new SvgMapRenderer();
+  renderer.mount(document.querySelector(".mapview"),{onProvince:noop,onPerson:noop,onBlank:noop,onMark:noop});
+  renderer.render({scene,selected:null,targets:null,arrows:null,followId:null,followPath:null});
+  renderer.focus(city("byblos"),5,true);
+  createRoot(document.querySelector("aside")).render(<SeasonPanel scene={scene} ledger={[]}
+    onProvince={p=>window.selected.push(p)} onPerson={noop}/>);
+  const result=controls(r,live,TRIAL);
+  same(news.map(n=>n.observed),TRIAL?[1,2]:[1,1]);
+  const panel=[1,2].map(t=>dateLabel(t,"Egypt"));
+  return {title,body,log,panel,observed:news.map(n=>n.observed),label:panel[TRIAL?1:0],controls:result};
+};

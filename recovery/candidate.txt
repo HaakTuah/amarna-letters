@@ -1,0 +1,9 @@
+// Disposable insertion into frames.ts in memory only. Deliberately tested past its limits. Codex.
+        const original = previous?.journeys.find(x => x.kind === "SpyReport" && x.to === p && x.characterId === item.subject);
+        const direct = inbox.slice(from).filter(m => m.kind === "SpyReport" && m.subject === item.subject && m.title.startsWith("Word from "));
+        const gone = previous?.journeys.filter(x => x.kind === "SpyReport" && x.to === p && x.characterId === item.subject &&
+          !s.journeys.some(y => y.id === x.id)).sort((a,b) => idNumber(a.id) - idNumber(b.id)) ?? [];
+        const rank = direct.indexOf(item);
+        const j = rank >= 0 && gone.length === direct.length && direct.every(m => m.turn === index && m.lag === 0)
+          && gone.every(x => x.arrive >= index && x.observedTurn > 0)
+          ? gone[rank] : original;

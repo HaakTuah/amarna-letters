@@ -1,0 +1,100 @@
+{
+  "browser": "158.0.8127.18",
+  "main": {
+    "title": "Word from Yanhamu",
+    "log": "6c8276789fcf6b9def35336a460bc25ebf85ad17ffe85514b34b88acee08d29e",
+    "panel": [
+      "Akhet, 1346 BCE (turn 1)",
+      "Peret, 1346 BCE (turn 2)"
+    ],
+    "observed": [
+      1,
+      1
+    ],
+    "label": "Akhet, 1346 BCE (turn 1)",
+    "controls": {
+      "equal": [
+        1,
+        1
+      ],
+      "reversed": [
+        1,
+        1
+      ],
+      "shuffled": [
+        2,
+        2
+      ],
+      "places": [
+        "ugarit"
+      ],
+      "survivor": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "lost": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ]
+    },
+    "svg": "Word from Yanhamu (observed in Akhet, 1346 BCE (turn 1)): From Gubla, season of turn 2",
+    "hits": 2
+  },
+  "trial": {
+    "title": "Word from Yanhamu",
+    "log": "6c8276789fcf6b9def35336a460bc25ebf85ad17ffe85514b34b88acee08d29e",
+    "panel": [
+      "Akhet, 1346 BCE (turn 1)",
+      "Peret, 1346 BCE (turn 2)"
+    ],
+    "observed": [
+      1,
+      2
+    ],
+    "label": "Peret, 1346 BCE (turn 2)",
+    "controls": {
+      "equal": [
+        1,
+        2
+      ],
+      "reversed": [
+        1,
+        2
+      ],
+      "shuffled": [
+        1,
+        2
+      ],
+      "places": [
+        "byblos",
+        "ugarit"
+      ],
+      "survivor": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "lost": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ]
+    },
+    "svg": "Word from Yanhamu (observed in Peret, 1346 BCE (turn 2)): From Gubla, season of turn 2",
+    "hits": 2
+  }
+}
