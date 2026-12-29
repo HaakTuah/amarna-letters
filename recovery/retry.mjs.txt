@@ -1,0 +1,275 @@
+// #1079: a thrown step must not let a second attempt silently change the same turn.
+import assert from 'node:assert/strict'
+import {readFileSync, readdirSync} from 'node:fs'
+import {resolve, sep} from 'node:path'
+import {chromium} from 'playwright'
+import {GameLog, GameRunner} from '@amarna/game'
+import {serialize, deserialize, GameStateSchema, TurnSubmissionSchema, TurnEngine, OrderValidator} from '@amarna/engine'
+import {usesModels} from './src/web/src/session/settings.ts'
+
+assert.equal(process.version,'v24.22.3')
+const dist = resolve('src/web/dist')
+const files = readdirSync(dist+'/assets').filter(f=>/^worker-.*\.js$/.test(f))
+assert.equal(files.length,1)
+const path = resolve(dist,'assets',files[0])
+const bundle = readFileSync(path,'utf8')
+const origin = 'https://retry.invalid', key = 't1/orders/Egypt'
+const same = (a,b,message)=>assert(a===b,message)
+const dispatches = json=>JSON.parse(json).orders.filter(o=>o.type==='dispatch').map(o=>[o.to,o.gold])
+const first = [['Hatti',17]]
+let faults = 0
+function validate(state, json) {
+  const s=deserialize(GameStateSchema,state), submission=deserialize(TurnSubmissionSchema,json)
+  const map=new TurnEngine(s).map
+  const out=new OrderValidator(s,map).validate('Egypt',submission)
+  assert.equal(out.rejected.length,0)
+  assert(out.accepted.some(o=>o.type==='dispatch'&&o.to==='Mitanni'))
+}
+function gold(json) {
+  return deserialize(GameStateSchema,json).treasuries.get('Egypt').gold
+}
+
+// Modify only the disposable worker response. Validate every anchor against the unminified build.
+function script(guard) {
+  let js = bundle
+  function edit(find,replace) {
+    assert.equal(js.split(find).length,2,find)
+    js = js.replace(find,()=>replace)
+  }
+  edit('this.resolveCourt(all(any));','this.resolveCourt(all(any)); interrupt("court");')
+  edit('await r.playTurn(signal);','await r.playTurn(signal); interrupt("late");')
+  if(guard) {
+    edit('if (!signal.aborted) {','if (!signal.aborted && this.runner === r) { this.readOnly = true;')
+    edit('if (this.auto === on) return;', 'if (this.auto === on || (on && this.readOnly)) return;')
+  }
+  return js + `
+function interrupt(at) {
+  if (self.once !== at) return
+  self.once = null
+  throw Error("Probe interruption " + at)
+}
+self.sessionCore = core
+self.inspectTurn = () => {
+  const r=core.runner, s=r.state, v=Views.for(s,'Egypt')
+  return {
+    state:serialize$1(GameStateSchema,s), log:r.log.toJsonl(), last:r.snapshots.get(r.snapshots.length-1),
+    treasury:[v.gold,v.income,v.upkeep], turn:s.turn, count:r.snapshots.length,
+    trails:s.trails.filter(t=>t.from==="Egypt").map(t=>[t.to,t.goldStated]),
+    recorded:r.log.decisions.filter(d=>d.key==="t1/orders/Egypt").map(d=>d.json)
+  }
+}
+`
+}
+
+// Independent script-only worker core. Complete a replaced step exceptionally after its signal was aborted.
+async function replacement(worker){
+  const passed=await worker.evaluate(async()=>{
+    const c=new sessionCore.constructor(()=>{})
+    const settings=structuredClone(sessionCore.settings)
+    settings.leaders.Egypt='Script'
+    await c.start({...settings,seed:21},{})
+    let fail, signal
+    c.runner.playTurn=s=>new Promise((_,reject)=>{signal=s;fail=reject})
+    const old=c.step()
+    await c.start({...settings,seed:22},{})
+    fail(Error('old worker step'))
+    await old
+    if(!signal.aborted||!c.canPlay||c.error||c.runner.state.seed!==22)return false
+    await c.handle({type:'step'})
+    return c.savedTurn===2&&c.canPlay&&!c.error
+  })
+  assert(passed,'aborted old step affected replacement')
+  console.log('aborted step left replacement playable')
+}
+
+const browser=await chromium.launch({args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+let normal
+async function run(fault,guard,retry) {
+  console.log('run',fault,guard?'guard':'base',retry??'')
+  const p=await browser.newPage({serviceWorkers:'block'})
+  p.setDefaultTimeout(90000)
+  const js=script(guard)
+  p.on('pageerror',()=>faults++)
+  await p.context().routeWebSocket('**/*',socket=>{faults++;socket.close()})
+  await p.context().route('**/*',route=>{
+    const url=new URL(route.request().url())
+    const file=resolve(dist,'.'+(['/','/play'].includes(url.pathname)?'/index.html':url.pathname))
+    if(url.origin!==origin || !file.startsWith(dist+sep)){faults++;return route.abort()}
+    if(file===path)return route.fulfill({body:js,contentType:'text/javascript'})
+    return route.fulfill({path:file}).catch(()=>route.abort())
+  })
+  await p.addInitScript(()=>{
+    localStorage.setItem('amarna-keys',JSON.stringify({stepOn:'KeyQ'}))
+    window.moves=[]
+    window.Worker=class extends Worker {
+      constructor(...args){
+        super(...args)
+        this.addEventListener('message',({data})=>{if(data.type==='update')window.live=data.live})
+      }
+      postMessage(m,...args){
+        if(['orders','auto','step'].includes(m.type))moves.push(structuredClone(m))
+        super.postMessage(m,...args)
+      }
+    }
+  })
+  const worker = ()=>p.workers().at(-1)
+  const read = ()=>worker().evaluate(()=>inspectTurn())
+  const saved = id=>p.evaluate(async id=>{
+    const get=q=>new Promise((ok,no)=>{q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})
+    const db=await get(indexedDB.open('amarna-letters'))
+    const row=await get(db.transaction('logs','readonly').objectStore('logs').get(id??live.gameId))
+    db.close()
+    return row.text
+  },id)
+  const btn=name=>p.getByRole('button',{name,exact:true})
+  const seal=btn('Seal the orders for this season'), step=btn('Play one season'), auto=btn('Auto-play')
+  const dismiss=p.locator('.notices .error button')
+  const env=p.locator('.orders .section').filter({has:p.getByRole('heading',{name:'Envoys',exact:true})})
+  async function send(to,gold){
+    await env.locator('select').first().selectOption({index:1})
+    await env.locator('select').nth(1).selectOption(to)
+    await btn('Add clause').and(env.locator('button')).first().click()
+    await env.locator('input[type=number]').first().fill(String(gold))
+    await btn('Send this envoy').click()
+  }
+  await p.goto(origin)
+  await p.getByRole('radio',{name:/^Free/}).click()
+  await p.getByLabel('Your seat').selectOption('Egypt')
+  await p.getByText('Customize the table',{exact:true}).click()
+  await p.getByLabel('Seed',{exact:true}).fill('1')
+  await btn('Begin the age').click()
+  await seal.waitFor()
+  const start=await p.evaluate(()=>[live.gameId,live.pending[0].orders,live.settings])
+  assert(!usesModels(start[2]))
+  const original=await saved(start[0]), opening=await read()
+  assert.deepEqual(opening.treasury,[914,90,76])
+  await send('Hatti',17)
+  if(fault==='route')await send('Babylonia',13)
+  if(fault==='court'||fault==='late')await worker().evaluate(at=>{self.once=at},fault)
+  await seal.click()
+  if(fault!=='none'){
+    await dismiss.waitFor()
+    const at=await read()
+    console.log('failure',at.turn,at.count,at.treasury,at.trails)
+    same(await saved(start[0]),original,'failure wrote a save')
+    assert.equal(at.recorded.length,1)
+    assert.deepEqual(dispatches(at.recorded[0]),fault==='route'?[...first,['Babylonia',13]]:first)
+    const [error,locked,waiting]=await p.evaluate(()=>[live.error,live.readOnly,live.pending[0].orders])
+    assert.equal(error,fault==='route'?'No road from akhetaten to babylon in any season.':'Probe interruption '+fault)
+    assert.equal(locked,guard)
+    if(fault==='court'){
+      assert.deepEqual(at.treasury,[877,0,75])
+      assert.deepEqual(at.trails,first)
+      assert.equal(at.turn,1)
+      assert.equal(at.count,1)
+    }
+    if(fault==='late'){
+      assert.equal(at.turn,2)
+      assert.equal(at.count,2)
+      same(at.last,normal.last,'late failure changed completed turn')
+      same(at.log,normal.text,'late failure changed completed log')
+    }
+    assert.equal(waiting,null)
+    await dismiss.click()
+    await dismiss.waitFor({state:'hidden'})
+    await p.evaluate(()=>{moves.length=0})
+    if(!guard){
+      assert(await step.isEnabled() && await auto.isEnabled())
+      if(retry==='step')await step.click()
+      else if(retry==='auto')await auto.click()
+      else await p.keyboard.press(retry)
+      await seal.waitFor()
+      const again=await read()
+      console.log('retry',again.turn,again.count,again.treasury,again.trails)
+      assert.equal((await p.evaluate(()=>moves[0].type)),['step','q'].includes(retry)?'step':'auto')
+      assert.deepEqual(again.treasury,[892,90,75])
+      assert.equal(again.turn,1)
+      assert.equal(again.count,1)
+      assert.deepEqual(again.recorded,at.recorded)
+      assert(!await env.locator('select').first().innerText().then(t=>t.includes('Tehip-tilla')))
+      same(await saved(),original,'retry already saved')
+      await send('Mitanni',13)
+      await seal.click()
+      const second=await p.evaluate(()=>moves.find(m=>m.type==='orders').json)
+      assert.deepEqual(dispatches(second),[['Mitanni',13]])
+      validate(again.state,second)
+      assert.equal(at.recorded[0],(await read()).recorded[0])
+    } else {
+      assert(await step.isDisabled())
+      assert.equal(await auto.count(),0)
+      await p.keyboard.press('q')
+      await p.keyboard.press('Space')
+      await p.keyboard.press('Enter')
+      assert.equal(await p.evaluate(()=>moves.length),0)
+      await worker().evaluate(async()=>{
+        const c=sessionCore
+        for(const m of [{type:'step'},{type:'auto',on:true},{type:'playOn',budgetUsd:null}])await c.handle(m)
+        await c.save()
+      })
+      const frozen=await read()
+      for(const k of ['state','log','last','count'])same(frozen[k],at[k],'changed '+k)
+      same(await saved(),original,'guard changed save')
+      if(fault==='late'){
+        await replacement(worker())
+        await p.close()
+        return
+      }
+      await p.reload()
+      await p.getByText('open a saved game',{exact:true}).click()
+      await btn('Continue').click()
+      await seal.waitFor()
+      same(await p.evaluate(()=>live.pending[0].orders),start[1],'prompt after Continue')
+      same((await read()).state,opening.state,'state after Continue')
+      await send('Hatti',17)
+      await seal.click()
+    }
+  }
+  await p.waitForFunction(()=>live.savedTurn===2||live.error)
+  assert.equal(await p.evaluate(()=>live.error),null)
+  const end=await read(), text=await saved()
+  const currentId=await p.evaluate(()=>live.gameId)
+  if(guard)assert.notEqual(currentId,start[0],'Continue needs a new save')
+  else {
+    assert.equal(currentId,start[0])
+    same(await saved(start[0]),text,'active record differs')
+  }
+  assert.equal(end.count,2)
+  assert.deepEqual(end.trails,first)
+  const log=GameLog.fromJsonl(text)
+  assert.equal(log.header.version,96)
+  assert.equal(log.decisions.filter(d=>d.key===key).length,1)
+  assert.deepEqual(dispatches(log.decisions.find(d=>d.key===key).json),first)
+  const replay=GameRunner.forReplay(log)
+  assert(await replay.playTurn())
+  const strict=serialize(GameStateSchema,replay.state)
+  const reproduced=strict===end.last
+  console.log('gold in worker snapshot, replay, control',gold(end.last),gold(strict),gold(normal?.last??end.last))
+  console.log('saved',end.turn,end.count,end.trails,'strict replay matches snapshot',reproduced)
+  if(fault==='none')normal={text,last:end.last}
+  if(guard||fault==='none'){
+    assert(reproduced)
+    assert.equal(gold(end.last),877)
+    same(end.last,normal.last,'control snapshot')
+    same(text,normal.text,'control save')
+    if(guard)same(await saved(start[0]),original,'original changed')
+  }else {
+    assert(!reproduced && text!==normal.text && text!==original)
+    const clean=GameLog.fromJsonl(normal.text)
+    const extra=log.decisions.filter(d=>!clean.has(d.key))
+    assert.deepEqual([gold(end.last),gold(strict),gold(normal.last)],[892,877,877])
+    same(strict,normal.last,'retried log did not replay to control')
+    assert.equal(extra.length,16)
+    assert.equal(extra[0].key,'t1/mind/r35')
+    console.log('extra decisions',extra.length,'first extra',extra[0]?.key,'replay matches control',strict===normal.last)
+  }
+  await p.close()
+}
+try{
+  await run('none',false)
+  await run('court',false,'step')
+  await run('court',true)
+  await run('late',true)
+  await run('route',true)
+  for(const retry of ['auto','q','Space'])await run('court',false,retry)
+  assert.equal(faults,0)
+}finally{await browser.close()}
