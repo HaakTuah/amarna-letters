@@ -1,0 +1,145 @@
+// Exercise the public draft, wire format, validator and SVG selection on one small seat.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+// Node has no image loader. Only the URL is imported and selection does not use it.
+registerHooks({load(url,ctx,next) {
+ if(url.endsWith("/map/relief.jpg")) return {format:"module",source:'export default import.meta.url;',shortCircuit:true};
+ return next(url,ctx);
+}});
+
+const E = await import("./src/engine/src/index.ts");
+const {StartUnits} = await import("./src/engine/src/model/start-positions.ts");
+const {OrderDraft} = await import("./src/web/src/ui/order-draft.ts");
+const {grantLine, describeOrder} = await import("./src/web/src/ui/format.ts");
+const {selection} = await import("./src/web/src/map/ways.ts");
+const {actionOf} = await import("./src/web/src/ui/keys.ts");
+const p = "Hatti", q = "Egypt", a = "hattusa", b = "nesa", c = "samuha";
+const army = "kizzuwatna", sea = "kizzuwatnawaters", coast = "ugarit";
+function seat() {
+  const units = StartUnits.filter(u => u.power === p && [a,b,army,sea].includes(u.province))
+    .map((u,i) => E.newUnit({...u,id:"u"+i}));
+  const s = E.newGameState({turn:3,units});
+  for (const realm of [p,q]) s.treasuries.set(realm,E.newTreasury());
+  for (const x of [a,b,c,army]) s.owner.set(x,p);
+  s.owner.set("akhetaten",q);
+  const engine = new E.TurnEngine(s);
+  return {s,engine};
+}
+const {s,engine} = seat();
+const v = E.Views.for(s,p), map = E.WorldMap.default;
+assert.equal(v.units.length,4);
+assert.equal(new OrderDraft(v).unitAt(a).commander,null);
+assert(map.canMove("Army",a,b) && map.canMove("Army",a,c) && map.canMove("Army",b,c));
+assert(map.get(sea).isSea && map.get(army).isCoastal && map.get(coast).isCoastal);
+for (const [focus,expected] of [["body","endSeason"],["select",null],["button",null]]) {
+  const target = {closest: el => el.split(", ").includes(focus) ? {} : null};
+  assert.equal(actionOf({code:"Enter",target}),expected);
+}
+const wire = d => E.deserialize(E.TurnSubmissionSchema,E.serialize(E.TurnSubmissionSchema,{...d.build(),stayAwake:true}));
+function validate(s,d) {
+  const engine = new E.TurnEngine(s);
+  const submission = wire(d);
+  const sent = engine.sendOrders(p,engine.heldSeason(p,submission));
+  const composed = engine.compose(p,engine.planSeason(p,sent),[]);
+  assert.deepEqual(composed.orders,submission.orders);
+  return new E.OrderValidator(s).validate(p,composed);
+}
+const kind = kind => ({kind,target:null,to:null});
+const into = {target:b,to:c}, sail = {target:army,to:coast};
+const where = {target:c}, join = {target:b};
+const clear = {target:""}, whom = {target:"",to:null};
+const hold = E.hold(a), support = E.support(a,b);
+const gift = E.giftUnit(a,q);
+let rows = 0, throws = 0;
+function check(at,changes,expected,fails=false,reject=null,extra=null) {
+  const d = new OrderDraft(v);
+  for (const patch of changes) Object.assign(d.units.get(at),patch);
+  if (extra) d.other.push(extra);
+  const html = () => selection({arrows:d.arrows(),selected:d.selected,targets:d.targets()});
+  if (fails) {
+    assert.throws(html,/The given key '' was not present in the dictionary/);
+    throws++;
+  } else assert.doesNotThrow(html);
+  const result = validate(s,d);
+  assert.deepEqual(result.accepted.filter(o => E.unitOf(o) === at),expected ? [expected] : []);
+  assert.equal(result.accepted.length,expected ? 4 : 3);
+  assert.deepEqual(result.rejected.map(r => r.order),reject ? [reject] : []);
+  assert(result.accepted.some(o => o.unit === b && o.type === "hold"));
+  if (reject) {
+    s.deliveryOffset = 1;
+    engine.refused(p,result.rejected);
+    s.deliveryOffset = 0;
+    const item = E.inboxOf(s,p).at(-1);
+    assert.equal(item.kind,"Rejected");
+    assert.equal(item.turn,s.turn+1);
+    assert.equal(item.title,"Orders that could not be carried out");
+    console.log(item.body);
+  }
+  rows++;
+  return d;
+}
+check(a,[],hold);
+check(a,[kind("move"),where,kind("hold")],hold);
+for (const [name,chosen,cleared,full,blank] of [
+  ["move",where,clear,E.move(a,c),E.move(a,"")],
+  ["force",where,clear,E.move(a,c,true),E.move(a,"",true)],
+  ["support",into,whom,E.support(a,b,c),E.support(a,"")],
+  ["fold",join,clear,E.fold(a,b),E.fold(a,"")]
+]) {
+  const k = kind(name);
+  check(a,[k],hold);
+  check(a,[kind(name==="support"?"move":"support"),name==="support"?where:into,k],hold);
+  check(a,[k,chosen],full);
+  check(a,[k,chosen,cleared],null,name!=="fold",blank);
+}
+const convoy = kind("convoy"), wait = E.hold(sea);
+for (const first of [{},{target:army},{to:coast}]) check(sea,[convoy,first],wait);
+check(sea,[kind("move"),{target:army},convoy],wait);
+check(sea,[convoy,sail],E.convoy(sea,army,coast));
+check(sea,[convoy,sail,clear],null,true,E.convoy(sea,"",coast));
+check(sea,[convoy,sail,{to:""}],null,true,E.convoy(sea,army,""));
+check(sea,[convoy,sail,clear,{to:""}],null,false,E.convoy(sea,"",""));
+check(sea,[convoy,{target:army},clear],wait);
+check(sea,[convoy,{to:coast},{to:""}],wait);
+const initial = check(a,[kind("support"),{target:b,to:null}],support);
+const back = check(a,[kind("support"),into,{to:""}],support,true);
+assert.deepEqual(wire(initial),wire(back));
+assert.equal(initial.arrows()[0].to,b);
+assert.equal(back.arrows()[0].to,"");
+check(a,[kind("move"),where,kind("hold")],gift,false,null,gift);
+check(a,[kind("move")],gift,false,null,gift);
+check(a,[kind("move"),where,clear],gift,true,E.move(a,""),gift);
+check(a,[kind("move"),where],E.move(a,c),false,gift,gift);
+assert.equal(rows,34);
+assert.equal(throws,7);
+console.log(rows,"rows,",throws,"selection exceptions");
+// An unaffected second troop can still act if the draft reaches validation.
+for (const target of [null,""]) {
+  const d = new OrderDraft(v);
+  Object.assign(d.units.get(a),kind("move"),{target});
+  Object.assign(d.units.get(b),kind("move"),where);
+  const result = validate(s,d);
+  assert.deepEqual(result.accepted.find(o => o.unit === b),E.move(b,c));
+  assert.equal(result.rejected.length,target === null ? 0 : 1);
+}
+for (const scope of [null,a]) {
+  const {s,engine} = seat();
+  const pair = {grantor:p,grantee:q,sinceTurn:1};
+  s.grants.push(
+    E.newGrant({...pair,id:"wide",lands:[a,b,c,army]}),
+    E.newGrant({...pair,id:"base",province:a,kind:"basing",lands:[a]})
+  );
+  const view = E.Views.for(s,p), d = new OrderDraft(view);
+  const row = view.grants.find(g => g.province === scope);
+  d.other.push(E.revoke(row.grantee,row.province));
+  const r = validate(s,d), order = r.accepted.at(-1);
+  assert.deepEqual(r.rejected,[]);
+  assert.deepEqual(order,E.revoke(q,scope));
+  console.log(grantLine(row,p),describeOrder(order,view));
+  engine.revokeGrants(p,order);
+  assert.deepEqual(E.Views.for(s,p).grants.map(g=>[g.kind,g.cut]),scope ? [["passage",[a]]] : []);
+  assert.deepEqual(E.Views.for(s,q).grants.map(g=>[g.kind,g.cut]),[["passage",[]],["basing",[]]]);
+  const old = s.grants.find(g=>g.id==="wide");
+  assert(old.endHeard > s.turn);
+  assert.deepEqual(s.grants.filter(g => E.grantStandsFor(g,q,old.endHeard)).map(g=>g.lands),scope ? [[b,c,army]] : []);
+}
