@@ -1,0 +1,293 @@
+// Does a single Free Treasury voyage sail without a second fleet order?
+import assert from 'node:assert/strict'
+import {lstatSync, realpathSync, writeFileSync} from 'node:fs'
+import {resolve, sep} from 'node:path'
+import {chromium} from 'playwright'
+
+const origin='https://offline.invalid'
+const root=realpathSync(process.argv[2] || 'src/web/dist')
+assert.equal(root,resolve(process.argv[2] || 'src/web/dist'))
+const before=process.env.CONTROL === '1'
+const shots=process.env.SCREENS
+const browser=await chromium.launch({headless:true,timeout:180000,
+  args:['--host-resolver-rules=MAP * ~NOTFOUND','--mute-audio','--disable-background-networking']})
+let faults=0
+const timeout=120000
+async function open(context){
+  await context.routeWebSocket('**/*', ws=>{faults++;return ws.close()})
+  await context.route('**/*', async route=>{
+    try {
+      const r=route.request(), u=new URL(r.url())
+      assert(u.origin===origin && u.protocol==='https:' && !u.username && !u.password && r.method()==='GET')
+      const name=u.pathname==='/' ? 'index.html' : decodeURIComponent(u.pathname.slice(1))
+      if(r.resourceType()==='media'|| /(^|\/)audio\/|\.(mp3|mp4|ogg|m4a|webm|flac|wav|opus|aac)$/i.test(name))
+        return await route.abort()
+      assert(/^[\w./-]+\.(html|css|js|woff2?|png|jpg|svg|ico|webp|json|webmanifest)$/i.test(name))
+      let file=root
+      for(const part of name.split('/')){
+        assert(part!=='.' && part!=='..' && part!=='')
+        file=resolve(file,part)
+        assert(file.startsWith(root+sep) && !lstatSync(file).isSymbolicLink())
+      }
+      assert(realpathSync(file)===file && lstatSync(file).isFile())
+      return await route.fulfill({path:file})
+    } catch {faults++; return route.abort().catch(()=>{})}
+  })
+  const page=await context.newPage()
+  page.setDefaultTimeout(timeout)
+  page.on('pageerror',()=>faults++)
+  await page.goto(origin)
+  return page
+}
+async function choose(menu,value){
+  const options=await menu.locator('option').evaluateAll(list=>list.map(o=>o.value))
+  const index=options.indexOf(value)
+  assert(index>=0)
+  // Drive the native menu with its keyboard controls.
+  await menu.press('Home')
+  for(let i=0;i<index;i++) await menu.press('ArrowDown')
+  assert.equal(await menu.inputValue(),value)
+}
+async function play(power,mode,variant='plain'){
+  const u=power==='Ugarit', grain=u?10:3, trade=mode==='shipTrade'
+  const from=u?'ugarit':'arwad', to=u?'arwad':'ugarit', fleet=u?'ugaritwaters':'sumurwaters'
+  const label=[before?'before':'after',from,mode,variant].join('-')
+  const context=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,
+    viewport:{width:1440,height:960},reducedMotion:'reduce',locale:'en-GB'})
+  try{
+    const page=await open(context)
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const units=page.locator('#orders-troops .unitrow')
+    const army=units.filter({hasText:/Army /}), navy=units.filter({hasText:/Fleet /})
+    const selector=navy.locator('select').first()
+    const selected=menu=>menu.locator('option:checked').innerText()
+    const row=page.locator('#orders-treasury .row').filter({has:page.locator('option[value=shipDeliver]')})
+    const fields=row.locator('select'), add=row.getByRole('button',{name:'Add',exact:true})
+    const other=page.locator('.section').filter({hasText:"This season's other orders"})
+    const preview=other.locator('.row small'), warnings=preview.locator('strong')
+    const reports=page.locator('.item').filter({hasText:/already ha(?:s|ve) an order|your ship|your fleet .*loaded|your ship.*sank|orders that could not|nothing set out|your fleet.*cargo/i})
+    const shot=async (where,name)=>{
+      if(shots) writeFileSync(resolve(shots,label+'-'+name+'.png'),await where.screenshot(),{flag:'wx'})
+    }
+    async function orders(){
+      for(let i=0;i<15;i++){
+        const answer=button('Answer')
+        await page.locator('#orders-troops').or(answer).first().waitFor()
+        if(await page.locator('#orders-troops').isVisible())return
+        const old=await answer.elementHandle()
+        await answer.click()
+        await old.waitForElementState('hidden',{timeout})
+      }
+      throw Error('No orders')
+    }
+    async function advance(){
+      const seal=button('Seal the orders for this season'), old=await seal.elementHandle()
+      await seal.click()
+      await old.waitForElementState('hidden',{timeout})
+      await orders()
+    }
+    await page.getByRole('radio',{name:/^The first game/}).click()
+    await page.getByRole('radio',{name:/^Free/}).click()
+    await choose(page.getByLabel('Your seat'),power)
+    await page.getByText('Customize the table',{exact:true}).click()
+    const seed=page.getByLabel('Seed',{exact:true})
+    await seed.press('Control+a')
+    await seed.press('7')
+    assert.equal(await seed.inputValue(),'7')
+    await button('Begin the age').click()
+    await orders()
+    console.log(label,await navy.locator('span').first().innerText())
+    // Observe incoming player orders only. No state reads, no writes into the game.
+    const [worker]=page.workers()
+    const capture=await worker.evaluateHandle(power=>{
+      const received=[]
+      function observe({data}){
+        if(data.type==='orders' && data.power===power) received.push(JSON.parse(data.json).orders)
+      }
+      self.addEventListener('message',observe,{passive:true})
+      return ()=>{self.removeEventListener('message',observe);return received}
+    },power)
+    const initial=before?'Hold':'Hold unless assigned'
+    const ship={type:'ship',fleet,from,to,grain,gold:0,trade}
+    const armyHold={type:'hold',unit:'ugarit'}, fleetHold={type:'hold',unit:fleet}
+    const expected=u?[armyHold]:[]
+    let verdict=before?'blocked':'sail'
+    if(before)expected.push(fleetHold)
+    const remove=()=>other.getByRole('button',{name:'Remove',exact:true}).last().click()
+    async function fleetIs(text,count=0){
+      assert.equal(await selected(selector),text)
+      assert.equal(await warnings.count(),count)
+      if(u)assert.equal(await selected(army.locator('select').first()),'Hold')
+      for(const warning of await warnings.all()){
+        assert(await warning.isVisible())
+        assert.match(await warning.innerText(),/more than one order.*choose Ship cargo under Troops and remove/)
+      }
+    }
+    await fleetIs(initial)
+    if(variant==='map'){
+      const bounds=await selector.boundingBox()
+      console.log('Fleet selector CSS width',bounds.width)
+      await shot(page.locator('#orders-troops'),'default')
+    }
+    if(variant==='hold')await choose(selector,'hold')
+    await choose(fields.nth(0),mode)
+    await choose(fields.nth(1),from)
+    await choose(fields.nth(2),to)
+    const measures=row.getByPlaceholder('measures')
+    await measures.press('Control+a')
+    await measures.pressSequentially(String(grain))
+    assert.equal(await measures.inputValue(),String(grain))
+    const gold=row.getByPlaceholder('gold to buy with')
+    if(trade)assert.equal(Number(await gold.inputValue()),0)
+    else assert.equal(await gold.count(),0)
+    await add.click()
+    assert.equal(await preview.count(),1)
+    assert.match(await preview.innerText(),new RegExp('with '+grain+' measures of grain and 0 shekels .+sail to '+(trade?'trade at':'deliver to')))
+    if(variant==='hold'){
+      await fleetIs('Hold',1)
+      await shot(preview,'hold')
+      await remove()
+      await fleetIs('Hold')
+      await add.click()
+      await fleetIs('Hold',1)
+      expected.push(fleetHold,ship)
+      verdict='blocked'
+    }else{
+      await fleetIs(before?'Hold':'Ship cargo')
+      if(variant==='plain'){
+        if(u&&trade)await shot(page.locator('#orders-troops'),'troops')
+        expected.push(ship)
+      }else if(variant==='duplicate'){
+        await add.click()
+        assert.equal(await preview.count(),2)
+        await fleetIs('Ship cargo',2)
+        await shot(other.locator('.row').first(),'duplicate')
+        await remove()
+        await fleetIs('Ship cargo')
+        assert.equal(await preview.count(),1)
+        await add.click()
+        await fleetIs('Ship cargo',2)
+        expected.push(ship,ship)
+        verdict='duplicate'
+      }else if(variant==='remove'||variant==='land'){
+        await remove()
+        assert.equal(await preview.count(),0)
+        await fleetIs(initial)
+        expected.push(fleetHold)
+        verdict=variant
+        if(variant==='land'){
+          await choose(fields.nth(0),'trade')
+          await choose(fields.nth(1),from)
+          await choose(fields.nth(2),to)
+          await add.click()
+          await fleetIs(initial)
+          expected.push({type:'trade',from,to,grain,gold:0,sneak:false})
+        }
+      }else if(variant==='map'){
+        await shot(page.locator('#orders-troops'),'cargo')
+        const token=page.locator('.map-upper .unit[data-province="'+fleet+'"]')
+        for(let n=0;n<3;n++)await button('Zoom in').click()
+        await token.locator('.tok-bg').click({timeout:15000})
+        await fleetIs('Ship cargo')
+        await token.locator('.tok-bg').click({timeout:15000})
+        await fleetIs('Hold',1)
+        await shot(page.locator('#orders-troops'),'explicit-hold')
+        await choose(selector,'default')
+        await fleetIs('Ship cargo')
+        await choose(selector,'move')
+        await choose(navy.locator('select').nth(1),'enkomiwaters')
+        await fleetIs('Move',1)
+        await choose(selector,'default')
+        await fleetIs('Ship cargo')
+        await choose(selector,'hold')
+        await fleetIs('Hold',1)
+        await choose(selector,'default')
+        await fleetIs('Ship cargo')
+        expected.push(ship)
+      }else assert.fail('Unknown case')
+    }
+    await advance()
+    const first=await capture.evaluate(read=>read())
+    await capture.dispose()
+    assert.deepEqual(first,[expected])
+    const lastTurn=before||variant!=='plain'?2:4
+    for(let turn=2;turn<=lastTurn;turn++){
+      const money=(await page.locator('.orders .section p').first().innerText()).split(' · ')[0]
+      const sails=verdict==='sail'||verdict==='duplicate'
+      assert.equal(await navy.count(),turn===2&&sails?0:1)
+      if(turn===2 && sails){
+        await choose(fields.nth(0),mode)
+        assert.equal(await fields.nth(1).locator('option[value="'+from+'"]').count(),0)
+        assert(await add.isDisabled())
+      }
+      await button('Inbox').click()
+      const earlier=page.getByLabel('Earlier seasons')
+      assert(!await earlier.isChecked())
+      const current=(await reports.allInnerTexts()).join(' ')
+      if(turn===2){
+        assert.equal(current.includes('already has an order'),['blocked','duplicate'].includes(verdict))
+        assert.equal((current.match(/loaded /g)||[]).length,sails?1:0)
+        if(sails){
+          assert(current.includes('loaded '+grain+' measures of grain'))
+          assert(current.includes('sailed for '+(u?'Arwada':'Ugarit')+' to '+(trade?'trade':'deliver')))
+        }
+        if(verdict==='land')assert.match(current,/no road open to your caravans/)
+        if(variant==='plain'&&trade)await shot(reports.filter({hasText:before?/already has an order/:/loaded /}),'inbox')
+        if(variant==='duplicate')await shot(reports.filter({hasText:/already has an order/}),'rejected')
+      }else{
+        assert(!current.includes('Your ship'))
+        await earlier.click()
+        const text=(await reports.allInnerTexts()).join(' ')
+        assert(!text.includes('already has an order'))
+        const arrival=reports.filter({hasText:/Your ship reached/})
+        assert.equal(await arrival.count(),1)
+        if(u){
+          assert.match(text,/1 measure of grain, 15%/)
+          assert.match(text,trade?/sold 8 measures of grain for 7 shekels/:/goes home to Ugarit with 8 measures/)
+        }else{
+          assert(!text.includes('Your ship paid'))
+          assert.match(text,trade?/sold 2 measures of grain for 7 shekels/:/goes home to Arwada with 2 measures/)
+        }
+        if(turn===3 && (trade||u))await shot(arrival,'arrival')
+        assert.equal(text.includes('Your ship came home'),turn===4)
+        if(!u && turn===3){
+          await button('Your orders').click()
+          assert.match(await navy.locator('span').first().innerText(),/Fleet Arwada ·/)
+          await fleetIs(initial)
+          await choose(fields.nth(0),mode)
+          await choose(fields.nth(1),from)
+          await choose(fields.nth(2),to)
+          await measures.press('Control+a')
+          await measures.press('3')
+          await add.click()
+          await fleetIs('Ship cargo')
+          assert.match(await preview.innerText(),/fleet in Arwada with 3 measures/)
+          if(trade)await shot(preview,'in-port')
+          await remove()
+          await fleetIs(initial)
+          await advance()
+          continue
+        }
+        if(turn===4){
+          if(u)assert.match(text,trade?/put 7 shekels into the treasury/:/put 7 measures of grain into the stores/)
+          else assert.match(text,trade?/put 7 shekels into the treasury/:/put 1 measure of grain into the stores/)
+          if(u)await shot(reports.filter({hasText:/Your ship came home/}),'return')
+        }
+      }
+      console.log('Orders',turn,money)
+      if(turn===lastTurn)break
+      await button('Your orders').click()
+      await advance()
+    }
+    console.log(label,verdict,'verified')
+  } finally {await context.close()}
+}
+try{
+  const voyages=['Ugarit','Arwad'].flatMap(power=>['shipTrade','shipDeliver'].map(mode=>[power,mode,'plain']))
+  const edits=['map','hold','remove','duplicate','land'].map(variant=>['Ugarit','shipTrade',variant])
+  const group=process.env.GROUP??'all'
+  assert(['all','voyages','edits','map'].includes(group))
+  const cases=before||group==='voyages'?voyages:group==='edits'?edits:group==='map'?edits.filter(x=>x[2]==='map'):[...voyages,...edits]
+  for(const args of cases)await play(...args)
+  assert.equal(faults,0)
+}finally{await browser.close()}
