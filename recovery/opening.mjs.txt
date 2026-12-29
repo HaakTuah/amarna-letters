@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import {resolve,sep} from 'node:path'
+import {chromium} from 'playwright'
+import {SnapshotHistory} from '@amarna/game'
+import {leaderRules} from '@amarna/llm'
+import {FixedPowers,GameStateSchema,SeatViewSchema,StartVassals,WorldMap,
+  deserialize,openingLines,openings,openingTroops,
+  vassalBonds} from '@amarna/engine'
+import {powerName,provinceName} from './src/web/src/ui/format.ts'
+
+const same=assert.deepEqual, ids=rows=>rows.map(r=>r.power)
+const equalSet=(a,b)=>same([...a].sort(),[...b].sort())
+const eligible=(c,p)=>!c.absent.includes(p)
+const pair=({overlord,vassal,tribute})=>[overlord,vassal,tribute]
+const assertions=text=>{
+  const block=text.split('OPENING POSITIONS (known to every court)\n')[1].split('\nHOW TO ANSWER')[0]
+  const lines=block.split('\n').filter(x=>x.startsWith('- ')).map(x=>x.slice(2))
+  const list=text.match(/At the start these cities .*?shekels\): (.+?)\. The others serve nobody\./)[1]
+  const bonds=list.split('; ').flatMap(group=>{
+    const [king,names]=group.split("'s vassals ")
+    return names.split(', ').map(x=>[king,x.split(' ')[0],Number(x.split(' ')[1])])
+  })
+  return {lines,bonds}
+}
+
+// Compare a complete opening with its own board, including identities and both treaty parties.
+function compare(s,view,seats,labels,frame,short){
+  const c=s.config, rows=openings(c), out=c.absent
+  const present=p=>eligible(c,p)
+  equalSet(seats,FixedPowers.filter(present))
+  equalSet(seats,new Set([...s.owner.values()].filter(Boolean)))
+  equalSet(seats,[view.power,...view.travelTimes.map(x=>x.split(':')[0])])
+  equalSet(Object.keys(labels),FixedPowers)
+  for(const p of FixedPowers)same(labels[p],p==='Egypt'?'Human':'Script bot')
+  equalSet(s.eliminated,out)
+  same(view.fallen,[])
+  same(ids(rows),FixedPowers)
+  same(frame.opening,rows.map(o=>[powerName(o.power),openingTroops(o,provinceName),
+    o.gold+' shekels',String(o.homelandYield),String(o.strength)]))
+  const offered=assertions(frame.visible), generated=assertions(leaderRules(c.customsPrimer,c))
+  same(offered,generated)
+  same(offered.lines,openingLines(c))
+  same(offered.lines.map(x=>x.split(':')[0]),FixedPowers)
+  assert.equal(frame.visible.includes('are absent from this game'),short)
+  same(offered.lines.some(x=>x.includes('Babylonia holds Assyria to be its vassal')),true)
+  same(s.claims.length,short?0:1)
+  equalSet(offered.bonds,StartVassals.map(pair))
+  const actual=vassalBonds(s.tablets).map(pair)
+  const valid=([o,v])=>present(o)&&present(v)
+  equalSet(offered.bonds.filter(valid),actual)
+  for(const o of rows){
+    const p=o.power
+    same(s.treasuries.get(p).gold,o.gold)
+    const identity=u=>[u.kind,u.province]
+    same(s.units.filter(u=>u.power===p).map(identity),present(p)?o.units.map(identity):[])
+    same(s.startStrength.get(p)===o.strength,present(p))
+  }
+  const extras=frame.opening.filter(r=>!seats.map(powerName).includes(r[0]))
+  equalSet(extras.map(r=>r[0]),out.map(powerName))
+  const countMen=xs=>xs.reduce((n,text)=>n+(text.match(/\bmen\b/g)??[]).length,0)
+  const totals=[extras.length,countMen(extras.map(r=>r[1])),extras.reduce((n,r)=>n+parseInt(r[2]),0)]
+  same(totals,short?[13,21,2440]:[0,0,0])
+  const lines=offered.lines.filter(x=>out.includes(x.split(':')[0]))
+  same([lines.length,countMen(lines),lines.reduce((n,l)=>n+Number(l.match(/treasury (\d+) shekels/)[1]),0)],totals)
+  same([seats.length,actual.length,offered.bonds.length],short?[34,27,32]:[47,32,32])
+  console.log('seats, opening, bonds real/listed',seats.length,rows.length,actual.length,offered.bonds.length)
+  if(short)console.log('extra rows, units, shekels',totals,'extra bonds',offered.bonds.filter(b=>!valid(b)))
+}
+
+const browser=await chromium.launch({args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+const origin='https://opening.invalid',dist=resolve('src/web/dist')
+let errors=0,outside=0
+async function play(kind){
+  const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1280,height:800}})
+  p.setDefaultTimeout(180000)
+  p.on('pageerror',()=>errors++)
+  await p.context().routeWebSocket('**/*',ws=>{outside++;ws.close()})
+  await p.context().route('**/*',r=>{
+    const u=new URL(r.request().url())
+    const file=resolve(dist,'.'+(['/','/play'].includes(u.pathname)?'/index.html':u.pathname))
+    if(u.origin!==origin || !file.startsWith(dist+sep)){outside++;return r.abort()}
+    return r.fulfill({path:file}).catch(()=>{errors++;return r.abort()})
+  })
+  await p.addInitScript(()=>{
+    window.deltas=[]
+    window.Worker=class extends Worker{
+      constructor(...args){
+        super(...args)
+        this.addEventListener('message',({data})=>{
+          if(data.type!=='update')return
+          window.live=data.live
+          deltas.push(...live.states)
+          const q=live.pending.find(a=>a.power==='Egypt')
+          window.requestBody=q?.orders||q?.audience?.view
+        })
+      }
+    }
+  })
+  const btn=name=>p.getByRole('button',{name,exact:true})
+  const seal=btn('Seal the orders for this season')
+  const panel=p.locator('.panelbody'), slider=p.getByRole('slider',{name:'Season'})
+  async function panels(index,past){
+    await p.keyboard.press('F3')
+    await panel.getByRole('heading',{name:'Opening positions (known to every court)'}).waitFor()
+    same(await slider.inputValue(),String(index))
+    same(await p.locator('.hist').isVisible(),past)
+    const tables=await panel.locator('table:visible').evaluateAll(tables=>tables.map(table=>
+      Array.from(table.tBodies[0].rows,r=>Array.from(r.cells,c=>c.innerText.trim()))))
+    same(tables.length,2)
+    assert.match(await panel.innerText(),/Each king began with these troops and this treasury/)
+    await p.keyboard.press('F9')
+    await panel.getByRole('heading',{name:'The rulebook'}).waitFor()
+    const body=panel.locator('.item .body')
+    const visible=await body.innerText()
+    assert.match(visible,/OPENING POSITIONS \(known to every court\)/)
+    return {current:tables[0],opening:tables[1],visible}
+  }
+  await p.goto(origin)
+  await p.getByRole('radio',{name:new RegExp('^The '+kind+' game')}).click()
+  await p.getByRole('radio',{name:/^Free/}).click()
+  const menu=p.getByLabel('Your seat')
+  const seats=await menu.locator('option').evaluateAll(rows=>rows.map(x=>x.value).filter(Boolean))
+  await menu.selectOption('Egypt')
+  await p.getByText('Customize the table',{exact:true}).click()
+  await p.getByLabel('Seed',{exact:true}).fill('1')
+  await btn('Begin the age').click()
+  let first
+  for(let t=1;t<=3;t++){
+    await p.waitForFunction(t=>window.live?.turn===t&&window.requestBody,t)
+    while(true){
+      const previous=await p.evaluate(()=>live.pending.some(a=>a.orders)?null:requestBody)
+      if(!previous)break
+      await btn('Answer').click()
+      await p.waitForFunction(prev=>requestBody&&requestBody!==prev,previous)
+    }
+    await seal.waitFor()
+    if(t===1){
+      const start=await p.evaluate(()=>({deltas,seats:live.seats,requestBody}))
+      const snapshots=new SnapshotHistory()
+      for(const d of start.deltas)snapshots.apply(d)
+      const s=deserialize(GameStateSchema,snapshots.json(0)), c=s.config
+      const view=deserialize(SeatViewSchema,start.requestBody)
+      same([s.seed,s.turn,view.power,view.turn],[1,1,'Egypt',1])
+      WorldMap.play(c.absent)
+      first=await panels(0,false)
+      console.log(kind)
+      compare(s,view,seats,start.seats,first,kind==='first')
+      await btn('Your orders').click()
+    }
+    if(t<3)await seal.click()
+  }
+  const now=await panels(2,false)
+  await btn('One season back').click()
+  const past=await panels(1,true)
+  const funds=[first,past,now].map(x=>x.current.find(r=>r[0]==='Egypt')[5])
+  same(new Set(funds).size,3)
+  console.log('Egypt gold at board 0, 1, 2',funds)
+  for(const x of [first,past,now]){
+    equalSet(x.current.map(r=>r[0].replace(' (fallen)','')),seats.map(powerName))
+    for(const row of x.current)if(row[0]!=='Egypt')same([row[2],row[4],row[5]],['?','?','?'])
+  }
+  for(const x of [now,past]){
+    same(x.opening,first.opening)
+    same(x.visible===first.visible,true)
+  }
+  await p.close()
+}
+try{
+  console.log('Chromium',browser.version())
+  await play('first')
+  await play('full')
+  same([outside,errors],[0,0])
+}finally{await browser.close()}

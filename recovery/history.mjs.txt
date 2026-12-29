@@ -1,0 +1,73 @@
+// Independent engine and generated-text controls. Optional substitutions stay in this process.
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {registerHooks} from 'node:module'
+const project=process.argv[2]==='project'
+const patches={
+  '/engine/src/rules/opening.ts':[
+    ['import { AllPowers,','import { FixedPowers,'],
+    ['AllPowers.map','FixedPowers.filter(p=>!config.absent.includes(p)).map'],
+    ['openingRank(p: Power)','openingRank(p: Power, absent: Power[] = [])'],
+    ['c.overlord !== null','c.overlord !== null && !absent.includes(c.overlord)'],
+    ['openingRank(o.power)','openingRank(o.power, config.absent)']],
+  '/llm/src/rules-winning.ts':[
+    ['openingBondsLine()','openingBondsLine(c: GameConfig)'],
+    ['of StartVassals) by.set','of StartVassals) if(!c.absent.includes(b.overlord) && !c.absent.includes(b.vassal)) by.set']],
+  '/llm/src/rules.ts':[['openingBondsLine()','openingBondsLine(c)']]
+}
+if(project)registerHooks({load(url,ctx,next){
+  const key=Object.keys(patches).find(k=>url.endsWith(k))
+  if(!key)return next(url,ctx)
+  let source=readFileSync(new URL(url),'utf8')
+  for(const [from,to] of patches[key]){
+    assert.equal(source.split(from).length,2)
+    source=source.replace(from,to)
+  }
+  return {format:'module-typescript',source,shortCircuit:true}
+}})
+const {newGame,TurnEngine,firstGameConfig,newGameConfig,openings,openingLines,
+  FixedPowers,StartVassals,vassalBonds}=await import('@amarna/engine')
+const {leaderRules}=await import('@amarna/llm')
+const same=assert.deepEqual
+for(const [name,c] of [['first',firstGameConfig()],['full',newGameConfig()],
+                        ['custom',newGameConfig({absent:['Babylonia','Egypt']})]]){
+  const s=newGame(1,c),owners=new Set([...s.owner.values()].filter(Boolean))
+  const rules=leaderRules(false,c),lines=openingLines(c)
+  const expected=project?FixedPowers.filter(p=>owners.has(p)):FixedPowers
+  same(openings(c).map(o=>o.power),expected)
+  same(lines.map(l=>l.split(':')[0]),expected)
+  for(const line of lines)assert(rules.includes('- '+line+'\n'))
+  const grouped=new Map()
+  for(const b of project?vassalBonds(s.tablets):StartVassals)
+    grouped.set(b.overlord,[...grouped.get(b.overlord)??[],b.vassal+' '+b.tribute])
+  const text=Array.from(grouped,([o,vs])=>o+"'s vassals "+vs.join(', ')).join('; ')
+  assert(rules.includes('tribute a year in shekels): '+text+'. The others serve nobody.'))
+  const rank=lines.find(l=>l.startsWith('Assyria:'))
+  same(!!rank,!project||name!=='first')
+  same(!!rank?.includes('Babylonia holds Assyria'),!project||name==='full')
+  if(name==='custom'){
+    same(s.claims.map(c=>[c.power,c.overlord]),[['Assyria',null]])
+    assert(rank.includes('Its claim to be a Great King is new'))
+  }
+  console.log(name,owners.size,lines.length,vassalBonds(s.tablets).length,[...grouped.values()].flat().length)
+  if(name!=='first')continue
+  const e=new TurnEngine(s)
+  s.turn=2
+  e.fall('Byblos','Egypt',true)
+  assert(s.eliminated.includes('Byblos'))
+  same(openingLines(c),lines)
+  assert(lines.some(l=>l.startsWith('Byblos:')))
+  const person=s.characters.find(x=>x.employer==='Hatti'&&x.duty==='None')
+  const power=e.ruleOwn('tuwanuwa',person,{from:'Hatti',how:'granted',followers:[],gold:0,
+    rising:false,memory:'',story:'',line:''})
+  assert(s.startStrength.get(power)>0)
+  same(leaderRules(false,c)===rules,true)
+  const fresh=leaderRules(true,c)
+  const extra=openingLines(c).filter(l=>l.startsWith(power+':'))
+  same(extra.length,project?0:1)
+  if(!project)assert.match(extra[0],/treasury undefined shekels; .*starting strength NaN\./)
+  same(fresh.includes('treasury undefined shekels'),!project)
+  assert(fresh.includes('Byblos:')&&fresh.includes('Byblos 15'))
+  if(project)same(openingLines(c),lines)
+  console.log('later realm',power,'opening row',extra[0]??'none')
+}
