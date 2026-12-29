@@ -1,0 +1,110 @@
+29 December 2026 · Offline reconstruction
+
+Use a disposable Git clone with the named commits and their histories present.
+Verify SHA256SUMS in the evidence directory first. Run each Git step separately
+from the clone root. Commands below use Git 2.56.1 and GNU tools on Linux.
+
+export npm_config_offline=true
+base=a2a599fd13834691bad610c4e36e6b69e41f92aa
+ladder=33abff34b71e1ddd86a46b60e4e9d9ac84cbc432
+old=26bc8d9a3ed35c06321d37690be68a5fea33b046
+fixed=66d04ea29d0c2762e71bce38a596c5b907238e0e
+spy=0746efcb86fcfc6fa40b32551e96a6dccd62dc61
+note=4a77d928b3ebc4b02fc1aecb8e39615eae164e32
+combined=770c073527fd1fd3f216c8015e2d356ea2cae7b2
+
+git merge-base --is-ancestor "$base" "$ladder"
+git rev-parse "$old^" "$fixed^" "$note^"
+# Expect ladder twice and spy once. Both corrections start from ladder.
+
+# Require exit 0 and only the tree shown after each merge-tree command.
+git merge-tree --write-tree "$old" "$note"
+prior=0443eb9778fc6efdcc16e6fda8a008ac2c8427b0
+git merge-tree --write-tree "$fixed" "$spy"
+before_note=f415e819b4b911b4be05a15724536d1a0d4c7957
+git merge-tree --write-tree --merge-base="$spy" "$before_note" "$note"
+pair=efa310decb173088dbca54a6ac57f373af87e45c
+git merge-tree --write-tree "$base" "$note"
+alone=be19b1d8d672360a17a4185efe9130ac8c51a088
+git merge-tree --write-tree --merge-base="$base" "$alone" "$fixed"
+git merge-tree --write-tree "$fixed" "$note"
+git merge-tree --write-tree "$note" "$fixed"
+# All three return pair. A tree has no ancestry, hence the explicit bases.
+
+git diff --check "$base" "$pair"
+git diff --name-status "$before_note" "$pair"
+git diff --numstat "$prior" "$pair"
+git diff --shortstat "$combined" "$pair"
+# Only the design note, then +5/-1 in who-decides, then 30 paths.
+
+# Compare complete changes, including old and new modes and blob IDs.
+git diff --raw --no-abbrev --no-renames "$base" "$alone" | sha256sum
+git diff --raw --no-abbrev --no-renames "$fixed" "$pair" | sha256sum
+# Both e199bee6f9dd6105b9a18c1e377fd0255f099c558095dbe69ebcdbcab3c9525b
+git diff --raw --no-abbrev --no-renames "$base" "$fixed" | sha256sum
+git diff --raw --no-abbrev --no-renames "$alone" "$pair" | sha256sum
+# Both 701d5a0c1bcd5dfd9e48f591afcf44a0436b163afb9b7c3d56b13d2e55a58c09
+
+# All 3,399 paths and the 233 Vitest files. Each line ends in LF.
+git -c core.quotePath=false ls-tree -r --format='%(objectmode) %(objectname) %(path)' "$pair" | LC_ALL=C sort -k3 | sha256sum
+# 453c2498c0481d203f1b524f23879b637c3ccc2381c82ea0062e1aaf6958db8c
+git -c core.quotePath=false ls-tree -r --format='%(objectmode) %(objectname) %(path)' "$pair" | LC_ALL=C sort -k3 | grep -E '^[0-7]{6} [a-f0-9]{40} src/[^/]+/test/.*\.test\.ts$' | sha256sum
+# acdbf0dca2b7555a138c78770aca47a5616da8b6e8cc6ba7471467d290210edc
+
+# Use a clean, disposable worktree at base. With Node 24.22.3 and npm 11.19.1,
+# install root, core/.packages and its parser from the locked cache without
+# scripts. This run reused matching locked core dependencies. Choose a
+# permitted CPU in place of 4 where needed.
+# Main control before applying the pair
+taskset -c 4 nice -n 15 env npm_config_offline=true scripts/test.sh src/game/test/requests-are-rules.test.ts -t 'A spy (writes|s report|dismissed)' --maxWorkers=1 --reporter=json --outputFile.json=test-results/main1104.json
+
+# In a fresh disposable worktree at base with the same dependencies
+git read-tree -m -u "$base" "$pair"
+git write-tree
+git diff --exit-code "$pair"
+# Expect pair from the index, no working differences. Keep Vitest defaults
+# for timeouts, use one worker. Give the JSON reporter a fresh output path.
+taskset -c 4 nice -n 15 env npm_config_offline=true scripts/test.sh src/game/test/who-decides.test.ts src/game/test/spy-report-exchange.test.ts src/game/test/spy-report-keys.test.ts src/game/test/requests-are-rules.test.ts -t 'A save keeps every audit|A light alert the small rung|audited reports reach their king|Neither an unrelated inquiry|A saved answer keeps|Reports arriving together|Older logs keep both records|A spy (writes|s report|dismissed)' --maxWorkers=1 --reporter=json --outputFile.json=test-results/paired1104.json
+git diff --exit-code "$pair"
+
+# Base-aware diagnostic on the tested pair. This returns 1 for both
+# example filenames. Run it separately on before_note for the passing
+# control, substituting that tree in the read-tree command above.
+POINTERS_BASE="$fixed" node core/scripts/pointers.mjs
+
+# Revised example. The four pair projections must match.
+revision=c5f1a244c2de2e836a7458954e1ba5318665ce02
+git rev-parse "$revision^"
+# Expect spy.
+git merge-tree --write-tree "$base" "$revision"
+revised_alone=635d8aed34fe8cef196d54bb4a464a6dc7d09c6a
+git merge-tree --write-tree --merge-base="$base" "$revised_alone" "$fixed"
+git merge-tree --write-tree --merge-base="$spy" "$before_note" "$revision"
+git merge-tree --write-tree "$fixed" "$revision"
+git merge-tree --write-tree "$revision" "$fixed"
+revised=74dd687f394b0439fb1ffddc3440f1c7dd528e8e
+git diff --name-status "$pair" "$revised"
+git diff --exit-code "$pair" "$revised" -- . ':!docs/design/06-file-seats-and-the-agent-simulation.md'
+# The revised all-path digest is
+# 4761ba49649ca899867728876ba19a9eea8bebbd8f6b1320ea70391755dd9643
+# The test digest stays the same. The revised #1104 change on either
+# base gives 67210c14699c331f8421f80572e35d409eb4d4fd25186a19f82167f4c2b0b302
+# with the raw diff command above. The #1084 digest stays the same.
+
+# Fresh disposable worktree at base, with both locked core dependency
+# trees installed, including core/.packages/parser. All four checks exit 0.
+git read-tree -m -u "$base" "$revised"
+git write-tree
+git diff --exit-code "$revised"
+git diff --check "$fixed" "$revised"
+POINTERS_BASE="$fixed" node core/scripts/pointers.mjs
+COPIES_BASE="$fixed" node core/scripts/copies.mjs scripts/copies.json
+SIZES_BASE="$fixed" node core/scripts/reading-size.mjs scripts/sizes.json
+npm_config_offline=true SHAPE_BASE="$fixed" node core/scripts/shape.mjs checks/shape.json
+
+# Negative control in a disposable copy only. In the revised paragraph,
+# substitute file-exchange-typo.ts for file-exchange.ts in the source
+# reference. Expect the pointer command above to fail on that path only.
+
+---
+_Generated by [Codex](https://openai.com/codex/)_
