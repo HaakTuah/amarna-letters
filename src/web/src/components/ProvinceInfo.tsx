@@ -139,8 +139,12 @@ export function ProvinceInfo({
             {(() => {
               // Item 17++, part C: who stands between the king and the land, as the viewer knows it.
               const h = scene.holding.get(p.id);
+              if (h?.kind === "vassal" && owner !== null) {
+                const source = scene.viewer !== null ? "Your archive names" : h.overlords.length === 1 ? "A sealed tablet names" : "Sealed tablets name";
+                return ` ${source} ${powerName(owner)} as a vassal of ${h.overlords.map(powerName).join(" and ")}.`;
+              }
               const gov = governorLine(scene, p.id);
-              return h?.kind === "vassal" ? ` A vassal of ${powerName(h.overlord)}, by a tablet sealed between them.` : gov !== null ? ` ${gov}` : "";
+              return gov !== null ? ` ${gov}` : "";
             })()}
             {walls > 0 && (
               <span>

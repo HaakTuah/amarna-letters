@@ -153,7 +153,7 @@ export interface MapScene {
   prev: SeasonFrame | null;
   /**
    * Item 17++, part C ("Who holds what, and the mood of the land"): each held province's step, ruled from the king's own
-   * seat, governed, or a vassal's (washed by its overlord), as the viewer knows it: in god view as it is; in a seat its own
+   * seat, governed, or a vassal's, as the viewer knows it: in god view as it is; in a seat its own
    * governors, and the vassal bonds on the tablets in its archive.
    */
   holding: Map<string, Holding>;
@@ -163,18 +163,18 @@ export interface MapScene {
   mood: Map<string, { mood: Mood; age: number }>;
 }
 
-/** How a province is held: by its king from his own seat, through a governor, or by a vassal of `overlord`. */
-export type Holding = { kind: "ruled" } | { kind: "governed" } | { kind: "vassal"; overlord: Power };
+/** How a province is held: by its king from his own seat, through a governor, or under one or more vassal treaties. */
+export type Holding = { kind: "ruled" } | { kind: "governed" } | { kind: "vassal"; overlords: readonly Power[] };
 
 /** Item 17++, part C: the holding, governors and mood of the land, as the viewer knows them. */
 function holdingsFor(f: SeasonFrame, viewer: Power | null, owner: Map<string, Power | null>): Pick<MapScene, "holding" | "governors" | "mood"> {
-  const bonds = viewer === null ? f.bonds : (f.knownBonds.get(viewer) ?? new Map<Power, Power>());
+  const bonds = viewer === null ? f.bonds : f.knownBonds.get(viewer);
   const governors = new Map([...(viewer === null ? f.governed : (f.governedKnown.get(viewer) ?? new Map<string, FrameGovernor>()))].filter(([id, g]) => owner.get(id) === g.power));
   const holding = new Map<string, Holding>();
   for (const [id, o] of owner) {
     if (o === null) continue;
-    const over = bonds.get(o);
-    holding.set(id, over !== undefined ? { kind: "vassal", overlord: over } : governors.has(id) ? { kind: "governed" } : { kind: "ruled" });
+    const overlords = bonds?.get(o);
+    holding.set(id, overlords !== undefined ? { kind: "vassal", overlords } : governors.has(id) ? { kind: "governed" } : { kind: "ruled" });
   }
   const mood = new Map<string, { mood: Mood; age: number }>();
   if (viewer === null) for (const [id, n] of f.obeyed) mood.set(id, { mood: moodOfObeyed(n), age: 0 });

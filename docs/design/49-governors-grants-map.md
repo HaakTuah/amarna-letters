@@ -89,7 +89,7 @@ Report: `docs/rounds/2026-11-02-governors-grants-map.md`. Save version 44 (43 wi
 
 ## The map (`web/src/map/holding.ts`, `session/frames.ts`, `map/scene.ts`)
 
-- Frames carry `governed`, `bonds` (vassal to overlord, from sealed tablets), `knownBonds` (each court's, from the copies in
+- Frames carry `governed`, `bonds` (vassal to overlords, from sealed tablets), `knownBonds` (each court's, from the copies in
   its archive), `moodRead` (each court's, from `GameState.moodReads`: the reads that have reached it, the newest seen for
   each province, aged from when it was seen), and `obeyed`.
 - The mood reads (`engine/src/model/moods.ts`, `turn/moods.ts`; save version 43): each `{ power, province, mood (the words
@@ -106,9 +106,11 @@ Report: `docs/rounds/2026-11-02-governors-grants-map.md`. Save version 44 (43 wi
   - `court`: the court's own city, if it holds it, each season as it begins (and at the start), known at once.
   - Pruned each season: per court and province, the newest arrived read and every read still on its way.
 - Realms (the default): `tintClass` gives the holder's colour in full where ruled, `h-gov` lighter where governed, and the
-  overlord's colour as a faint wash (`h-vassal`) over a vassal's land, its own border kept. Each governor's bloc is bounded
+  overlord's colour as a faint wash (`h-vassal`) over a vassal's land, its own border kept. Where several overlords are
+  named, the wash uses the vassal's own colour. Each governor's bloc is bounded
   by an inner line (his provinces eroded and cut from themselves, `#govbloc`), so no line runs between his own provinces.
   A seat sees its own governors and the bonds on its tablets; god view, all.
 - The mood of the land (the ◐ button): loyal (quiet), uneasy, restless (restless or near revolt) or no word, each read
   fading with its age (opacity, at least 0.3); god view's from how fully each province obeys (900 and 600 thousandths).
-- The province card names the governor and his seat, or the vassal's overlord.
+- The province card names the governor and his seat, or each distinct overlord. God view uses standing bonds. A seat
+  sees only the claims on its copies until it learns of repudiation, with no judgment of authenticity or payment.

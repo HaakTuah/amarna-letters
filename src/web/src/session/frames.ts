@@ -11,6 +11,8 @@ import {
   WorldMap,
   inboxOf,
   moodsKnown,
+  cmpPower,
+  type VassalTerms,
   vassalTerms,
   vassalBonds,
   repudiationKnown,
@@ -180,6 +182,18 @@ const moodOfWords = (said: string): Mood => (said === "quiet" ? "loyal" : said =
 /** God view's step for how fully a province obeys, in thousandths (first guesses, presentation only). */
 export const moodOfObeyed = (n: number): Mood => (n >= 900 ? "loyal" : n >= 600 ? "uneasy" : "restless");
 
+type Bonds = Map<Power, Power[]>;
+
+/** Several treaties can name the same overlord. Neither tablet order nor the order copies came home ranks them. */
+function addBond(bonds: Bonds, { vassal, overlord }: VassalTerms): void {
+  const lords = bonds.get(vassal);
+  if (lords === undefined) bonds.set(vassal, [overlord]);
+  else if (!lords.includes(overlord)) {
+    lords.push(overlord);
+    lords.sort(cmpPower);
+  }
+}
+
 /** Item 17++, part C: governors, vassal bonds and each court's read of its land's mood, for the map. */
 function holdings(s: GameState): Pick<SeasonFrame, "governed" | "governedKnown" | "bonds" | "knownBonds" | "moodRead" | "obeyed"> {
   const governed = new Map<string, FrameGovernor>();
@@ -199,8 +213,9 @@ function holdings(s: GameState): Pick<SeasonFrame, "governed" | "governedKnown" 
   }
   // A governorship ended whose word has not reached its king: he still believes it stands.
   for (const x of s.governorsGone) if (x.until > s.turn && s.turn >= x.governor.from) known(x.governor, s.characters.find((c) => c.id === x.governor.character)?.name ?? "");
-  const bonds = new Map(vassalBonds(s.tablets).map((b) => [b.vassal, b.overlord] as const));
-  const knownBonds = new Map<Power, Map<Power, Power>>();
+  const bonds: Bonds = new Map();
+  for (const bond of vassalBonds(s.tablets)) addBond(bonds, bond);
+  const knownBonds = new Map<Power, Bonds>();
   for (const k of s.copies) {
     const t = s.tablets.find((x) => x.id === k.tabletId);
     // A repudiation as the holder knows it: the other king by word of it, a third court never (bug #609).
@@ -208,7 +223,7 @@ function holdings(s: GameState): Pick<SeasonFrame, "governed" | "governedKnown" 
     if (v === null) continue;
     let m = knownBonds.get(k.holder);
     if (m === undefined) knownBonds.set(k.holder, (m = new Map()));
-    m.set(v.vassal, v.overlord);
+    addBond(m, v);
   }
   // Each court's reads as they reached it, dated from when they were seen.
   const moodRead = new Map<Power, Map<string, { mood: Mood; turn: number }>>();
@@ -274,14 +289,14 @@ export interface SeasonFrame {
   counted: Map<Power, Map<string, { settled: number; turn: number }>>;
   /**
    * Item 17++, part C ("Who holds what, and the mood of the land"): each governed province's governor (arrived), the vassal
-   * bonds as they stand (vassal to overlord), each court's own read of them from the tablets in its archive, and each
+   * bonds as they stand (vassal to distinct overlords), each court's own read of them from the tablets in its archive, and each
    * court's read of its provinces' mood: from its governors' letters, dated as they arrived, and its own eyes at its court.
    */
   governed: Map<string, FrameGovernor>;
   /** Each court's own governors as it knows them: one whose end has not yet reached it still stands (hidden information). */
   governedKnown: Map<Power, Map<string, FrameGovernor>>;
-  bonds: Map<Power, Power>;
-  knownBonds: Map<Power, Map<Power, Power>>;
+  bonds: Bonds;
+  knownBonds: Map<Power, Bonds>;
   moodRead: Map<Power, Map<string, { mood: Mood; turn: number }>>;
   /** God view's mood of each held province, from how fully it obeys (a thousand: in full). */
   obeyed: Map<string, number>;
