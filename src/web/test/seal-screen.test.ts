@@ -11,6 +11,7 @@ import { ModelRecorder, Quiet } from "../../game/test/sleep-support.ts";
 import { InboxPanel } from "../src/components/InboxPanel.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
 import { atSeat, destination, requestView, waitingRows } from "../src/ui/waiting.ts";
+import { nameSettings, setNames } from "../src/ui/names.ts";
 import { briefRows } from "../src/ui/brief.ts";
 
 function requested(text: string) {
@@ -28,10 +29,30 @@ test("an empty seal is always available. Changing eyes or going back cannot seal
   for (const view of [atSeat([ask], power, true), atSeat([ask], "Hatti", false), atSeat([ask], null, false)])
     expect(view.pendingOrders).toBeNull();
   const html = renderToStaticMarkup(createElement(SealBar, { ask, canSleep: false, jump: empty, submit: empty }));
-  expect(html).toContain("Seal to send orders and end your turn.");
-  expect(html).toMatch(/disabled=""[^>]*>0 waiting/);
+  expect(html).toContain("Seal sends Egypt’s orders and ends your turn.");
+  expect(html).toMatch(/disabled="" aria-label="0 to review"[^>]*>0 to review/);
+  const explanation = html.match(/<p id="([^"]+)"/)?.[1];
+  expect(explanation).toBeTruthy();
+  expect(html).toContain(`aria-describedby="${explanation}"`);
   expect(html).toContain('class="primary" aria-label="Seal the orders for this season"');
   expect(html).not.toContain("Seal and sleep");
+});
+
+test("a quiet turn names the active seat at a shared table, including its chosen realm name", () => {
+  const settings = nameSettings();
+  const asks = [power, "Arwad"].map(seat => ({ power: seat, orders: newSeatView({ power: seat }), audience: null }));
+  const ask = atSeat(asks, "Arwad", false).pendingOrders!;
+  const render = () => renderToStaticMarkup(createElement(SealBar, { ask, canSleep: true, jump: empty, submit: empty }));
+  try {
+    expect(render()).toContain("Seal sends Arwad’s orders and ends your turn.");
+    setNames({ realms: "period" });
+    expect(render()).toContain("Seal sends Arwada’s orders and ends your turn.");
+    setNameClaims([["Arwad", "Tunip"]], []);
+    expect(asSeenBy(null, render)).toContain("Seal sends Tunip’s orders and ends your turn.");
+  } finally {
+    setNameClaims([], []);
+    setNames(settings);
+  }
 });
 
 test("the audience queue belongs to the still-open exchanges only", () => {
@@ -44,7 +65,9 @@ test("the audience queue belongs to the still-open exchanges only", () => {
   expect(rows[0].text).not.toContain("hidden-envoy");
   expect(destination(rows[0])).toMatchObject({ tab: "audience", at: "gaza" });
   const html = renderToStaticMarkup(createElement(SealBar, { ask: { power, orders: null, audience: { view, court } }, canSleep: true, jump: empty, submit: empty }));
+  expect(html).toContain("This audience");
   expect(html).toContain("Maya");
+  expect(html).not.toMatch(/First|1 of 1/);
   expect(html).not.toContain("Seal");
   court.inbox = [newInboxItem({ kind: "Audience", title: "Audience with Maya" })];
   expect(waitingRows({ power, orders: court, audience: null })).toEqual([]);

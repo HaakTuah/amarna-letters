@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { asSeenBy } from "@amarna/engine";
+import { useId, useState } from "react";
 import type { HumanAsk } from "../session/client.ts";
+import { powerName } from "../ui/format.ts";
 import { withKey, useKeys } from "../ui/keys.ts";
 import { shown } from "../ui/names.ts";
 import { destination, waitingRows, type Destination } from "../ui/waiting.ts";
 
+const quiet = "0 to review";
 const seal = "Seal the orders for this season";
 const sleep = "Seal and sleep until something concerns me";
 
@@ -15,6 +18,7 @@ export function SealBar({ ask, canSleep, jump, submit }: {
   submit: (sleep: boolean) => void;
 }) {
   const rows = waitingRows(ask);
+  const description = useId();
   const [current, setCurrent] = useState(-1);
   const n = rows.length;
   const next = n ? (current + 1) % n : 0;
@@ -24,15 +28,18 @@ export function SealBar({ ask, canSleep, jump, submit }: {
     jump(destination(rows[next]));
   };
   useKeys({ nextWaiting: visit });
-  const label = n ? `Next of ${n} waiting · ${shown(rows[next].text)}` : "0 waiting";
+  const label = n ? `Next of ${n} waiting · ${shown(rows[next].text)}` : quiet;
+  const position = ask.audience ? "This audience" : current < 0 ? "First" : `${current + 1} of ${n}`;
   return (
     <section className="seal-bar" aria-label="What waits">
-      <p aria-live="polite">
-        {n === 0 ? "Seal to send orders and end your turn." : <><strong>{current < 0 ? "First" : `${current + 1} of ${n}`}</strong> · {shown(rows[current < 0 ? 0 : current].text)}</>}
+      <p id={description} aria-live="polite">
+        {n === 0
+          ? `Seal sends ${asSeenBy(ask.power, () => powerName(ask.power))}’s orders and ends your turn.`
+          : <><strong>{position}</strong> · {shown(rows[Math.max(0, current)].text)}</>}
       </p>
       <div>
         <button disabled={!n} onClick={visit} aria-label={label} title={withKey(label, "nextWaiting")}>
-          {n ? `Next · ${n} waiting` : "0 waiting"}
+          {n ? `Next · ${n} waiting` : quiet}
         </button>
         {ask.orders !== null && <>
           {canSleep && (
@@ -40,7 +47,7 @@ export function SealBar({ ask, canSleep, jump, submit }: {
               Seal and sleep
             </button>
           )}
-          <button className="primary" aria-label={seal} title={withKey(seal, "endSeason")} onClick={() => submit(false)}>Seal</button>
+          <button className="primary" aria-label={seal} aria-describedby={n === 0 ? description : undefined} title={withKey(seal, "endSeason")} onClick={() => submit(false)}>Seal</button>
         </>}
       </div>
     </section>
