@@ -10,7 +10,7 @@ import { expect, test } from "vitest";
 import { ModelRecorder, Quiet } from "../../game/test/sleep-support.ts";
 import { InboxPanel } from "../src/components/InboxPanel.tsx";
 import { SealBar } from "../src/components/SealBar.tsx";
-import { atSeat, destination, waitingRows } from "../src/ui/waiting.ts";
+import { destination, waitingRows } from "../src/ui/waiting.ts";
 import { briefRows } from "../src/ui/brief.ts";
 
 function requested(text: string) {
@@ -21,12 +21,8 @@ const power = "Egypt";
 const model = () => new LlmLeaderSeat(power, new ModelRecorder(), "m", "medium", true, Quiet);
 const empty = () => {};
 
-test("an empty seal is always available. Changing eyes or going back cannot seal for another seat", () => {
-  const ask = { power, orders: newSeatView({ power }), audience: null };
-  const other = { power: "Hatti", orders: newSeatView({ power: "Hatti" }), audience: null };
-  expect(atSeat([other, ask], power, false).pendingOrders).toBe(ask);
-  for (const view of [atSeat([ask], power, true), atSeat([ask], "Hatti", false), atSeat([ask], null, false)])
-    expect(view.pendingOrders).toBeNull();
+test("an empty seal is always available at orders", () => {
+  const ask = { view: newSeatView({ power }) };
   const html = renderToStaticMarkup(createElement(SealBar, { ask, canSleep: false, jump: empty, submit: empty }));
   expect(html).toContain("Seal to send orders and end your turn.");
   expect(html).toMatch(/disabled=""[^>]*>0 waiting/);
@@ -37,15 +33,15 @@ test("an empty seal is always available. Changing eyes or going back cannot seal
 test("the audience queue belongs to the still-open exchanges only", () => {
   const court = newSeatView({ power, turn: 4, courtAt: "gaza" });
   const view = newAudienceView({ turn: 4, host: power, from: "Hatti", envoy: newCharacterView({ name: "Maya", id: "hidden-envoy" }) });
-  const rows = waitingRows({ power, orders: null, audience: { view, court } });
+  const rows = waitingRows({ view, court });
   expect(rows.map(l => l.text)).toEqual(requested(model().audienceCall(view, court).user));
   expect(rows[0].text).not.toContain("hidden-envoy");
   expect(destination(rows[0])).toMatchObject({ tab: "audience", at: "gaza" });
-  const html = renderToStaticMarkup(createElement(SealBar, { ask: { power, orders: null, audience: { view, court } }, canSleep: true, jump: empty, submit: empty }));
+  const html = renderToStaticMarkup(createElement(SealBar, { ask: { view, court }, canSleep: true, jump: empty, submit: empty }));
   expect(html).toContain("Maya");
   expect(html).not.toContain("Seal");
   court.inbox = [newInboxItem({ kind: "Audience", title: "Audience with Maya" })];
-  expect(waitingRows({ power, orders: court, audience: null })).toEqual([]);
+  expect(waitingRows({ view: court })).toEqual([]);
 });
 
 test("screen and order request name the same people, places and ages, without repeating private identifiers", () => {
@@ -62,7 +58,7 @@ test("screen and order request name the same people, places and ages, without re
   v.inbox = [newInboxItem({ kind: "Notice", title: "A letter from your captive", turn: v.turn, body: "His letter." })];
   v.waiting = log.read(v);
   const orders = deserialize<SeatView>(SeatViewSchema, serialize(SeatViewSchema, v));
-  const rows = waitingRows({ power, orders, audience: null });
+  const rows = waitingRows({ view: orders });
   expect(rows.map(x => x.kind)).toEqual(["Threat", "Servant", "Held", "Unit", "News"]);
   expect(rows.map(x => x.text)).toEqual(requested(model().ordersCall(v).user));
   expect(rows.map(x => x.text).join(" ")).not.toMatch(/secret-7|gaza|sippar/u);

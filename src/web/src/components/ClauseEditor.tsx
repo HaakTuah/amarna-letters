@@ -1,5 +1,7 @@
 import { AllPowers, WorldMap, clause, renderClause, type Clause, type ClauseKind, type Power } from "@amarna/engine";
-import { useState } from "react";
+import { useRef } from "react";
+import { clauseDraft } from "../ui/audience-draft.ts";
+import { useDraftEdit } from "./use-draft-edit.ts";
 import { powerName, provinceName } from "../ui/format.ts";
 import { num } from "./orders/form.ts";
 
@@ -77,6 +79,7 @@ export function ClauseEditor({
   to,
   turn,
   only = null,
+  draft,
 }: {
   clauses: Clause[];
   onChange: (cs: Clause[]) => void;
@@ -84,14 +87,12 @@ export function ClauseEditor({
   to: Power;
   turn: number;
   only?: readonly ClauseKind[] | null;
+  draft?: ReturnType<typeof clauseDraft>;
 }) {
-  const [kind, setKind] = useState<ClauseKind>(only?.[0] ?? "wellWishes");
-  const [king, setKing] = useState<Power | "">("");
-  const [province, setProvince] = useState("");
-  const [into, setInto] = useState("");
-  const [season, setSeason] = useState(turn + 2);
-  const [gold, setGold] = useState(0);
-  const [answers, setAnswers] = useState<ClauseKind>("peace");
+  const local = useRef(clauseDraft(turn, only?.[0]));
+  const fields = draft ?? local.current;
+  const edit = useDraftEdit(fields);
+  const { kind, king, province, into, season, gold, answers } = fields;
   const uses = Uses[kind];
   // Passage and basing (item 9) stand until a season named, or until revoked (turn 0); passage may open all the land.
   const grant = kind === "passage" || kind === "basing" || kind === "askPassage" || kind === "askBasing";
@@ -120,7 +121,7 @@ export function ClauseEditor({
         </div>
       ))}
       <div className="row" style={{ marginTop: ".3rem", flexWrap: "wrap" }}>
-        <select value={kind} onChange={(e) => setKind(e.target.value as ClauseKind)}>
+        <select value={kind} onChange={(e) => edit({ kind: e.target.value as ClauseKind })}>
           {Groups.map(([group, kinds]) => {
             const shown = kinds.filter(([k]) => only === null || only.includes(k));
             return shown.length === 0 ? null : (
@@ -135,7 +136,7 @@ export function ClauseEditor({
           })}
         </select>
         {uses.includes("answers") && (
-          <select value={answers} onChange={(e) => setAnswers(e.target.value as ClauseKind)} title="What it answers">
+          <select value={answers} onChange={(e) => edit({ answers: e.target.value as ClauseKind })} title="What it answers">
             {Answerable.map((k) => (
               <option key={k} value={k}>
                 {k}
@@ -144,7 +145,7 @@ export function ClauseEditor({
           </select>
         )}
         {uses.includes("king") && (
-          <select value={king} onChange={(e) => setKing(e.target.value as Power | "")}>
+          <select value={king} onChange={(e) => edit({ king: e.target.value as Power | "" })}>
             <option value="">(king)</option>
             {AllPowers.map((p) => (
               <option key={p} value={p}>
@@ -154,7 +155,7 @@ export function ClauseEditor({
           </select>
         )}
         {uses.includes("province") && (
-          <select value={province} onChange={(e) => setProvince(e.target.value)}>
+          <select value={province} onChange={(e) => edit({ province: e.target.value })}>
             <option value="">{uses.includes("into") ? "(from)" : kind === "passage" || kind === "askPassage" ? "(all the land)" : "(land)"}</option>
             {land.map((p) => (
               <option key={p.id} value={p.id}>
@@ -164,7 +165,7 @@ export function ClauseEditor({
           </select>
         )}
         {uses.includes("into") && (
-          <select value={into} onChange={(e) => setInto(e.target.value)}>
+          <select value={into} onChange={(e) => edit({ into: e.target.value })}>
             <option value="">(into)</option>
             {land
               .filter((p) => province === "" || WorldMap.default.areAdjacent(province, p.id))
@@ -177,13 +178,13 @@ export function ClauseEditor({
         )}
         {uses.includes("season") && (
           <label>
-            {grant ? "until turn (0: until revoked)" : "turn"} <input type="number" min={grant ? 0 : turn + 1} value={season} onChange={(e) => setSeason(num(e.target.value))} style={{ width: "4.5em" }} />
+            {grant ? "until turn (0: until revoked)" : "turn"} <input type="number" min={grant ? 0 : turn + 1} value={season} onChange={(e) => edit({ season: num(e.target.value) })} style={{ width: "4.5em" }} />
           </label>
         )}
         {uses.includes("gold") && (
           <label>
             {kind === "newsStrength" ? "many (1) or few (0)" : "shekels"}{" "}
-            <input type="number" min="0" value={gold} onChange={(e) => setGold(num(e.target.value))} style={{ width: "5em" }} />
+            <input type="number" min="0" value={gold} onChange={(e) => edit({ gold: num(e.target.value) })} style={{ width: "5em" }} />
           </label>
         )}
         <button className="small" onClick={add}>

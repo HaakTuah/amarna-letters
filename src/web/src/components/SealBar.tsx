@@ -1,15 +1,14 @@
 import { useState } from "react";
-import type { HumanAsk } from "../session/client.ts";
 import { withKey, useKeys } from "../ui/keys.ts";
 import { shown } from "../ui/names.ts";
-import { destination, waitingRows, type Destination } from "../ui/waiting.ts";
+import { destination, waitingRows, type Destination, type WaitingView } from "../ui/waiting.ts";
 
 const seal = "Seal the orders for this season";
 const sleep = "Seal and sleep until something concerns me";
 
 /** The count is news since the last seal, not a task list. Visiting a row never changes an order. */
 export function SealBar({ ask, canSleep, jump, submit }: {
-  ask: HumanAsk;
+  ask: WaitingView;
   canSleep: boolean;
   jump: (to: Destination) => void;
   submit: (sleep: boolean) => void;
@@ -34,7 +33,7 @@ export function SealBar({ ask, canSleep, jump, submit }: {
         <button disabled={!n} onClick={visit} aria-label={label} title={withKey(label, "nextWaiting")}>
           {n ? `Next · ${n} waiting` : "0 waiting"}
         </button>
-        {ask.orders !== null && <>
+        {!("court" in ask) && <>
           {canSleep && (
             <button aria-label={sleep} title="Standing and scheduled orders act until something wakes you or you choose to wake" onClick={() => submit(true)}>
               Seal and sleep
