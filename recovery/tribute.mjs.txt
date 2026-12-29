@@ -1,0 +1,118 @@
+// Read on stdin as ESM from the project root with its locked dependencies.
+import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
+import ts from 'typescript'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+registerHooks({load(url, ctx, next) {
+  if (!url.endsWith('.tsx')) return next(url,ctx)
+  const compilerOptions = {jsx:ts.JsxEmit.ReactJSX, module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ESNext}
+  const {outputText} = ts.transpileModule(readFileSync(new URL(url),'utf8'), {compilerOptions, fileName:url})
+  return {format:'module', source:outputText, shortCircuit:true}
+}})
+const {newGame,newHostReply} = await import('@amarna/engine')
+const {GameRunner,pressFor} = await import('@amarna/game')
+const {buildSeats} = await import('@amarna/llm')
+const {newSettings,choicesOf,toConfig} = await import('./src/web/src/session/settings.ts')
+const {OrderDraft} = await import('./src/web/src/ui/order-draft.ts')
+const {AudiencePanel} = await import('./src/web/src/components/AudiencePanel.tsx')
+const {OrdersPanel} = await import('./src/web/src/components/OrdersPanel.tsx')
+const render = (panel,props) => renderToStaticMarkup(createElement(panel,props))
+const words = html => html.replace(/<[^>]*>/g,' ').replaceAll('&#x27;',"'").replaceAll('&quot;','"').replaceAll('&amp;','&').replace(/\s+/g,' ').trim()
+const {powerName} = await import('./src/web/src/ui/format.ts')
+const verbose = process.argv.includes('--words')
+const s = newSettings()
+s.seed = 10103
+s.leaders.Egypt = 'Human'
+const choices = choicesOf(s)
+assert.equal(choices.usesModels,false)
+const state = newGame(s.seed,toConfig(s))
+const initial = structuredClone(state.tablets.filter(t=>t.partner==='Egypt' && t.vassal!==null))
+const {seats,minds,narrator} = buildSeats(choices,state,null,()=>runner.log)
+const seat = seats.get('Egypt')
+seat.canSleep = true // Match session/core.ts PageSeat.
+pressFor(state,minds)
+const structured = state.config.pressMode === 'structured'
+assert(structured)
+const runner = new GameRunner(state,seats,minds,narrator,{jobs:choices.jobs})
+runner.writeChronicles = s.chronicles
+const done = Object.assign(Error('stop at Egypt T2 orders'),{name:'AbortError'})
+const seen = [], kinds = t => t.clauses.map(c=>c.kind).join(',')
+let archive
+seat.changed.push(()=>{
+  // The runner can substitute a script on an ordinary error. Abort on any probe error.
+  try {
+    const v = seat.pendingOrders, a = seat.pendingAudience, court = seat.audienceCourt
+    if (v) {
+      if (v.turn === 2) throw done
+      assert.equal(v.turn,1)
+      const draft = new OrderDraft(v)
+      const html = render(OrdersPanel,{draft,state})
+      archive = v.tablets
+      const printed = [...html.matchAll(/<div class="tablet">(.*?)<\/div>/gs)].map(m=>words(m[1]))
+      assert.deepEqual(printed,archive.map(t=>t.text))
+      if (verbose) for (const t of archive) console.log(t.seals.map(powerName),t.text)
+      console.log('T1 unread',archive.filter(t=>t.unread).map(t=>powerName(t.vassal)))
+      draft.take(v.council.agreed.map(l=>l.order))
+      draft.click('thebes')
+      draft.click('akhetaten')
+      const orders = {...draft.build(),stayAwake:true}
+      assert.deepEqual(orders.orders.filter(x=>x.type!=='hold'),[{type:'move',unit:'thebes',to:'akhetaten'}])
+      seat.submitOrders(orders)
+    }
+    if (a) {
+      assert.equal(a.turn,2)
+      assert.equal(a.round,1)
+      assert.equal(a.maxRounds,2)
+      const html = render(AudiencePanel,{a,court,structured})
+      const [intro,answer] = html.split('<h4>Your answer</h4>')
+      const recital = [...intro.matchAll(/<li>(.*?)<\/li>/gs)].map(m=>words(m[1]))
+      const text = words(intro)
+      assert(text.includes(a.spoken))
+      assert(a.spoken.includes('"'+recital.join(' ')+'"'))
+      assert.match(answer,/checked=""\/>\s*End the audience after this/)
+      assert.equal(a.copiesShown.length,0)
+      const [old,...others] = court.tablets.filter(t=>t.seals.includes(a.from) && t.seals.includes('Egypt'))
+      assert.equal(others.length,0)
+      const annual = a.clauses.find(c=>c.kind==='tribute')?.amount
+      if (annual) {
+        assert.match(kinds(a),/^(wellWishes,)?tribute,askProtect$/)
+        assert.equal(a.proposal,null)
+        assert(a.inventory)
+        assert(text.includes(`inventory lists ${a.goldStated} shekels of gold. Your weighers find ${a.goldWeighed} shekels`))
+        assert.equal(text.includes('less than promised.'),a.goldWeighed<a.goldStated)
+        assert(text.includes('Its purity you will only know if you pay for an assay.'))
+        if (old.unread) assert.deepEqual(old.clauses,[])
+        else {
+          assert.equal(kinds(old),'tribute,serve,askProtect')
+          assert.deepEqual(a.clauses.slice(-2),[old.clauses[0],old.clauses[2]])
+          assert(recital.slice(-2).every(line=>old.text.includes(line)))
+        }
+        // Separate audit of setup. Never fill the court's unread text from it.
+        const start = initial.find(t=>t.id===old.tabletId)
+        assert.equal(kinds(start),'tribute,serve,askProtect')
+        assert.equal(start.clauses[0].amount,annual)
+      } else {
+        assert.equal(old,undefined)
+        assert.equal(kinds(a),'peace')
+        assert.equal(a.proposal.text,recital[0])
+        assert(text.includes('A tablet for you to seal'))
+        assert(answer.includes('Seal the tablet'))
+      }
+      console.log(seen.length+1,powerName(a.from),a.envoy.name,a.heardThrough??'–',
+        annual??'peace',annual?a.goldStated:'–',annual?a.goldWeighed:'–',
+        old?(old.unread?'unread':'two exact'):'no copy',a.clauses.length===3?'greeting':'')
+      if (verbose) console.log(text,answer)
+      seen.push(a.from)
+      seat.answer(newHostReply({end:true}))
+    }
+  } catch(e) { e.name = 'AbortError'; throw e }
+})
+await runner.prepare()
+await runner.playTurn()
+await assert.rejects(runner.playTurn(),e=>e===done)
+assert.deepEqual(runner.errors,[])
+assert.equal(new Set(seen).size,20)
+assert.equal(seen.length,20)
+console.log('Not heard',archive.filter(t=>!seen.includes(t.vassal)).map(t=>powerName(t.vassal)))
