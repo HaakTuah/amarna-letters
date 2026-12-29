@@ -1,0 +1,37 @@
+# Repeat locally on Linux in a fresh disposable clone made with --no-checkout.
+# Both exact histories must already be available. Use native Node 24.22.3.
+# Set npm_cache and PLAYWRIGHT_BROWSERS_PATH to absolute local cache directories.
+# Use an available isolated CPU (4 here). Keep logs in private scratch space.
+# Start a shell with taskset -c 4 nice -n 15 bash, then run these steps once.
+
+set -euo pipefail
+test "$(node -v)" = v24.22.3
+base=a2a599fd13834691bad610c4e36e6b69e41f92aa
+head=b208f8b8961bfc6d01c5da821752b8011876de45
+old=830fe27f0758dd25c3bec9262139d76baf61640a
+test "$(git merge-base --all "$base" "$head")" = "$old"
+tree=$(git merge-tree --write-tree "$base" "$head")
+test "$tree" = a38f121abe00cbdae1eb007daec96515528e2007
+git diff --raw --no-abbrev --no-renames "$base" "$tree"
+git diff --binary --full-index --no-textconv --no-ext-diff --no-renames "$base" "$tree" | sha256sum
+git read-tree -u -m "$tree"
+git diff --exit-code --cached "$tree"
+git diff --exit-code
+npm ci --offline --ignore-scripts --no-audit --no-fund --cache="$npm_cache"
+GITHUB_SHA="$tree" npm run build --workspace src/web
+( cd src/web/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum )
+
+# A new network namespace has loopback alone. Stop if isolation is unavailable.
+export PLAYWRIGHT_BROWSERS_PATH
+private=$(mktemp -d)
+export private
+unshare --user --map-current-user --keep-caps --net bash -ec '
+  ip link set lo up
+  test "$(ip -o link show | wc -l)" = 1
+  test -z "$(ip route show)"
+  test -z "$(ip -6 route show default)"
+  exec setpriv --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+    env -i PATH="$PATH" LANG=C.UTF-8 HOME="$private" TMPDIR="$private" \
+    PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" DEBUG=pw:api node src/web/smoke.mjs
+' 2>"$private/diagnostic.log"
+git diff --exit-code "$tree"
