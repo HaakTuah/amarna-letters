@@ -1,0 +1,321 @@
+// #1079. Keep submitted content tied to one human question across page redraws.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import ts from "typescript";
+import { createElement, isValidElement } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { clause, sell, deserialize, HostReplySchema, TurnSubmissionSchema } from "@amarna/engine";
+import { startProblem } from "@amarna/llm";
+import { SessionCore } from "./src/web/src/session/core.ts";
+import { newSettings, choicesOf } from "./src/web/src/session/settings.ts";
+
+process.exitCode = 2;
+// A tiny React host. Retain App -> Play -> one keyed editor, and inspect the JSX
+// handed to leaf controls. Never open a page or mount a DOM field, map or audio.
+const noop = () => {};
+const events = new Map();
+const baseURI = "https://offline.invalid/";
+const doc = { baseURI, addEventListener: noop, activeElement: null };
+let bridge, elements, controls;
+const outgoing = [];
+function flatten(x) {
+  if (Array.isArray(x)) return x.flatMap(flatten);
+  return isValidElement(x) ? [x, ...flatten(x.props.children)] : [];
+}
+const kind = x => x.type.name ?? x.type;
+const panel = () => elements.find(x => ["OrdersPanel", "AudiencePanel"].includes(kind(x)));
+Object.assign(globalThis, {
+  window: { setTimeout, HTMLIFrameElement: class {} }, document: doc,
+  location: new URL("play", baseURI), scrollTo: noop,
+  history: { pushState(_s, _t, url) { globalThis.location = new URL(url); } },
+  addEventListener: (k, cb) => events.set(k, cb), removeEventListener: k => events.delete(k),
+  fetch: () => { throw Error("offline"); },
+  Worker: class { constructor() { bridge = this; } postMessage(m) { outgoing.push(m); } },
+  capture(name, tree) {
+    const list = flatten(tree);
+    if (name === "App") return list.find(x => kind(x) === "Play") ?? null;
+    if (name === "Play") {
+      elements = list;
+      controls = [];
+      return panel() ?? null;
+    }
+    controls = list;
+    return null;
+  },
+});
+
+const wrappers = ["App", "Play", "OrdersPanel", "AudiencePanel"];
+const moduleOf = source => ({ format: "module", shortCircuit: true, source });
+registerHooks({
+  load(url, ctx, next) {
+    if (url.endsWith("?worker&url")) return moduleOf("export default './worker.ts'");
+    if (url.endsWith("/ui/update.ts")) return moduleOf(
+      "export const playing=()=>{}, resuming=()=>false, savedUp=playing, takeResumedHow=()=>null, useUpdateState=playing");
+    if (url.endsWith("/audio/player.ts")) return moduleOf("export const player={play(){}}");
+    if (url.endsWith("/audio/use-game-audio.ts")) return moduleOf("export function useGameAudio() {}");
+    if (!url.endsWith(".tsx")) return next(url, ctx);
+    const name = url.split("/").pop().slice(0, -4);
+    const text = readFileSync(new URL(url), "utf8");
+    if (!wrappers.includes(name)) {
+      const exports = [...text.matchAll(/export (?:function|const) (\w+)/g)];
+      return moduleOf(exports.map(([,n]) => `export function ${n}(){}`).join("\n"));
+    }
+    const body = text.replace(`export function ${name}(`, `function render${name}(`) +
+      `\nexport function ${name}(p){return globalThis.capture("${name}",render${name}(p))}`;
+    return moduleOf(ts.transpileModule(body, { compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX,
+    }}).outputText);
+  },
+});
+const { App } = await import("./src/web/src/App.tsx");
+const { session: s } = await import("./src/web/src/session/client.ts");
+const root = createRoot({ nodeType: 1, tagName: "DIV", ownerDocument: doc, addEventListener: noop });
+flushSync(() => root.render(createElement(App)));
+
+// Session and SessionCore exchange cloned messages. The test controls delivery,
+// advancing the worker only with deliberate inputs and acknowledging new frames.
+let wake;
+const queue = [];
+const core = new SessionCore(m => {
+  assert.equal(m.type, "update");
+  queue.push(structuredClone(m));
+  wake?.();
+});
+const ask = m => m.live.pending.find(p => p.orders || p.audience);
+const message = m => bridge.onmessage({ data: structuredClone(m) });
+async function until(ready) {
+  const received = [];
+  for (;;) {
+    if (queue.length === 0) await new Promise(resolve => { wake = resolve; });
+    const m = queue.shift();
+    assert.equal(m.live.error, null);
+    received.push(m);
+    if (m.frames.length)
+      await core.handle({ type: "played", generation: m.live.generation, index: m.live.snapshots - 1 });
+    if (ready(m)) return received;
+  }
+}
+const decision = m => m.type === "orders" || m.type === "answer";
+const send = async (select) => {
+  const requests = outgoing.splice(0).filter(select);
+  assert.equal(requests.length, 1);
+  await core.handle(structuredClone(requests[0]));
+};
+function open(seed, ...seats) {
+  const settings = { ...newSettings(), seed };
+  for (const seat of seats) settings.leaders[seat] = "Human";
+  assert.equal(startProblem(choicesOf(settings), 0, false), null);
+  s.start(settings, {});
+  return send(m => m.type === "start");
+}
+const rendered = (packets, settled = () => true) => new Promise(resolve => {
+  const before = s.getVersion();
+  const unsubscribe = s.subscribe(() => {
+    if (!settled()) return;
+    unsubscribe();
+    resolve(s.getVersion() - before);
+  });
+  for (const m of packets) message(m);
+});
+const arrived = async ready => {
+  const packets = await until(ready);
+  await rendered(packets, () => s.state !== null && s.state.turn === s.live.turn);
+  return packets;
+};
+
+const button = (list, label) => list.find(x => x.type === "button" &&
+  (x.props.children === label || x.props["aria-label"] === label)).props;
+const change = (props, value) => props.onChange({ target: { value, checked: value } });
+const field = text => flatten(controls.find(x => x.type === "label" &&
+  flattenText(x.props.children).includes(text))).find(x => x.type === "input").props;
+const flattenText = x => Array.isArray(x) ? x.map(flattenText).join("") : typeof x === "string" ? x : "";
+const mark = "clay-174";
+const orders = () => kind(panel()) === "OrdersPanel";
+function edit() {
+  flushSync(() => {
+    if (orders()) {
+      const c = controls.find(x => kind(x) === "TreasurySection").props.c;
+      change(controls.find(x => x.type === "textarea" && "defaultValue" in x.props).props, mark);
+      c.add(sell("hattusa", 1));
+    } else {
+      const editors = controls.filter(x => kind(x) === "ClauseEditor");
+      assert.equal(editors.length, 2);
+      editors[0].props.onChange([clause("peace")]);
+      editors[1].props.onChange([clause("alliance")]);
+      change(field("Gift to the envoy"), "7");
+      change(field("End the audience"), false);
+    }
+  });
+}
+// Capture the submission but deliver it to the worker only when advancing play.
+function capture() {
+  assert(!outgoing.some(decision));
+  button(controls, orders() ? "Seal the orders for this season" : "Answer").onClick();
+  const m = outgoing.pop();
+  assert(decision(m));
+  const d = deserialize(orders() ? TurnSubmissionSchema : HostReplySchema, m.json);
+  const fields = orders()
+    ? [d.orders.filter(o => o.type === "sell"), d.notes]
+    : [d.clauses.map(c => c.kind), d.counter?.clauses.map(c => c.kind) ?? [], d.bribe, d.end];
+  const clean = orders() ? [[], ""] : [[], [], 0, true];
+  const dirty = orders() ? [[sell("hattusa", 1)], mark] : [["peace"], ["alliance"], 7, false];
+  const edited = JSON.stringify(fields) === JSON.stringify(dirty);
+  if (!edited) assert.deepEqual(fields, clean);
+  return { m, edited };
+}
+const view = power => flushSync(() => change(elements.find(x => x.props["aria-label"] === "Whose eyes").props, power));
+const delta = () => ({ type: "update", live: structuredClone(s.live), frames: [], reset: false });
+const clear = async () => {
+  const empty = delta(), restore = delta();
+  empty.live.pending = [];
+  await rendered([empty]);
+  assert(!panel());
+  await rendered([restore]);
+  assert(!capture().edited);
+};
+let passed = 0, failed = 0;
+function check(label, ok) {
+  if (ok) passed++;
+  else { failed++; console.log("FAIL", label); }
+}
+async function historyCase(label) {
+  edit();
+  const before = capture();
+  assert(before.edited);
+  const same = delta();
+  const go = word => flushSync(() => button(elements, word).onClick());
+  go("One season back");
+  assert.equal(s.historyTurn, 0);
+  const hidden = () => {
+    assert(!panel());
+    assert(!elements.some(x => kind(x) === "SeasonBrief"));
+    const input = elements.find(x => kind(x) === "GameMap").props.input;
+    assert.equal(input.arrows, null);
+    assert.equal(input.targets, null);
+    events.get("keydown")({ code: "Enter", key: "Enter", target: null, preventDefault: noop });
+    assert(!outgoing.some(decision));
+  };
+  hidden();
+  await rendered([same]);
+  hidden();
+  assert.deepEqual(delta().live.pending, same.live.pending);
+  check(label + " hidden in history with no keyboard send", !outgoing.some(decision));
+  go("Now");
+  assert.equal(s.historyTurn, null);
+  const after = capture();
+  assert.equal(after.m.power, before.m.power);
+  check(label + " retains edits on returning to Now", after.m.json === before.m.json);
+}
+async function boundaries(label) {
+  const owner = s.viewer;
+  assert.equal(owner, "Hatti");
+  const original = delta();
+  const copy = original.live.pending;
+  const askBefore = s.asks[0], obj = askBefore.orders ?? askBefore.audience.view;
+  assert(!capture().edited);
+  edit();
+  const edited = capture();
+  assert(edited.edited);
+  assert.equal(edited.m.power, owner);
+  s.clearMessages();
+  await send(m => m.type === "clear");
+  await arrived(m => JSON.stringify(m.live.pending) === JSON.stringify(copy));
+  assert.notEqual(s.asks[0], askBefore);
+  assert.notEqual(s.asks[0].orders ?? s.asks[0].audience.view, obj);
+  check(label + " continuous update", capture().m.json === edited.m.json);
+  view("Arwad");
+  assert.equal(s.viewer, "Arwad");
+  const shown = panel() && capture();
+  check(label + " viewer sees only their own editor", !shown || shown.m.power === s.viewer);
+  console.log(label, "viewer", s.viewer, "editor sends to", shown?.m.power, "edits", shown?.edited);
+  view(owner);
+  const withdrawn = delta();
+  withdrawn.live.pending = copy.map(p => ({ power: p.power, orders: null, audience: null }));
+  const count = await rendered([withdrawn, original]);
+  assert.equal(count, 1);
+  check(label + " clears after batched withdrawal", !capture().edited);
+  await clear();
+  check(label + " fresh after rendered withdrawal", !capture().edited);
+  edit();
+  const other = delta();
+  other.live.pending.shift();
+  view("Arwad");
+  await rendered([other]);
+  const switched = capture();
+  assert.equal(switched.m.power, "Arwad");
+  check(label + " other real request starts clean", !switched.edited);
+  view(owner);
+  await rendered([original]);
+  if (!orders()) {
+    edit();
+    const altered = other.live.pending[0].audience;
+    const id = JSON.parse(copy[0].audience.view).audienceId;
+    altered.view = JSON.stringify({ ...JSON.parse(altered.view), audienceId: id });
+    view("Arwad");
+    await rendered([other]);
+    const collision = capture();
+    assert.equal(collision.m.power, "Arwad");
+    check(label + " synthetic ID collision across powers starts clean", !collision.edited);
+    view(owner);
+    await rendered([original]);
+  }
+  await clear();
+}
+
+async function advance() {
+  const current = capture().m;
+  await core.handle(current);
+  await arrived(m => {
+    const a = ask(m);
+    if (!a) return false;
+    if (current.type === "orders") return a.power !== current.power || !!a.audience;
+    const prev = panel().props.a;
+    if (!a.audience) return true;
+    const next = JSON.parse(a.audience.view);
+    return next.audienceId !== prev.audienceId || next.round !== prev.round;
+  });
+}
+const game = async () => {
+  await open(76291, "Hatti", "Arwad");
+  await arrived(m => !!ask(m)?.orders);
+  assert.equal(s.asks.filter(a => a.orders).length, 2);
+};
+const timer = setTimeout(() => { throw Error("incomplete run"); }, 120000);
+await game();
+assert(!capture().edited);
+edit();
+assert(capture().edited);
+const generation = s.live.generation;
+await game();
+assert.equal(s.live.generation, generation + 1);
+check("orders clean on same-seed restart, mounted Play", !capture().edited);
+await clear();
+await boundaries("orders");
+await advance();
+assert.equal(capture().m.power, "Arwad");
+assert(!capture().edited);
+await advance();
+assert.equal(s.asks.filter(a => a.audience?.view.sealCarried).length, 2);
+await boundaries("audience");
+await historyCase("audience");
+await clear();
+edit();
+await advance();
+assert.equal(panel().props.a.host, "Hatti");
+assert.equal(panel().props.a.round, 2);
+check("second round starts clean", !capture().edited);
+for (let i = 0; !orders() && i < 12; i++) {
+  assert(!capture().edited);
+  await advance();
+}
+assert(orders());
+assert.equal(panel().props.draft.view.turn, 2);
+check("new orders turn starts clean", !capture().edited);
+await historyCase("orders");
+console.log({ passed, failed });
+flushSync(() => root.unmount());
+core.stop();
+clearTimeout(timer);
+process.exitCode = failed ? 1 : 0;
