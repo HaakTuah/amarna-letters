@@ -1,0 +1,148 @@
+// Check that a human can join adjacent armies into a default Hold and see the result in Troops and Inbox.
+import {chromium} from 'playwright'
+import {realpathSync, statSync, readFileSync} from 'node:fs'
+import {resolve, sep} from 'node:path'
+import assert from 'node:assert/strict'
+const root=resolve(process.argv[2] ?? 'src/web/dist')
+assert.equal(realpathSync(root),root)
+function asset(pathname){
+  const path=resolve(root,'.'+(pathname==='/'?'/index.html':decodeURIComponent(pathname)))
+  assert(path.startsWith(root+sep) && realpathSync(path)===path && statSync(path).isFile())
+  return path
+}
+const version=JSON.parse(readFileSync(asset('/version.json'),'utf8')).save
+const origin='https://offline.invalid'
+const output=process.env.JOIN_SCREENS
+const runs=[
+  ['Assyria',1,'Ninua',1000,'Ashur',2000],
+  ['Assyria',1,'Ashur',2000,'Ninua',1000],
+  ['Hatti',7,'Nesa',1000,'Hattusa',5500],
+  ['Hatti',14402,'Nesa',1000,'Hattusa',5500],
+]
+let outside=0,faults=0,missing=0,failures=0,incomplete=0
+const browser=await chromium.launch({headless:true,args:['--mute-audio','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+console.log('Save',version,'Chromium',browser.version())
+async function play(power,seed,from,n,to,m){
+  const tag='v'+version+'-'+seed+'-'+from.toLowerCase()
+  const context=await browser.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false,
+    reducedMotion:'reduce',viewport:{width:1420,height:980}})
+  let step='opening'
+  try{
+    await context.routeWebSocket(/.*/,ws=>{outside++;return ws.close()})
+    await context.route('**/*',async route=>{
+      const req=route.request(), u=new URL(req.url())
+      if(u.origin!==origin || req.method()!=='GET'){outside++;return route.abort()}
+      if(req.resourceType()==='media'||u.pathname.startsWith('/audio/'))return route.abort()
+      let path
+      try {path=asset(u.pathname)} catch {missing++;return route.abort()}
+      return route.fulfill({path})
+    })
+    const page=await context.newPage()
+    page.on('pageerror',()=>faults++)
+    page.setDefaultTimeout(90000)
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const rows=page.locator('#orders-troops .unitrow')
+    const lines=rows.locator(':scope > span:first-child')
+    const now=page.locator('.timebar .tlabel')
+    async function choose(menu,prefix){
+      const options=await menu.locator('option').allTextContents()
+      const index=options.findIndex(text=>text.startsWith(prefix))
+      assert(index>=0,'Missing choice '+prefix)
+      if(prefix.startsWith('Join '))await menu.press('j')
+      else{
+        await menu.press('Home')
+        for(let j=0;j<index;j++)await menu.press('ArrowDown')
+      }
+      assert((await menu.locator('option:checked').textContent()).startsWith(prefix))
+    }
+    const answer=button('Answer')
+    async function orders(waitForTurn=false){
+      for(let i=0;i<20;i++){
+        const expected=waitForTurn?now.filter({hasText:/after .*now/}):rows.first()
+        await expected.or(answer).first().waitFor({timeout:90000})
+        if(await expected.isVisible())return
+        const old=await answer.elementHandle()
+        await answer.click()
+        console.log(tag,'answered',i+1)
+        await old.waitForElementState('hidden')
+      }
+      throw Error('No orders')
+    }
+    const shot=async (locator,what)=>{
+      if(output && seed!==7 && from!=='Ashur')await locator.screenshot({path:resolve(output,tag+'-'+what+'.png')})
+    }
+    await page.goto(origin)
+    await page.getByRole('radio',{name:power==='Assyria'?/^The full game/:/^The first game/}).click()
+    await page.getByRole('radio',{name:/^Free/}).click()
+    step='seat'
+    await choose(page.getByLabel('Your seat'),'Play as '+power+' ')
+    await page.getByText('Customize the table',{exact:true}).click()
+    const seedField=page.getByLabel('Seed',{exact:true})
+    await seedField.press('Control+a')
+    await seedField.pressSequentially(String(seed))
+    assert.equal(await seedField.inputValue(),String(seed))
+    step='first season'
+    await button('Begin the age').click()
+    console.log(tag,'began')
+    await orders()
+    assert.match(await now.innerText(),/Start/)
+    const army=(name,count)=>name+' · '+count+' men'
+    const source=rows.filter({hasText:army(from,n)})
+    const target=rows.filter({hasText:army(to,m)})
+    step='select troops'
+    assert.equal(await source.count(),1)
+    assert.equal(await target.count(),1)
+    const stay=target.locator('select').first()
+    assert.equal(await stay.inputValue(),'hold')
+    const fields=source.locator('select')
+    await choose(fields.first(),'Join the troops next to it')
+    await choose(fields.nth(1),to)
+    assert.equal(await stay.inputValue(),'hold')
+    step='seal'
+    await button('Seal the orders for this season').click()
+    console.log(tag,'sealed')
+    await orders(true)
+    step='second season'
+    await orders()
+    const after=await lines.allInnerTexts()
+    console.log(tag,await now.innerText(),after.filter(s=>s.includes(from)||s.includes(to)))
+    await shot(page.locator('#orders-troops'),'troops')
+    step='receipt'
+    const inbox=button('Inbox')
+    const earlier=page.getByLabel('Earlier seasons')
+    const receipts=page.locator('.item').filter({hasText:/joined the troops there|already have an order|Fold failed|could not join/})
+    await inbox.click()
+    await earlier.waitFor()
+    const current=await receipts.count()
+    await earlier.check()
+    const text=await receipts.allInnerTexts()
+    console.log('Receipts current',current,'earlier included',text)
+    if(text.length===1)await shot(receipts,'inbox')
+    step='history back'
+    await button('One season back').press('Enter')
+    await now.filter({hasText:'Start'}).waitFor()
+    step='history forward'
+    const replay=button('Replay the seasons')
+    const forward=await replay.isVisible()?replay:button('One season on')
+    console.log(tag,'history via',await forward.getAttribute('aria-label'))
+    await forward.press('Enter')
+    await now.filter({hasText:/after .*now/}).waitFor()
+    step='history receipt'
+    if(!(await earlier.isVisible()))await inbox.click()
+    if(!(await earlier.isChecked()))await earlier.check()
+    assert.deepEqual(await receipts.allInnerTexts(),text)
+    const joined=after.some(s=>s.includes(army(to,n+m)))&&!after.some(s=>s.includes(from+' ·'))&&
+      text.length===1 && [from,to,'joined the troops there',String(n+m)].every(s=>text[0].includes(s))
+    console.log(tag,joined?'PASS':'FAIL','history matched')
+    if(!joined)failures++
+  }catch(error){
+    console.log(tag,'Incomplete at',step,error.name,error.message.split('\n')[0].slice(0,130))
+    incomplete++
+  }finally{await context.close()}
+}
+const chosen=process.argv.slice(3)
+const cases=runs.filter((_,i)=>!chosen.length||chosen.includes(String(i+1)))
+assert(cases.length)
+try{for(const run of cases){await play(...run);if(incomplete)break}} finally{await browser.close()}
+console.log({outside,faults,missing,failures,incomplete})
+process.exitCode=outside||faults||missing||incomplete?2:failures?1:0

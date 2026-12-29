@@ -1,0 +1,139 @@
+// A join must leave the receiving army free to act, lock the source once, and account for each outcome.
+import {
+  CURRENT_VERSION,Dict,GameStateSchema,OrderValidator,PowerValues,TurnEngine,TurnSubmissionSchema,
+  command,disband,fold,giftUnit,hold,inboxOf,move,newGame,newGameConfig,newHostReply,newTurnSubmission,
+  serialize,support,unitAt,newCourier,newPlannedOrder,newSleepState
+} from '@amarna/engine'
+import {GameRunner,GameLog,ScriptMind,TemplateNarrator} from '@amarna/game'
+import {isDeepStrictEqual as same} from 'node:util'
+import assert from 'node:assert/strict'
+
+const p='Assyria',q='Babylonia',a='ashur',n='nineveh',r='arbela',x='ekallate'
+const settings=newGameConfig({absent:PowerValues.filter(k=>k!==p && k!==q)})
+const board=()=>{
+  const s=newGame(1,settings), e=new TurnEngine(s)
+  e.beginTurn()
+  for(const place of [a,n,r])assert.equal(e.wordTo(p,place),0)
+  return {s,e}
+}
+const positions=s=>[a,n,r,x].map(at=>unitAt(s,at)?.men??0)
+const j=fold(n,a), h=hold(a), d=move(a,x), b=move(a,r), other=fold(r,a), rev=fold(a,n)
+const normal=[2000,1000,1000,0],joined=[3000,0,1000,0],both=[4000,0,0,0]
+const away=[0,1000,1000,2000],reverse=[0,3000,1000,0],chain=[0,1000,3000,0]
+const officer=s=>s.characters.find(c=>c.at===p && c.employer===p && c.duty==='None').id
+const grant=command(n,officer(board().s)), receive=command(a,grant.character)
+const every=xs=>xs.length<2?[xs]:xs.flatMap((x,i)=>every(xs.filter((_,k)=>k!==i)).map(ys=>[x,...ys]))
+let passed=0,failed=0
+const report=(name,ok,detail='')=>{
+  if(ok)passed++
+  else {failed++;console.log('FAIL',name,detail)}
+}
+const label=os=>os.map(o=>o.type+'@'+o.unit+(o.into?'>'+o.into:'')).join(',')
+function run(name,orders,expected,{reject=null,success=1,fail=0,proof=()=>true}={}){
+  const {s,e}=board()
+  const sub=newTurnSubmission({orders})
+  const given=new OrderValidator(s).validate(p,sub)
+  const done=e.resolve(new Dict([[p,sub]])).get(p)
+  const messages=inboxOf(s,p)
+  const titles=title=>messages.filter(i=>i.title===title)
+  const receipts=titles('Troops joined')
+  const positionsNow=positions(s)
+  const valid=v=>same(v.accepted,orders.filter(o=>o!==reject)) &&
+    same(v.rejected.map(k=>k.order),reject?[reject]:[])
+  const confirmed=reject===null||messages.some(i=>i.kind==='Rejected'&&i.body.includes(done.rejected[0]?.reason))
+  const ok=valid(given)&&valid(done)&&confirmed&&same(positionsNow,expected)&&receipts.length===success&&
+    titles('Fold failed').length===fail&&proof({s,e,titles,receipts})
+  report(name+' '+label(orders),ok,[positionsNow,done.rejected.map(k=>k.reason),receipts.length,titles('Fold failed').length])
+  return {s,e}
+}
+console.log('Save',CURRENT_VERSION)
+run('lone join',[j],joined)
+for(const orders of every([j,h]))run('hold',orders,joined)
+for(const orders of every([rev,hold(n)]))run('reverse',orders,reverse)
+for(const orders of every([j,h,other]))run('two inbound',orders,both,{
+  success:2,proof:({receipts})=>[3000,4000].every(k=>receipts.some(i=>i.body.includes(String(k))))
+})
+for(const orders of every([j,support(a,r)]))run('support',orders,joined,{
+  proof:({e})=>e._battle.outcomes.filter(o=>o.province===a && o.order==='support' && o.target===r && o.succeeded).length===1
+})
+for(const orders of every([j,d]))run('depart',orders,away,{
+  success:0,fail:1,proof:({titles})=>titles('Fold failed')[0].body.includes('none of yours stood there')
+})
+for(const orders of every([j,b]))run('blocked',orders,joined,{
+  proof:({s,e})=>e._battle.outcomes.some(o=>o.province===a&&o.order==='move'&&!o.succeeded)&&unitAt(s,a).march===r
+})
+for(const orders of every([j,d,move(r,a)]))run('replacement',orders,[2000,0,0,2000],{
+  proof:({s})=>unitAt(s,a).id===unitAt(board().s,r).id
+})
+for(const orders of every([j,disband(a)]))run('disband',orders,[0,0,1000,0],{
+  proof:({titles,receipts})=>titles('Disbanded').length===1&&receipts[0].body.includes('3000')
+})
+for(const orders of every([j,giftUnit(a,q)]))run('gift',orders,normal,{
+  success:0,fail:1,proof:({s,titles})=>unitAt(s,a).power===q&&titles('Troops given').length===1
+})
+for(const orders of every([j,grant]))run('grant source',orders,normal,{
+  success:0,fail:1,proof:({s,titles})=>unitAt(s,n).commander===grant.character&&titles('Fold failed')[0].body.includes('commander')
+})
+for(const orders of every([j,receive,h]))run('grant receiver',orders,joined,{
+  proof:({s})=>unitAt(s,a).commander===receive.character
+})
+for(const [title,otherOrder,alternate] of [
+  ['source Hold',hold(n),normal],['source Move',move(n,a),normal],
+  ['reciprocal',rev,reverse],['chain',fold(a,r),chain]
+]){
+  for(const orders of every([j,otherOrder])){
+    const first=orders[0]
+    run(title,orders,first===j?joined:alternate,{reject:orders[1],success:first.type==='fold'?1:0})
+  }
+}
+for(const orders of every([j,h,d])){
+  const moveFirst=orders.indexOf(d)<orders.indexOf(h)
+  run('receiver twice',orders,moveFirst?away:joined,{reject:moveFirst?h:d,success:moveFirst?0:1,fail:moveFirst?1:0})
+}
+for(const orders of every([j,h,fold(a,a)])){
+  const bad=orders.find(o=>o.unit===o.into)
+  run('invalid self',orders,joined,{reject:bad})
+}
+for(const via of [j,h]){
+  const {s,e}=board(), id=unitAt(s,via.unit).id
+  s.couriers.push(newCourier({power:p,plan:newPlannedOrder({unitId:id,order:via}),arrives:s.turn}))
+  s.sleep.set(p,newSleepState({scheduled:[newPlannedOrder({unitId:unitAt(s,a).id,turn:s.turn,order:d})]}))
+  const fresh=via===j?h:j
+  const v=e.resolve(new Dict([[p,newTurnSubmission({orders:[fresh]})]])).get(p)
+  report('courier '+via.type,same(v.accepted,[via,fresh])&&!v.rejected.length&&same(positions(s),joined)&&!s.couriers.length,positions(s))
+}
+// Isolate the transfer from subsequent food and pay. The chest is part of savings.
+for(const orders of every([j,other])){
+  const {s,e}=board(), fields=['men','food','savings','chest']
+  const units=[a,n,r].map(x=>unitAt(s,x))
+  for(const [i,u] of units.entries()){
+    u.food+=7*(i+1);u.savings+=11*(i+1);u.chest+=3*(i+1)
+  }
+  const sums=()=>fields.map(f=>s.units.filter(u=>u.power===p).reduce((sum,u)=>sum+u[f],0))
+  const before=sums()
+  for(const o of orders)e.foldUnit(p,o)
+  report('transfer '+label(orders),same(sums(),before)&&same(positions(s),both)&&
+    units.slice(1).every(u=>!s.armies.has(u.id)),[before,sums()])
+}
+// Separate observation. Check whether intermediary integer rounding survives the season.
+for(const orders of every([j,other])){
+  const {s,e}=board()
+  e.armyEntry(unitAt(s,n),p,3)
+  e.armyEntry(unitAt(s,r),p,5)
+  const king=at=>s.armies.get(unitAt(s,at).id).getOrDefault(p,0)
+  const starting=[a,n,r].map(king)
+  const v=e.resolve(new Dict([[p,newTurnSubmission({orders})]])).get(p)
+  console.log('Ledger observation',label(orders),starting,'to',king(a),'men',positions(s),'accepted',v.accepted.length)
+}
+const seat=orders=>({label:'Fixture',decide:async()=>newTurnSubmission({orders}),hostAudience:async()=>newHostReply()})
+for(const orders of [[h,j],[j,h],[h,j,other],[j,rev],[d,move(r,a),j]]){
+  const runner=new GameRunner(newGame(1,settings),new Dict([[p,seat(orders)],[q,seat([])]]),new ScriptMind(),new TemplateNarrator())
+  await runner.playTurn()
+  const log=GameLog.fromJsonl(runner.log.toJsonl())
+  const replay=GameRunner.forReplay(log)
+  await replay.playTurn()
+  report('strict replay '+label(orders),same(log.tryGet('t1/orders/Assyria',TurnSubmissionSchema).orders,orders)&&
+    serialize(GameStateSchema,runner.state)===serialize(GameStateSchema,replay.state))
+}
+console.log({passed,failed})
+if(failed)process.exitCode=1
