@@ -1,0 +1,321 @@
+// #1079. Check the two court selectors, validator and pre-record boundaries on a2a599f.
+import assert from "node:assert/strict"
+import {registerHooks} from "node:module"
+import {readFileSync} from "node:fs"
+import ts from "typescript"
+import {createElement} from "react"
+import {renderToStaticMarkup} from "react-dom/server"
+assert.equal(process.version,"v24.22.3")
+globalThis.fetch=()=>{throw Error("offline")}
+let message
+globalThis.Worker=class {postMessage(m){message=structuredClone(m)}}
+const gate=globalThis.scenarioProbe={list:false,form:false,validator:false,worker:false,runner:false}
+function outside(s,o){
+  if(o.type==="spy"&&WorldMap.full.exists(o.province)&&s.config.absent.includes(WorldMap.full.get(o.province).home))return true
+  return s.config.absent.includes(o.type==="dispatch"?o.to:o.type==="spy"?o.court:null)
+}
+function bad(s,x){
+  return x.orders.some(o=>outside(s,o)) || [...x.scheduled,...x.standing].some(r=>r.orders.some(o=>outside(s,o)))
+    || (x.caretaker!==null && bad(s,x.caretaker))
+}
+Object.assign(gate,{outside,bad})
+// Edit imports in memory only. Each switch starts off. Keep all unrelated targets untouched.
+const edits={
+  "/components/orders/use-orders.ts":[
+    ["const [f, setF]", "const courts=AllPowers.filter(p=>p!==me && !v.fallen.includes(p) && !state.config.absent.includes(p)); const [f, setF]"],
+    ["() => newForm(me)",'()=>{const form=newForm(me); if(scenarioProbe.form && !courts.includes(form.sendTo))form.sendTo=form.spyAt=courts[0]??"";return form}'],
+    ["const words =",'if(scenarioProbe.form && !courts.includes(f.sendTo))return; const words ='],
+    ["add(f.spyAt.",'if(scenarioProbe.form && (f.spyAt.startsWith("@")?scenarioProbe.outside(state,placeSpy(f.spyWho,null,f.spyAt.slice(1))):!courts.includes(f.spyAt)))return; add(f.spyAt.'],
+    ["return { draft, state","return { targets:scenarioProbe.list?courts:others, draft, state"]
+  ],
+  "/orders/EnvoysSection.tsx":[["{others.map","{c.targets.map"]],
+  "/orders/CourtSection.tsx":[["{others.map","{c.targets.map","<select value={f.spyAt}"]],
+  "/rules/validator.ts":[["const error = check(order);",
+    'const error=scenarioProbe.validator && scenarioProbe.outside(S,order)?"Outside scenario":check(order);']],
+  "/session/core.ts":[["seat.orders = null;",'if(scenarioProbe.worker && scenarioProbe.bad(this.runner.state,deserialize(TurnSubmissionSchema,m.json))){this.notice="Choose a court in this game.";return this.notify()} seat.orders = null;']],
+  "/game/src/runner.ts":[["this.log.record(key, schema, value, by);",
+    'if(scenarioProbe.runner && schema===TurnSubmissionSchema && scenarioProbe.bad(this.state,value))throw Error("Outside scenario"); this.log.record(key, schema, value, by);']]
+}
+registerHooks({load(url,ctx,next){
+  const stub=source=>({format:"module",source,shortCircuit:true})
+  if(url.endsWith("worker.ts?worker&url"))return stub('export default "./worker.ts"')
+  if(url.endsWith("/audio/player.ts"))return stub("export const player={play(){}}")
+  const key=Object.keys(edits).find(k=>url.endsWith(k))
+  if(!key&&!url.endsWith(".tsx"))return next(url,ctx)
+  let src=readFileSync(new URL(url),"utf8")
+  for(const [before,after,start=""] of edits[key]??[]){
+    const at=src.indexOf(start)
+    assert(at>=0 && src.indexOf(before,at)>=0,key)
+    src=src.slice(0,at)+src.slice(at).replace(before,after)
+  }
+  if(url.endsWith(".tsx"))return stub(ts.transpileModule(src,{fileName:url,compilerOptions:{
+    jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ESNext}}).outputText)
+  return {source:src,format:"module-typescript",shortCircuit:true}
+}})
+const E=await import("@amarna/engine")
+const {WorldMap,FirstGameAbsent,Views,TurnEngine,OrderValidator,newTurnSubmission,TurnSubmissionSchema,
+  serialize,dispatch,placeSpy,GameStateSchema}=E
+const {GameLog,GameRunner}=await import("@amarna/game")
+const {session}=await import("./src/web/src/session/client.ts")
+const {SessionCore}=await import("./src/web/src/session/core.ts")
+const {newSettings,usesModels}=await import("./src/web/src/session/settings.ts")
+const {OrderDraft}=await import("./src/web/src/ui/order-draft.ts")
+const {useOrders}=await import("./src/web/src/components/orders/use-orders.ts")
+const {EnvoysSection}=await import("./src/web/src/components/orders/EnvoysSection.tsx")
+const {CourtSection}=await import("./src/web/src/components/orders/CourtSection.tsx")
+const egypt="Egypt", bab="Babylonia", key="t1/orders/Egypt"
+const targets=(c,p)=>[dispatch(c,p,"Greetings",{gold:13}),placeSpy(c,p)]
+const submission=(...orders)=>newTurnSubmission({orders,stayAwake:true})
+function check(s,o,p=egypt){return new OrderValidator(s).validate(p,submission(o)).accepted.length===1}
+function form(s,p=egypt){
+  const v=Views.for(s,p), draft=new OrderDraft(v)
+  let c
+  renderToStaticMarkup(createElement(()=>{
+    c=useOrders(draft,s,()=>{},()=>{})
+    Object.assign(c.f,{envoy:c.ready[0].id,spyWho:c.ready[1].id,letter:"Greetings",clauses:[E.clause("wellWishes")]})
+    return null
+  }))
+  function choices(section,marker){
+    const html=renderToStaticMarkup(createElement(section,{c}))
+    const select=[...html.matchAll(/<select[^>]*>(.*?)<\/select>/gs)].find(m=>m[1].includes(marker))
+    assert(select,marker)
+    const opts=[...select[1].matchAll(/<option value="([^"]+)"([^>]*)>/g)]
+    if(section===CourtSection){
+      const places=opts.map(m=>m[1]).filter(x=>x.startsWith("@")).sort()
+      assert.deepEqual(places,WorldMap.default.landProvinces.map(x=>"@"+x.id).sort())
+    }
+    return {all:opts.map(m=>m[1]).filter(x=>!x.startsWith("@")),selected:opts.find(m=>m[2].includes("selected"))?.[1]}
+  }
+  const env=choices(EnvoysSection,'value="Mitanni"'), spy=choices(CourtSection,"to the court of ")
+  assert.deepEqual(env,spy)
+  return {c,env}
+}
+function built(c){
+  c.addDispatch();c.addSpy()
+  return c.draft.build().orders.filter(o=>o.type==="dispatch"||o.type==="spy").map(o=>o.to??o.court)
+}
+function mapCase(kind){
+  const first=kind==="first"
+  const s=E.newGame(1,first?E.firstGameConfig():null)
+  WorldMap.play(s.config.absent)
+  assert.deepEqual(E.AllPowers.filter(p=>WorldMap.default.isAbsent(p)),first?FirstGameAbsent:[])
+  const {c,env}=form(s)
+  const expected=c.v.travelTimes.map(t=>t.split(":")[0])
+  assert.deepEqual(env.all,gate.list?expected:E.AllPowers.filter(x=>x!==egypt))
+  const count=FirstGameAbsent.flatMap(p=>targets(c.f.envoy,p)).filter(o=>check(s,o)).length
+  assert.equal(count,first&&gate.validator?0:26)
+  assert(targets(c.f.envoy,"Hatti").every(o=>check(s,o)))
+  assert(targets(c.f.envoy,egypt).every(o=>!check(s,o)))
+  assert(check(s,placeSpy(c.f.spyWho,null,"akhetaten")))
+  const outer=[...WorldMap.default.outside]
+  assert.equal(outer.length,first?23:0)
+  assert(outer.every(x=>check(s,placeSpy(c.f.spyWho,null,x))===!gate.validator))
+  const local=form(s).c
+  local.f.spyAt="@akhetaten"
+  local.addSpy()
+  assert.equal(local.draft.other[0].province,"akhetaten")
+  const hidden=form(s).c
+  hidden.f.spyAt="@babylon"
+  hidden.addSpy()
+  assert.equal(hidden.draft.other.length,first&&gate.form?0:1)
+  assert.equal(env.selected,"Hatti")
+  assert.deepEqual(built(c),["Hatti","Hatti"])
+  const stale=form(s).c
+  stale.f.sendTo=stale.f.spyAt=bab
+  assert.deepEqual(built(stale),first&&gate.form?[]:[bab,bab])
+  if(!first&&gate.form){
+    const engine=new TurnEngine(s)
+    engine.dispatch(egypt,dispatch(c.f.envoy,bab,"Greetings",{gold:13}))
+    engine.placeSpy(egypt,placeSpy(c.f.spyWho,bab))
+    for(const id of [c.f.envoy,c.f.spyWho])assert(s.journeys.some(j=>j.characterId===id&&j.to===bab&&j.route.length>1))
+  }
+  console.log(kind,"courts",env.all.length,"of",expected.length,"accepted among 26",count)
+  return s
+}
+assert.equal(FirstGameAbsent.length,13)
+const first=mapCase("first")
+gate.list=true
+mapCase("full")
+mapCase("first")
+const e=new TurnEngine(first)
+e.fall("Hatti","Mitanni",true)
+const word=first.journeys.find(j=>j.to===egypt&&j.from==="Hatti"&&j.news==="KingdomFalls")
+assert(word&&word.arriveTurn>first.turn)
+function fallCheck(known){
+  const {c,env}=form(first)
+  assert.equal(c.v.fallen.includes("Hatti"),known)
+  assert.equal(env.all.includes("Hatti"),!known)
+  assert(targets(c.f.envoy,"Hatti").every(o=>check(first,o)===!known))
+  const orders=built(c)
+  console.log("fall known",known,"render selected",env.selected??"none","draft",orders)
+  if(known&&!gate.form)assert.equal(env.selected,undefined)
+  else assert.equal(env.selected,known?"Mitanni":"Hatti")
+  assert.deepEqual(orders,Array(2).fill(known&&gate.form?"Mitanni":"Hatti"))
+}
+fallCheck(false)
+gate.form=gate.validator=true
+fallCheck(false)
+gate.form=gate.validator=false
+first.turn=word.arriveTurn
+e.wordArrives(word)
+fallCheck(true)
+gate.form=gate.validator=true
+fallCheck(true)
+mapCase("full")
+mapCase("first")
+
+// Hatti's default is Egypt. Both are present in First game. Also exercise a synthetic map without Egypt.
+for(const omit of [false,true]){
+  const s=E.newGame(1,E.firstGameConfig({absent:[...FirstGameAbsent,...(omit?[egypt]:[])]}))
+  WorldMap.play(s.config.absent)
+  const {c,env}=form(s,"Hatti")
+  assert.equal(env.selected,omit?"Mitanni":egypt)
+  assert.deepEqual(built(c),Array(2).fill(env.selected))
+}
+// Test record ordering with the real client serializer and SessionCore. In-memory storage observes real saveLog writes.
+let writes=[]
+globalThis.indexedDB={open(){
+  const q={result:{transaction(){
+    const t={objectStore:()=>({put:({text})=>writes.push(text)})}
+    queueMicrotask(()=>t.oncomplete())
+    return t
+  }}}
+  queueMicrotask(()=>q.onsuccess())
+  return q
+}}
+const bytes=r=>serialize(GameStateSchema,r.state)
+const wire=x=>{message=null;session.submitOrders(egypt,x);assert.equal(message.type,"orders");return message}
+function sample(ids){
+  const [one,two,three]=ids
+  const good=dispatch(one,"Hatti","Greetings",{gold:17})
+  const to=p=>[dispatch(two,p,"Greetings",{gold:13}),placeSpy(three,p)]
+  return {good,to}
+}
+async function open(){
+  writes=[]
+  let live,accept
+  const core=new SessionCore(msg=>{
+    if(msg.live){live=msg.live;accept?.(live)}
+  })
+  const wait=pred=>new Promise(resolve=>{
+    const timer=setTimeout(()=>{throw Error("no worker update")},60000)
+    accept=m=>{if(m.error||pred(m)){clearTimeout(timer);accept=null;resolve(m)}}
+  })
+  const settings={...newSettings(),seed:1}
+  settings.leaders.Egypt="Human"
+  assert(!usesModels(settings))
+  const prompt=wait(m=>m.pending.some(p=>p.orders))
+  await core.handle({type:"start",settings,keys:{}})
+  assert.equal((await prompt).error,null)
+  await core.handle({type:"auto",on:false})
+  const r=core.runner
+  assert.equal(writes.length,1)
+  assert.equal(live.savedTurn,1)
+  assert.equal(r.log.header.version,96)
+  assert(!r.log.has(key))
+  const seat=core.humans.get(egypt)
+  const ids=seat.orders.view.court.filter(c=>c.ready).map(c=>c.id)
+  return {r,core,seat,ids,wait,live:()=>live,...sample(ids)}
+}
+async function seal(a,x){
+  const done=a.wait(m=>!m.busy&&m.savedTurn===2)
+  await a.core.handle(wire(x))
+  const live=await done
+  const logged=a.r.log.tryGet(key,TurnSubmissionSchema)
+  assert.equal(serialize(TurnSubmissionSchema,logged),serialize(TurnSubmissionSchema,x))
+  assert.equal(a.seat.orders,null)
+  assert.equal(writes.length,live.error?1:2)
+  return live
+}
+let normal
+Object.assign(gate,{list:false,form:false,validator:false})
+{
+  const a=await open(), ok=await seal(a,submission(a.good))
+  assert.equal(ok.error,null)
+  assert.equal(ok.turn,2)
+  normal={state:bytes(a.r),log:writes[1]}
+}
+for(const validator of [false,true]){
+  Object.assign(gate,{list:true,form:true,validator})
+  const a=await open()
+  const x=submission(a.good,...a.to(bab))
+  const m=await seal(a,x)
+  console.log(validator?"validator + UI":"UI only","logged",x.orders.map(o=>o.to??o.court),"turn",m.turn,"error",m.error)
+  assert.equal(m.turn,validator?2:1)
+  const spies=a.r.state.journeys.filter(j=>j.characterId===a.ids[2]&&j.kind==="SpyOutbound")
+  if(validator){
+    assert.equal(m.error,null)
+    assert(!spies.length&&!a.r.state.journeys.some(j=>j.characterId===a.ids[1]))
+    assert(a.r.state.trails.some(t=>t.from===egypt&&t.to==="Hatti"))
+    assert(bad(a.r.state,GameLog.fromJsonl(writes[1]).tryGet(key,TurnSubmissionSchema)))
+  }else{
+    assert.match(m.error,/No road from akhetaten to babylon/)
+    console.log("partial journeys",a.r.state.journeys.filter(j=>a.ids.slice(0,3).includes(j.characterId)).map(j=>[j.kind,j.to,j.route.length]))
+  }
+}
+
+// Stronger live boundary. Keep the original resolver for compatibility even on a continued game.
+Object.assign(gate,{worker:true,validator:false})
+{
+  const a=await open(), {core,r,seat}=a, pending=seat.orders
+  const before=bytes(r), prior=r.log.toJsonl(), snapshotCount=a.live().snapshots
+  const [envoy,spy]=a.to(bab)
+  const submissions=[
+    ...FirstGameAbsent.flatMap(p=>a.to(p).map(o=>submission(o))),
+    ...[...WorldMap.default.outside].map(x=>submission(placeSpy(a.ids[2],null,x))),
+    submission(a.good,envoy,spy),
+    newTurnSubmission({scheduled:[E.newScheduledOrders({turn:2,orders:[spy]})]}),
+    newTurnSubmission({standing:[E.newStandingRequest({province:"akhetaten",orders:[envoy]})]}),
+    newTurnSubmission({caretaker:submission(spy)})
+  ]
+  for(const x of submissions){
+    await core.handle(wire(x))
+    assert(seat.orders===pending&&a.live().pending[0].orders!==null)
+    assert(a.live().notice&&a.live().snapshots===snapshotCount)
+    assert.equal(r.log.has(key),false)
+  }
+  assert(bytes(r)===before&&r.log.toJsonl()===prior&&writes.length===1)
+  console.log("worker retained prompt and identical state, log and save count for",submissions.length,"refusals")
+  // A script or fallback can bypass the worker. Use an isolated log on the raw live producer path.
+  const test=new GameRunner(E.newGame(1,E.firstGameConfig()),r.seats,r.minds,r.narrator)
+  const raw=(p,x,fail=false)=>test.recorded(p,TurnSubmissionSchema,async()=>{
+    if(fail)throw Error("fixture")
+    return x
+  },fail?async()=>x:null,"Script")
+  await raw(key,submission(spy))
+  assert.equal(test.log.tryGet(key,TurnSubmissionSchema).orders[0].court,bab)
+  const recorded=test.log.toJsonl()
+  gate.runner=true
+  for(const [i,x] of submissions.entries()){
+    await assert.rejects(raw("t2/orders/Egypt",x,i===0),/Outside scenario/)
+    await assert.rejects(raw("t2/caretaker/Egypt",x),/Outside scenario/)
+  }
+  assert(test.log.toJsonl()===recorded)
+  assert.equal((await raw(key,submission(a.good))).orders[0].court,bab)
+  assert(test.log.toJsonl()===recorded)
+  console.log("worker alone bypassed by direct producer, live gate blocked new records, first key retained")
+  await core.handle({type:"clear"})
+  const m=await seal(a,submission(a.good))
+  assert.equal(m.turn,2)
+  assert.equal(m.error,null)
+  assert(bytes(r)===normal.state,"different control state")
+  assert(writes[1]===normal.log,"different control log")
+  const copy=GameLog.fromJsonl(normal.log)
+  assert.equal(copy.header.version,96)
+  const replay=GameRunner.forReplay(copy)
+  assert(await replay.playTurn())
+  assert(bytes(replay)===normal.state,"different replay state")
+  console.log("Hatti-only state and saved JSONL identical, v96 strict replay matched")
+}
+// Spy-only engine effect, isolated from the earlier dispatch exception.
+for(const province of [false,true]){
+  const s=E.newGame(1,E.firstGameConfig()), e=new TurnEngine(s)
+  const c=E.findCharacter(s,Views.for(s,egypt).court.find(c=>c.ready).id), sent=c.sent
+  const o=placeSpy(c.id,province?null:bab,province?"babylon":null)
+  assert([E.roads(bab,true),E.grant(bab,"passage"),...["envoy","spy"].map(what=>E.renew(c.id,10,6,5,{what,where:bab}))].every(o=>check(s,o)))
+  assert(check(s,o))
+  assert.throws(()=>e.placeSpy(egypt,o),/No road from akhetaten to babylon/)
+  assert(c.sent===sent+1&&c.duty==="SpyOutbound"&&c.at===null)
+  assert(s.journeys.some(j=>j.characterId===c.id&&j.to===(province?egypt:bab)&&!j.route.length))
+  console.log(province?"province":"court","spy changed duty, sent count and journey before route error")
+}
