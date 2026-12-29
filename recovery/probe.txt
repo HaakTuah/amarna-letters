@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { transformSync } from "esbuild";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AllPowers, Views, TurnEngine, newGame, newGameConfig, Dict, GameStateSchema, serialize, deserialize, buyNews, inboxOf, shortDate } from "@amarna/engine";
+globalThis.Worker = class {};
+globalThis.addEventListener = () => {};
+registerHooks({
+  load(url, ctx, next) {
+    const shim = source => ({ format: "module", shortCircuit: true, source });
+    if (/\.(jpg|png|webp|svg)$|\?worker&url$/u.test(url)) return shim('export default "";');
+    if (url.endsWith("/audio/AudioSwitches.tsx")) return shim("export const AudioSwitches = () => null;");
+    if (url.endsWith("/ui/use-session.ts")) return shim('export const useSession = () => globalThis.active;');
+    if (!url.endsWith(".tsx")) return next(url, ctx);
+    return shim(transformSync(readFileSync(new URL(url), "utf8"), { loader: "tsx", jsx: "automatic", format: "esm" }).code);
+  }
+});
+const { Session } = await import("./src/web/src/session/client.ts");
+const { Play } = await import("./src/web/src/pages/Play.tsx");
+const { frameFrom, toWire, fromWire } = await import("./src/web/src/session/frames.ts");
+const { seasonLayer } = await import("./src/web/src/map/seasons.ts");
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx");
+const { OrderDraft } = await import("./src/web/src/ui/order-draft.ts");
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx");
+const html = (c, props) => renderToStaticMarkup(createElement(c, props));
+const plain = h => h.replace(/<[^>]*>/gu, " ").replaceAll("&#x27;", "'").replace(/\s+/gu, " ").trim();
+const court = "Egypt", at = "sapinuwa", body = "The court met.";
+const bought = m => m.body.includes(body);
+const names = ["Shemu", "Akhet", "Peret", "Shemu", "Akhet", "Peret", "Shemu", "Akhet", "Peret"];
+const years = [1346,1346,1346,1346,1345,1345,1345,1344,1344];
+const expected = t => names[t] + ", " + years[t] + " BCE (turn " + t + ")";
+for (const away of [false, true]) {
+  const state = newGame(1, newGameConfig({ absent: AllPowers.filter(p => !["Egypt","Hatti","Babylonia"].includes(p)), catastropheChance: 0 }));
+  // Same remote holding both times. Only the king's position changes.
+  state.units = state.units.filter(u => u.province !== at);
+  state.owner.set(at, court);
+  if (away) state.kingAt.set(court, at);
+  const s = globalThis.active = new Session();
+  Object.assign(s.live, { hasRunner: true, humans: [court] });
+  const queued = away ? 6 : 5, due = away ? 8 : 5;
+  const readings = [];
+  for (let t = 1; t <= 8; t++) {
+    assert.equal(state.turn, t);
+    assert.equal(state.kingAt.tryGet(court), away ? at : undefined);
+    assert.equal(state.owner.get(at), court);
+    if (t === 5) assert.deepEqual(state.couriers.filter(c => c.power === court && c.plan.order.type === "buyNews").map(c => c.arrives), away ? [5] : []);
+    const prev = s.frames.at(-1) ?? null;
+    const f = fromWire(structuredClone(toWire(frameFrom(state, t - 1, prev), prev)), prev);
+    s.frames.push(f);
+    const json = serialize(GameStateSchema, state);
+    s.history.apply({ index: t-1, refs: Uint32Array.of(t), added: [[t, json]], replace: false });
+    s.state = deserialize(GameStateSchema, json);
+    s.live.turn = t;
+    const page = html(Play);
+    assert.equal(plain(page.match(/<div class="date".*?<\/div>/u)[0]), expected(t));
+    const panel = plain(page.split('<div class="season-panel">')[1].split('</aside>')[0]);
+    assert.equal(panel.includes(body), t === queued);
+    assert.equal(panel.includes("Word that reached you") && panel.includes(body), t === queued);
+    if (t === queued) {
+      assert(panel.startsWith(expected(t - 1)));
+      assert(panel.includes(expected(1)));
+      assert(!panel.includes(expected(due)));
+    }
+    const inbox = plain(html(InboxPanel, { state: s.displayed, power: court }));
+    const rows = inboxOf(s.displayed, court).filter(bought);
+    assert.deepEqual(rows.map(m => [m.turn, m.lag]), t < queued ? [] : [[due, away ? 2 : 0]]);
+    assert.deepEqual(f.news.filter(bought).map(m => m.turn), t === queued ? [due] : []);
+    if (t >= queued && t <= due) {
+      assert(inbox.includes(expected(due)) && inbox.includes(expected(1)) && inbox.includes(body));
+    }
+    if (t < queued) assert(!inbox.includes(body));
+    assert(!plain(html(InboxPanel,{state:s.displayed, power:"Hatti"})).includes(body));
+    const e = new TurnEngine(state);
+    e.beginTurn();
+    const seat = Views.for(state, court);
+    assert.equal(seat.inbox.some(bought), t === due);
+    readings.push([t, +seat.inbox.some(bought), +inbox.includes(body), +panel.includes(body)].join(""));
+    if (t === 8) break;
+    const orders = new Dict();
+    if (t === 4) {
+      const id = seat.known.find(c => c.status === "free" && c.where === "at your court" && c.askingPrice !== null).id;
+      state.characters.find(c => c.id === id).news.push({ court: "Hatti", turn: 1, lines: [body], price: 0, honest: true, landSeen: false });
+      const draft = new OrderDraft(Views.for(state, court));
+      const offer = plain(html(OrdersPanel, { draft, state }));
+      assert(offer.includes("Orders for " + expected(4)));
+      assert(offer.includes("Buy news of Hatti (turn 1, 1 report) for 4 shekels"));
+      assert(!offer.includes(body));
+      draft.other.push(buyNews(id,"Hatti"));
+      orders.set(court, draft.build());
+    }
+    e.resolve(orders);
+  }
+  console.log(away ? "away" : "home", "turn/seat/inbox/season", readings.join(" "));
+  while (s.shownIndex > 0) {
+    s.stepBack();
+    const i = s.shownIndex;
+    assert.equal(s.displayed.turn, i + 1);
+    const back = plain(html(InboxPanel, { state: s.displayed, power: court }));
+    assert.equal(back.includes(body), i + 1 >= queued && i + 1 <= due);
+    const page = html(Play);
+    const header = plain(page.match(/<div class="date".*?<\/div>/u)[0]);
+    const footer = plain(page.match(/<span class="tlabel.*?<\/span>/u)[0]);
+    const panel = plain(page.match(/<div class="season-panel"><h3>.*?<\/h3>/u)[0]);
+    const map = plain(seasonLayer(s.scene(i, s.viewer)));
+    assert.equal(header, "History " + expected(i));
+    assert.equal(footer, i ? "after " + names[i] + " " + years[i] + " BCE" : "Start");
+    assert.equal(panel, i ? expected(i) : "The opening positions");
+    assert(page.includes(i ? "Moves of " + shortDate(i, court) : "Opening positions"));
+    assert(map.includes(names[i+1].toUpperCase() + " · "));
+    if (!away && [0,1,3].includes(i)) console.log(header, "|", footer, "|", map);
+  }
+  for (const viewer of ["Babylonia",null]) {
+    s.live.humans = [];
+    s.viewAs = viewer;
+    const label = viewer ? "The third season" : "Season 0";
+    assert(plain(html(Play)).includes("History " + label + ", 1346 BCE (turn 0)"));
+    s.stepForward();
+    assert(plain(html(Play)).includes("History " + (viewer ? "The first season" : "Season 1") + ", 1346 BCE (turn 1)"));
+    s.showTurn(0);
+  }
+}
