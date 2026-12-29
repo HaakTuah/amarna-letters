@@ -1,0 +1,125 @@
+// Does a reported refusal change trust and the next tablet carrier? Run as module input at the repository root.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+registerHooks({ resolve(name, ctx, next) {
+  return next(name === "@amarna/engine" ? new URL("./src/engine/src/index.ts", import.meta.url).href : name, ctx);
+}});
+const E = await import("@amarna/engine");
+const { ScriptMind } = await import("./src/game/src/bots/script-mind.ts");
+const { Brain } = await import("./src/game/src/bots/brain.ts");
+const { Board } = await import("./src/game/src/bots/board.ts");
+const { letters } = await import("./src/game/src/bots/statecraft-letters.ts");
+const { newMindContext } = await import("./src/game/src/contracts.ts");
+const { report } = await import("./src/game/src/character-checks.ts");
+const { Home } = await import("./src/game/src/bots/envoy-words.ts");
+const { reliability } = await import("./src/game/src/bots/errands.ts");
+const { tongueScore } = await import("./src/game/src/bots/tongues.ts");
+
+// Fresh pair of courts. Put Egypt's counterpart in Memphis so the return road and a neighbouring court exist.
+async function deliver(host, turn, { offer = true, loyalty = 70, bought = false } = {}) {
+  const from = host === "Egypt" ? "Babylonia" : "Egypt";
+  const absent = E.PowerValues.filter(p => p !== from && p !== host);
+  const s = E.newGame(1, E.newGameConfig({ absent }));
+  const neighbour = host === "Egypt" ? from : host;
+  s.owner.set("memphis", neighbour);
+  s.court.set(neighbour, "memphis");
+  E.inboxOf(s, from).length = 0;
+  const [first, self] = s.characters.filter(c => c.at === from && c.employer === from && c.contract && c.duty === "None");
+  for (const c of [first, self]) {
+    c.traits = E.newTraits({ loyalty: 70, courage: 55, ambition: 40 });
+    for (const lang of ["Egyptian", "Akkadian", "Luwian"]) c.tongues.set(lang, 100);
+  }
+  self.traits.loyalty = loyalty;
+  s.turn = 2;
+  const engine = new E.TurnEngine(s);
+  const trail = E.newMessageTrail({ id: E.newId(s, "t"), turn: 1, audienceTurn: 2, from, to: host, envoyId: self.id, envoyName: self.name });
+  s.trails.push(trail);
+  const dispatch = E.newDispatch({ trailId: trail.id });
+  const a = E.newPendingAudience({ id: E.newId(s, "a"), from, host, envoyId: self.id, dispatch });
+  s.audiences.push(a);
+  const round = E.newAudienceRound({
+    host: E.newHostReply({ jobOffer: offer ? 10 : 0, bribe: bought ? 40 : 0 }),
+    envoy: E.newEnvoyReaction({ acceptJob: false, acceptBribe: bought }),
+  });
+  engine.applyAudience(E.newAudienceRecord({ audienceId: a.id, rounds: [round] }));
+  assert.equal(trail.outcomes.includes("declined an offer of service from " + E.powerName(host)), offer);
+
+  // Skip travel. Let the engine create the report request and deliver the script's answer.
+  s.turn = turn;
+  const home = s.journeys.pop();
+  assert.equal(home.characterId, self.id);
+  assert.equal(home.kind, "EnvoyHomebound");
+  engine.envoyArrivesHome(home);
+  const request = E.single(engine.mindRequests);
+  assert.equal(request.task, "EnvoyReport");
+  const ctx = newMindContext({ request, self, turn, seed: s.seed, trail: engine.trail(request.trailId) });
+  const reply = await new ScriptMind().write(ctx);
+  engine.fulfil(request, reply);
+  const view = E.Views.for(s, from);
+  const item = E.single(view.inbox, i => i.kind === "EnvoyReport");
+  assert.equal(item.subject, self.id);
+  assert.equal(item.body, reply.text);
+  const tells = offer && loyalty >= 50 && !bought;
+  assert.equal(report(ctx, reply.text).includes("hid-offer"), offer && !tells);
+  const form = Home.refusedPost.findIndex(f => item.body.includes(f.replace("{L}", E.land(host))));
+  assert.equal(form >= 0, tells);
+
+  function read(v) {
+    const brain = new Brain(from, 1);
+    brain.learn(v, new Board(v));
+    const effects = [brain.rel.get(host).trust, [...brain.provenLoyal]];
+    if (host === "Babylonia" || host === "Seha") {
+      const rank = c => [reliability(c), tongueScore(c, host, from)];
+      const candidates = [first, self].map(c => E.single(v.court, x => x.id === c.id && x.ready));
+      assert.deepEqual(rank(candidates[0]), rank(candidates[1]));
+      const orders = [];
+      letters(new Board(v, brain.remembered(v), brain.treasury), brain, orders, new E.HSet(), E.Rng.for(1, turn, "test", "letters"));
+      effects.push(E.single(orders, d => d.type === "dispatch" && d.to === host && d.proposal !== null).envoy);
+    }
+    return effects;
+  }
+  const effects = read(view);
+  if (host === "Babylonia" && tells) {
+    // A counterfactual copy of the delivered view, changing one word. Leave the real reply and inbox alone.
+    const body = item.body.replace("I refused it", "I declined it");
+    assert.notEqual(body, item.body);
+    assert.equal(report(ctx, body).includes("hid-offer"), false);
+    assert.deepEqual(read({ ...view, inbox: view.inbox.map(x => x === item ? { ...x, body } : x) }), [0, [], first.id]);
+  }
+  return { form, effects, reporter: self.id, text: item.body };
+}
+
+for (const turn of [4, 5]) {
+  for (const options of [{}, { loyalty: 49 }, { bought: true }]) {
+    const noPost = await deliver("Babylonia", turn, { ...options, offer: false });
+    assert.deepEqual(noPost.effects, [options.bought ? 0.02 : 0, [], "c1"]);
+    if (options.bought || options.loyalty) {
+      const withheld = await deliver("Babylonia", turn, options);
+      assert.deepEqual(withheld, noPost);
+    }
+  }
+  const threshold = await deliver("Babylonia", turn, { loyalty: 50 });
+  assert.deepEqual(threshold.effects, [-0.05, ["c2"], "c2"]);
+  assert.deepEqual((await deliver("Seha", turn, { offer: false })).effects, [0, [], "c1"]);
+}
+console.log("Ordinary, withheld, loyalty threshold and changed-word controls passed.");
+
+const misses = [];
+let total = 0;
+for (const host of E.PowerValues) {
+  const forms = new Set();
+  for (const turn of [4, 5]) {
+    const { form, effects, reporter, text } = await deliver(host, turn);
+    forms.add(form);
+    total++;
+    if (host === "Babylonia") assert.deepEqual(effects, [-0.05, ["c2"], "c2"]);
+    const [trust, loyal, carrier] = effects;
+    if (trust !== -0.05 || loyal.length !== 1 || loyal[0] !== reporter || (carrier && carrier !== reporter)) {
+      misses.push({ host, turn, text, trust, loyal, carrier });
+    }
+  }
+  assert.equal(forms.size, Home.refusedPost.length);
+}
+console.log(E.PowerValues.length, "lands,", total, "reports,", total - misses.length, "recognized");
+for (const miss of misses) console.log(JSON.stringify(miss));
+if (misses.length) process.exitCode = 1;
