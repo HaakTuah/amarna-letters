@@ -21,6 +21,15 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
   const [end, setEnd] = useState(true);
   // A tablet of our own for an envoy that carries his king's seal (item 9).
   const [counter, setCounter] = useState<Clause[]>([]);
+  const sender = powerName(a.from);
+  const sealProposal = a.proposal !== null && !a.proposalSealed && seal;
+  const offer = a.sealCarried && counter.length > 0;
+  const hasTablets = a.proposal !== null || a.sealCarried;
+  const incoming = a.proposalSealed
+    ? `You chose to seal ${sender}’s tablet earlier.`
+    : sealProposal
+      ? `You choose to seal ${sender}’s whole tablet.`
+      : `No seal of yours on ${sender}’s tablet this round.`;
 
   const answer = (): void =>
     onAnswer(
@@ -31,18 +40,18 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
         bribeAsk: structured ? "" : bribeAsk.trim(),
         bribeClauses: structured ? bribeNews : [],
         jobOffer: Math.max(0, job),
-        sealProposal: seal,
+        sealProposal,
         detain,
         goldBack: Math.max(0, goldBack),
         goldBackPurity: Math.min(Math.max(goldPurity, 10), 100),
         end: end || detain,
-        counter: a.sealCarried && counter.length > 0 ? newTabletProposal({ clauses: [...counter] }) : null,
+        counter: offer ? newTabletProposal({ clauses: [...counter] }) : null,
       }),
     );
 
   return (
     <>
-      <h3>An envoy of {powerName(a.from)} before your throne</h3>
+      <h3>An envoy of {sender} before your throne</h3>
       <p className="muted">
         Round {a.round} of {a.maxRounds} · {nameFrom(a.envoy)} {a.envoy.knownFacts.length > 0 ? "· " + a.envoy.knownFacts.join(" ") : ""}
       </p>
@@ -78,7 +87,7 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
           <p style={{ marginTop: ".5rem" }}>
             <small className="muted">You said:</small> {x.host}
           </p>
-          <div className="speech">{x.envoy}</div>
+          <div className="speech"><small>{a.envoy.name} replied:</small> {x.envoy}</div>
         </div>
       ))}
 
@@ -93,13 +102,23 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
       )}
       {a.proposal !== null && (
         <>
-          <h4>A tablet for you to seal</h4>
+          <h4>The tablet from {sender}</h4>
           <div className="tablet">{a.proposal.text}</div>
           <small>
             Already sealed by {a.proposal.seals.map(powerName).join(", ")}
             {a.proposal.allianceOath ? " · a sworn alliance" : ""}
             {a.proposal.vassal ? ` · a vassal treaty: ${powerName(a.proposal.vassal)} the vassal` : ""}.
           </small>
+          <div className="notice">
+            {a.proposalSealed ? (
+              <strong>You chose to seal this whole tablet in an earlier round.</strong>
+            ) : (
+              <label style={{ minHeight: "44px" }}>
+                <input type="checkbox" checked={sealProposal} onChange={(e) => setSeal(e.target.checked)} /> Seal {sender}’s whole tablet
+              </label>
+            )}
+            <div>{!a.proposalSealed && "If checked, your choice to seal stands once you answer. "}Sealing takes place when the audience ends.</div>
+          </div>
         </>
       )}
       {a.copiesShown.map((t) => (
@@ -114,7 +133,7 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
       ))}
       {a.sealCarried && (
         <p className="notice">
-          {a.envoy.name} carries the seal of {powerName(a.from)}: he may seal a tablet of yours in his king's name, which binds his king unless the king repudiates it as beyond his authority.
+          {a.envoy.name} carries the seal of {sender}. His king may repudiate a tablet the envoy seals by claiming he exceeded his authority.
         </p>
       )}
       {a.credentials !== null && (
@@ -138,26 +157,20 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
       )}
 
       <div className="section">
-        <h4>Your answer</h4>
+        <h4>Your spoken answer</h4>
         {!structured && (
           <textarea maxLength={1500} value={speech} onChange={(e) => setSpeech(e.target.value)} placeholder="Speak to the envoy; they will carry it home (in their own words)." />
         )}
-        <small className="muted">
-          {structured ? "Answer clause by clause: accept, refuse or offer something else for what the letter sets out." : "Your answer's clauses (kings who read only clauses read these):"}
-        </small>
+        <div>
+          {structured ? "Choose a reply" : "For kings who read only clauses, choose a reply"}, then press <strong>Add clause</strong> to include it.
+          {" "}Spoken words alone seal nothing.
+        </div>
         <ClauseEditor clauses={clauses} onChange={setClauses} from={a.host} to={a.from} turn={a.turn} />
         {a.sealCarried && (
-          <>
-            <small className="muted">A tablet of your own for {a.envoy.name} to seal in his king's name (optional), from you to {powerName(a.from)}:</small>
+          <div className="section">
+            <h4>A tablet of your own (optional)</h4>
+            Add clauses here to offer a separate tablet. {a.envoy.name} decides whether to seal it for {sender}.
             <ClauseEditor clauses={counter} onChange={setCounter} from={a.host} to={a.from} turn={a.turn} />
-          </>
-        )}
-        {/* The seal on a line of its own, and each amount with its unit, so no field reads as part of the next one's label. */}
-        {a.proposal !== null && (
-          <div className="row" style={{ marginTop: ".4rem" }}>
-            <label>
-              <input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> Seal the tablet
-            </label>
           </div>
         )}
         <div className="row" style={{ marginTop: ".4rem" }}>
@@ -196,7 +209,14 @@ export function AudiencePanel({ a, court, structured, onAnswer }: { a: AudienceV
         <p className="muted">
           <small>Treasury: {shekels(court.gold)}. Gifts and gold sent back are paid at once; service the envoy accepts is paid three seasons ahead at once, as far as the treasury goes.</small>
         </p>
-        <button className="primary" onClick={answer}>
+        {hasTablets && (
+          <div className="notice" role="status" id="answer-tablets">
+            {structured && <div>{clauses.length ? `Spoken clauses: ${clauses.length}.` : "No spoken reply."}</div>}
+            {a.proposal !== null && <div>{incoming}</div>}
+            {a.sealCarried && <div>{offer ? `You offer your tablet to ${a.envoy.name}.` : "No tablet of your own this round."}</div>}
+          </div>
+        )}
+        <button className="primary" aria-describedby={hasTablets ? "answer-tablets" : undefined} onClick={answer}>
           Answer
         </button>
         {court.answers.length === 0 && (

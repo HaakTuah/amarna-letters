@@ -49,6 +49,9 @@ report brings no holders.
   keeps a copy, the envoy brings its king his, and what it grants takes effect at once. Without the seal the trail notes
   the tablet offered. `asHeard`, what the envoy hears of the host's reply, now carries the host's clauses (item 8 dropped
   them, so a script envoy never heard a call for an oath in clauses: fixed) and the counter.
+- **Answering on screen**: spoken clauses, the host's seal on the whole incoming tablet and an offer of the host's own
+  tablet are independent. `AudiencePanel` shows the seal choice beside the original and summarises the reply at Answer.
+  In later rounds `proposalSealed` shows the host's earlier choice, pending the end of the audience, without asking again.
 - **Seen by whom**: `TabletView.byHand`, `byHandOf` for every holder of a copy; `repudiatedTurn` for the envoy's king, and
   for the other king once word of it comes (`repudiationKnown`, bug #609), never for a third court; `within` only for the
   envoy's king, and for the host if it read the credentials.
