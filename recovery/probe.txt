@@ -1,0 +1,93 @@
+Reading place • 29 December 2026
+
+Inputs taken from firstcourt and phonecourt. Local unedited viewport PNGs from
+Chromium 158.0.8127.18, default motion. The first game, Free, Egypt, awake.
+
+Desktop 514394. Take the treasury advice. Click Akhetaten's army twice to hold.
+Seal at the bottom. Wait for Audience! Pause, scroll up, visit Season and
+return. In a fresh repeat leave playback alone and scroll up only after the
+round trip. Phone 10103. Take unanimous advice, order Waset to Akhetaten,
+enlarge the panel, Pause while orders wait, seal at bottom. Swipe down twice,
+show map, tap the bounce, inspect and close card, +1, enlarge panel.
+
+Read-only pixel check
+
+For each pair decode RGB, then count rows exactly equal over x in [x0,x1)
+between the first PNG at y and the second at y+d. Choose the most matches
+for integer d from 0 through height minus y1. y is in [y0,y1). These are
+image translations. No DOM scroll coordinate is inferred directly.
+
+Desktop x 870..1266
+PNG pair                        y0  y1    d     matching rows
+24-after      43-report         83 798    0     715/715
+24-after      46-return         83 670    0     587/587
+24-after      29-season        120 635  136     510/515
+26-rest       27-pause          83 798    0     697/715
+27-pause      28-audience       83 655  136     572/572
+28-audience   30-return         83 798    0     715/715
+44-unprompted 47-back           83 798    0     715/715
+47-back       48-reveal         83 655  136     572/572
+
+Phone x 14..375
+62-down       63-seal-4        147 787    0     640/640
+63-seal       64-top           116 396  392     280/280
+64-top        66-map           116 460  326     269/344
+75-audience   74-next          116 460  326     278/344
+
+The last two pairs compare enlarged with compact. The tab bar moves down
+too. The 326 px shift includes layout. 63-seal-4 still shows orders.
+
+Source under src/web/src
+
+• styles/app.css 265–270,302–368 and pages/Play.tsx 429,632–752.
+  The viewport grid clips overflow. The side flex column keeps tabs,
+  notices and the optional SeasonBrief outside the scrolling body.
+  styles/brief.css 3 caps the brief at 40% with its own overflow.
+  ui/side-scroll.ts 9–15 sends a vertical wheel over overflowing tabs
+  sideways. The handle or a second tap on the active tab toggles sheet
+  state. Desktop and short landscape layouts hide the handle.
+• pages/Play.tsx 196–237,239–289,810–911. Simulate progress or leaving
+  play removes the panel. In ordinary play an expired Orders tab falls
+  back to Season when no prompt remains. The keys are power and turn,
+  or audience ID and round. A valid manually chosen tab stays until
+  changed or a new prompt selects its own. OrdersPanel.tsx 133–160
+  places Seal after other orders and notes. SeasonPanel.tsx 60–125
+  dates the report by scene index, before moves and destroyed units.
+  session/ledger.ts keeps up to five closing lines. The Season tab
+  reads the shown frame without stepping back. The slider and Now
+  change historyTurn and can hide and restore pending prompts.
+• pages/Play.tsx 321–390. A brief with a section explicitly scrolls
+  that section into view after switching tabs and collapsing the sheet.
+  ui/brief.ts 31–35 maps Troops, Court and Treasury to sections. News
+  opens Inbox without a target. ui/router.ts 17–20 scrolls the window
+  on navigation. SearchPanel.tsx 64 requests focus. Season move rows
+  have click handlers on list items with no tab stop.
+• components/GameMap.tsx 18–44,85–103,139–154 keeps camera position by
+  game and viewer. styles/map.css 256–266 gives cards separate overflow.
+  map/svg-renderer.ts 581–604 skips map motion under reduced motion.
+  session/client.ts 303–326 still schedules the season timeline.
+• session/core.ts 153–178,463–484,511–548,624–643 and session/client.ts
+  256–274,405–423,483–506,585–608. Seal resolves the outstanding step.
+  Updates may coalesce. Auto waits on PageGate for the awake seat before
+  the next turn. Pause switches auto off and can hold an active playout.
+  The current request remains answerable. Busy can disable Play and +1.
+  +1 can also release a held playout or step through history.
+
+Tiny controls with Node 24.22.3 and locked React, no browser
+
+Call actionOf in ui/keys.ts with each unmodified key code below and
+a target whose closest matches its tag. Defaults, no saved bindings.
+A dash means no dispatched shortcut. useKeys prevents default for a
+handled shortcut. F1 opens the waiting prompt first and drops the sheet.
+A pending order can be sealed from neutral focus even on another tab.
+
+target                 Enter       Space    ArrowDown  F1
+div                    endSeason   pause    panDown    winSeat
+button or summary      -           pause    panDown    winSeat
+input, textarea, select -          -        -          -
+
+On a fresh session/page-gate.ts PageGate, ready(2,false) returned false
+after told(0) and true after told(1). These controls establish dispatch
+selection and readiness only. No focus movement or elapsed time measured.
+
+_Generated by [Codex](https://openai.com/codex/)_
