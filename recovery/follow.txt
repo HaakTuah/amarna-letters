@@ -1,0 +1,169 @@
+// #1079. Characterization only. Run from the repository root as shown in README.md.
+// Resolve local workspaces here and use a lock-identical dependency directory for third parties.
+import {registerHooks,createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {strict as assert} from 'node:assert';
+const req = createRequire(pathToFileURL((process.argv[2] ?? '.')+'/package.json'));
+const ts = req('typescript');
+const {renderToStaticMarkup: render} = req('react-dom/server');
+const {Children,createElement:h} = req('react');
+const packageURL = pathToFileURL((process.argv[2] ?? '.')+'/package.json').href;
+registerHooks({
+  resolve(spec,ctx,next) {
+    if(spec.endsWith('?worker&url')) return {url:'data:text/javascript,export default "./worker.ts"',shortCircuit:true};
+    if(spec.startsWith('@amarna/')) return next(pathToFileURL('src/'+spec.slice(8)+'/src/index.ts').href,ctx);
+    if(/^[a-z@]/.test(spec) && /\.tsx?$/.test(ctx.parentURL)) return next(spec,{...ctx,parentURL:packageURL});
+    return next(spec,ctx);
+  },
+  load(url,ctx,next) {
+    if(url.endsWith('.jpg')) return {format:'module',shortCircuit:true,source:'export default '+JSON.stringify(url)};
+    if(!url.endsWith('.tsx')) return next(url,ctx);
+    const {outputText} = ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext}});
+    return {format:'module',shortCircuit:true,source:outputText};
+  }
+});
+const {newGame,newGameConfig,TurnEngine,Dict,Views,serialize,GameStateSchema,newFact,check,newTurnSubmission,alive,ownedBy} = await import('@amarna/engine');
+const {frameFrom} = await import('./src/web/src/session/frames.ts');
+const {pathOf,traceOf} = await import('./src/web/src/map/scene.ts');
+const {buildLifeRecord} = await import('./src/web/src/session/life-record.ts');
+const {PeoplePanel} = await import('./src/web/src/components/PeoplePanel.tsx');
+const {FollowPanel} = await import('./src/web/src/components/FollowPanel.tsx');
+const {roads} = await import('./src/web/src/map/ways.ts');
+// No worker, client service, storage or app startup. Supply frames and snapshot deltas in memory.
+globalThis.Worker=class {};
+const {Session} = await import('./src/web/src/session/client.ts');
+
+const H='Hatti', alias='Amenmose';
+const stranger=x=>x.status==='Free'&&x.at!==H&&!x.met.includes(H)&&!x.reputation.has(H);
+// Narrow the opening to Hatti and the selected person’s host before any turn runs.
+function world(fiction){
+  const s=newGame(6,newGameConfig({catastropheChance:0}));
+  const c=s.characters.find(x=>stranger(x)&&(!fiction||!x.attested));
+  const keep=[H,c.at];
+  for (const p of alive(s)) if (!keep.includes(p)) {
+    for(const id of ownedBy(s,p)){
+      s.owner.set(id,null);
+      s.ownerLog.push({province:id,turn:0,owner:null});
+    }
+    s.eliminated.push(p);
+  }
+  s.units=s.units.filter(x=>keep.includes(x.power));
+  s.characters=s.characters.filter(x=>x===c || keep.includes(x.employer));
+  s.governors=s.governors.filter(g=>s.characters.some(x=>x.id===g.character));
+  s.tablets=s.tablets.filter(t=>keep.includes(t.proposedBy)&&keep.includes(t.partner));
+  s.copies=s.copies.filter(t=>s.tablets.some(x=>x.id===t.tabletId));
+  return {s,c};
+}
+function begin(s){const e=new TurnEngine(s); e.beginTurn(); return e;}
+
+function flat(node){return Children.toArray(node?.props?.children).flatMap(child=>[child,...flat(child)]);}
+const text=html=>html.replace(/<[^>]+>/g,' ').replaceAll('&#x27;',"'").replace(/\s+/g,' ').trim();
+function card(s,id,viewer=H) {
+  let chosen;
+  const people=PeoplePanel({state:s,viewer,onPerson:k=>chosen=k,onHistory:()=>{}});
+  const list=flat(people);
+  const el=list.find(x=>x.key!=null&&String(x.key).endsWith('$'+id));
+  if(!el)return null;
+  if(viewer!==null) {
+    const heading=list.findIndex(x=>x.type==='h3'&&text(render(x)).includes('Others you know of'));
+    assert.ok(heading>=0&&heading<list.indexOf(el));
+    assert.equal(el.props.c.id,id);
+  }
+  const item=viewer===null?el:el.type(el.props);
+  flat(item).find(x=>x.type==='button'&&x.props.children==='Follow').props.onClick();
+  assert.equal(chosen,id);
+  return {chosen,body:text(render(item))};
+}
+function follow(client,id,viewer=H){
+  const {frames,displayed:s,shownIndex:i}=client;
+  assert.equal(i,s.turn-1);
+  const r=buildLifeRecord(frames,k=>client.scene(k,viewer),i,s,viewer,id);
+  const html=render(h(FollowPanel,{record:r,viewer,onProvince:()=>{},onClose:()=>{}}));
+  const path=pathOf(frames,i,viewer,id);
+  const n=traceOf(path).length;
+  const svg=roads({scene:client.scene(i,viewer),followPath:path,followId:id});
+  assert.equal(svg.includes('class="follow-path"'),viewer===null);
+  assert.equal(svg.includes('class="trace-now"'),viewer===null);
+  if(viewer===null)assert.equal(n,1);
+  else assert.equal(n,0);
+  const sub=r.sections.map(x=>[x.title,x.entries.length]);
+  const title=text(html.match(/<h3>(.*?)<\/h3>/s)[1]);
+  assert.equal(r.id,id);
+  for(const section of r.sections)for(const entry of section.entries)assert.ok(text(html).includes(entry.text.replace(/\s+/g,' ').trim()));
+  console.log(id,i,viewer??'spectator',title,JSON.stringify(sub),path.length,n);
+  return {r,body:text(html),path,title};
+}
+
+for (const fiction of [true,false]){
+ const {s,c}=world(fiction), client=new Session();
+ client.live={...client.live,hasRunner:true,humans:[H]};
+ const snap=()=>{
+   const index=client.frames.length;
+   assert.equal(s.ended,false);
+   client.frames.push(frameFrom(s,index,client.frames.at(-1)??null));
+   client.history.apply({index,added:[[index,serialize(GameStateSchema,s)]],refs:Uint32Array.of(index),replace:false});
+   client.state=s;
+ };
+ snap();
+ const e=begin(s);e.declare(c,H,alias,null);c.pitches.set(H,'I am Amenmose.');
+ e.resolve(new Dict()); snap();
+ const a=card(client.displayed,c.id);
+ const id=a.chosen, real=c.name+' of '+c.origin;
+ const seen=()=>Views.for(client.displayed,H).known.find(x=>x.id===id);
+ assert.equal(id,fiction?'c69':'c23');
+ assert.equal(c.attested,!fiction);
+ assert.deepEqual([seen().name,seen().origin,seen().knownFacts,c.declared[0].exposed],[alias,'',[],null]);
+ assert.ok(a.body.startsWith('Amenmose free Follow')&&a.body.includes('I am Amenmose.'));
+ assert.ok(!a.body.includes(c.name)&&!a.body.includes(c.origin));
+ console.log(id,'card',a.body.slice(0,21));
+ const before=follow(client,id);
+ assert.equal(before.title,real);
+ assert.deepEqual([before.r.sections,before.path],[[],[]]);
+ client.stepBack();
+ assert.equal(client.shownIndex,0);
+ assert.equal(seen(),undefined);
+ assert.equal(card(client.displayed,id),null);
+ const back=follow(client,id);
+ assert.deepEqual([back.r.known,back.r.sections,back.path],[false,[],[]]);
+ assert.equal(back.title,c.name);
+ assert.ok(back.body.includes('Hatti knows nothing of '+c.name+' at this season.'));
+ assert.equal(back.r.subtitle,'of '+c.origin);
+ assert.ok(!back.body.includes(c.origin));
+ client.stepForward();
+ assert.equal(follow(client,id).body,before.body);
+ assert.ok(card(s,id,null).body.includes(real));
+ const god=follow(client,id,null);
+ assert.equal(god.title,real+', '+c.calling);
+ assert.equal(god.path.length,2);
+ assert.ok(god.r.sections.some(x=>x.title==='Hidden traits and facts'));
+
+ if(fiction){
+   // Change only the known facts under the declared name, then restore the fixture.
+   const line='Born in Kush.';
+   c.facts.push(newFact({id:'fixture',text:line,tag:'origin',secrecy:'Hidden',knownBy:[H],alias}));
+   assert.deepEqual([seen().name,seen().origin,seen().knownFacts],[alias,'',[line]]);
+   assert.ok(card(s,id).body.includes('Known: '+line));
+   const known=follow(client,id);
+   assert.equal(known.title,real);
+   assert.deepEqual(known.r.sections.flatMap(x=>x.entries.map(y=>y.text)),[line]);
+   c.facts.pop();
+ }
+ s.treasuries.get(H).gold=10000;
+ for(let i=0;i<6&&c.declared[0].exposed===null;i++){
+    begin(s).resolve(new Dict([[H,newTurnSubmission({orders:[check(id,150)]})]]));
+    snap();
+ }
+ assert.notEqual(c.declared[0].exposed,null);
+ assert.deepEqual([seen().name,seen().origin],[c.name,c.origin]);
+ assert.ok(card(s,id).body.startsWith(real));
+ const after=follow(client,id);
+ assert.equal(after.title,real);
+ assert.ok(after.body.includes('Posed as Amenmose at the court of Hatti.'));
+ assert.deepEqual(after.path,[]);
+ console.log(id,'exposed',c.declared[0].exposed,'snapshot',client.shownIndex);
+ client.showTurn(1);
+ assert.equal(follow(client,id).body,before.body);
+}
+
+// Generated by [Codex](https://openai.com/codex/)
