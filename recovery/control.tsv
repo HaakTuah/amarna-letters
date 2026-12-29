@@ -1,0 +1,8 @@
+full_name	initial	outcome	control_ms	limit_ms
+starts fresh verification at readiness and later pushes, keeping previews and close apart from main	passed	passed	62	120000
+selects the required checks for [ 'docs/notes.md', …(1) ]	failed	passed	187	120000
+selects the required checks for [ 'core/scripts/parse-yaml.mjs' ]	failed	passed	195	120000
+selects the required checks for [ 'core/.packages/package-lock.json' ]	failed	passed	148	120000
+selects the required checks for [ …(3) ]	failed	passed	156	120000
+selects the required checks for [ …(2) ]	failed	passed	147	120000
+requires exactly the selected work, including the actual browser step for app changes	passed	passed	54	120000
