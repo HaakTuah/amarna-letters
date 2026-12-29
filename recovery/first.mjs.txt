@@ -1,0 +1,194 @@
+import {chromium} from "playwright"
+import {resolve,sep} from "node:path"
+import {SessionCore} from "./src/web/src/session/core.ts"
+import {usesModels} from "./src/web/src/session/settings.ts"
+import {GameStateSchema,serialize,Views,alive,inboxOf} from "@amarna/engine"
+import assert from "node:assert/strict"
+const dist=resolve("src/web/dist"), origin="https://first.invalid"
+const browser=await chromium.launch({args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND"]})
+let outside=0, faults=0
+// Feed the original local build to Chromium. Observe submissions and worker updates without editing either.
+async function run(){
+ const p=await browser.newPage({serviceWorkers:'block'})
+ p.on('pageerror',()=>faults++)
+ const c=p.context()
+ p.setDefaultTimeout(180000)
+ await c.routeWebSocket("**/*",ws=>{outside++;ws.close()})
+ await c.route("**/*",r=>{
+  const u=new URL(r.request().url()), path=resolve(dist,'.'+(['/','/play'].includes(u.pathname)?'/index.html':u.pathname))
+  if (u.origin!==origin || !path.startsWith(dist+sep)){outside++;return r.abort()}
+  return r.fulfill({path}).catch(()=>r.abort())
+ })
+ await p.addInitScript(()=>{
+  window.moves=[]
+  window.Worker=class extends Worker {
+    constructor(...args){
+      super(...args)
+      this.addEventListener('message',({data})=>{
+       if(data.type==='update')window.live=data.live
+      })
+    }
+    postMessage(m,...args){
+      if(['start','load','orders','answer','auto','step','clear','played'].includes(m.type))window.moves.push(structuredClone(m))
+      super.postMessage(m,...args)
+    }
+  }
+ })
+ const btn=name=>p.getByRole('button',{name,exact:true})
+ const seal=btn('Seal the orders for this season')
+ const dis=btn('Dismiss').and(p.locator('.notices .error button'))
+ const env=p.locator('.orders .section').filter({has:p.getByRole('heading',{name:'Envoys',exact:true})})
+ const envoy=env.locator('select').first()
+ await p.goto(origin)
+ await p.getByRole('radio',{name:/^Free/}).click()
+ await p.getByLabel('Your seat').selectOption('Egypt')
+ await p.getByText('Customize the table',{exact:true}).click()
+ await p.getByLabel('Seed',{exact:true}).fill('1')
+ await btn('Begin the age').click()
+ await seal.waitFor()
+ // Read only the game's own disposable save, never a persistent profile.
+ const evidence=[]
+ let initial
+ async function record(name){
+   const row=await p.evaluate(async()=>{
+     const {turn,savedTurn,snapshots,phase,error,pending,config,gameId}=live
+     const db=await new Promise((ok,no)=>{
+       const r=indexedDB.open('amarna-letters')
+       r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)
+     })
+     const saved=await new Promise((ok,no)=>{
+       const r=db.transaction('logs','readonly').objectStore('logs').get(gameId)
+       r.onsuccess=()=>ok(r.result?.text);r.onerror=()=>no(r.error)
+     })
+     db.close()
+     return {turn,savedTurn,snapshots,phase,error,pending,absent:config.absent,saved,messages:moves.splice(0)}
+   })
+   if(!initial)initial=row
+   assert(initial.saved)
+   const seat=row.pending[0].orders
+   const line=seat?(await p.locator('.orders .section p').first().innerText()).split(' · your servants')[0]:null
+   console.log(name,row.phase,row.error,'snapshots',row.snapshots,'saved turn',row.savedTurn,line,row.messages.map(x=>x.type))
+   evidence.push({name,...row})
+   if(name==='reload')assert(seat===initial.pending[0].orders)
+   if(name==='control')assert(row.saved&&row.savedTurn===2&&row.turn===2)
+   if(name==='returned')assert(JSON.parse(seat).inbox.some(m=>m.title==='Pirissi returns'))
+ }
+ async function send(to,gold) {
+   await envoy.selectOption({index:1})
+   const dest=env.locator('select').nth(1)
+   const shown=await dest.locator('option').evaluateAll(xs=>xs.map(o=>o.value))
+   if(to==='Babylonia')console.log('courts',shown.length,'absent',initial.absent.filter(a=>shown.includes(a)).length)
+   await dest.selectOption(to)
+   await btn('Add clause').and(env.locator('button')).first().click()
+   await env.locator('input[type=number]').first().fill(String(gold))
+   await btn('Send this envoy').click()
+ }
+ async function retry(action){
+   await dis.click()
+   await dis.waitFor({state:'hidden'})
+   await btn(action).click()
+ }
+ await record('start')
+ await send('Hatti',17)
+ await send('Babylonia',13)
+ await seal.click()
+ await dis.waitFor()
+ await record('failed')
+ await retry('Play one season')
+ await dis.waitFor()
+ await record('reverse')
+ await retry('Auto-play')
+ await seal.waitFor()
+ await record('returned')
+ assert(!(await envoy.innerText()).includes('Tehip-tilla'))
+ await seal.click()
+ await dis.waitFor()
+ await record('sealed again')
+ await p.reload()
+ await p.getByText('open a saved game',{exact:true}).click()
+ await btn('Continue').click()
+ await seal.waitFor()
+ await record('reload')
+ await send('Hatti',17)
+ await seal.click()
+ await p.waitForFunction(()=>live.savedTurn===2)
+ await seal.or(btn('Answer')).first().waitFor()
+ await record('control')
+ await p.close()
+ return evidence
+}
+// Replay the captured inputs through the same worker class in Node. No browser storage here.
+// The public worker update has no current seat at an error. Read a separate seat view then.
+async function inspect(rows) {
+ let core, accept, firstOrders, opening
+ const amounts=[], headers=[]
+ for(const row of rows) {
+   const step=row.name
+   if(step==='start'||step==='reload'){
+     // A reload drops the old worker, including any queued notifications.
+     const session=new SessionCore(({live})=>{
+       if(session===core&&live&&(live.error||live.pending.some(e=>e.orders||e.audience)))accept?.(live)
+     })
+     core=session
+   }
+   const response=new Promise(resolve=>{accept=resolve})
+   const timer=setTimeout(()=>{throw Error('No worker response at '+step)},180000)
+   for(const m of row.messages){
+     assert(!Object.keys(m.keys??{}).length)
+     if(m.settings)assert(!usesModels(m.settings))
+     if(m.type==='load')assert(m.text===rows[0].saved&&m.continuePlay)
+     if(m.type==='clear'){
+       const before=serialize(GameStateSchema,core.runner.state)
+       await core.handle(m)
+       assert(before===serialize(GameStateSchema,core.runner.state))
+     }else void core.handle(m)
+   }
+   const live=await response
+   clearTimeout(timer)
+   accept=null
+   const r=core.runner,s=r.state, v=Views.for(s,'Egypt'), t=s.treasuries.get('Egypt')
+   for(const k of ['turn','phase','error','snapshots','pending']){
+     assert(JSON.stringify(live[k])===JSON.stringify(row[k]),step+' mismatch on '+k)
+   }
+   const current=serialize(GameStateSchema,s)
+   if(step==='start'){
+     opening=current
+     assert(alive(s).includes('Hatti')&&!alive(s).includes('Babylonia')&&alive(s).length===34)
+   }
+   if(step==='reload')assert(opening===current)
+   if(step!=='reload'&&step!=='control')assert(row.saved===rows[0].saved)
+   const saved=r.log.decisions.find(d=>d.key==='t1/orders/Egypt')?.json
+   const sent=row.messages.find(m=>m.type==='orders')
+   const letters=json=>JSON.parse(json).orders.filter(o=>o.type==='dispatch').map(o=>[o.envoy,o.to,o.gold])
+   if(sent)console.log(step,'sent',letters(sent.json),'recorded',letters(saved))
+   if(step==='failed')firstOrders=saved
+   if(step==='sealed again')assert(saved===firstOrders&&letters(sent.json).length===0)
+   const selected=s.characters.filter(c=>c.id==='c1'||c.id==='c2')
+   const trips=s.journeys.filter(j=>j.kind.startsWith('Envoy')&&selected.some(c=>j.characterId===c.id))
+   amounts.push(t.gold)
+   assert(v.gold===t.gold&&t.lots.length===0&&s.config.inventoryFee===20)
+   headers.push([step,t.gold,v.income,v.upkeep,s.coffers.filter(c=>c.power==='Egypt').length,
+     s.units.find(u=>u.power==='Egypt'&&u.province==='gaza')?.men??0,
+     inboxOf(s,'Egypt').filter(m=>m.title==='The treasury').length])
+   console.log(step,JSON.stringify({
+     return:v.inbox.filter(m=>m.title.includes('returns')).map(m=>m.title),
+     envoys:selected.map(c=>[c.name,c.duty,c.at,c.sent,c.currentTrail]),
+     travel:trips.map(j=>[j.kind,j.from,j.to,j.arriveTurn,j.route.length,j.dispatch?.gold??j.cargo?.gold]),
+     trails:s.trails.filter(t=>t.from==='Egypt').map(t=>[t.to,t.goldStated,t.audienceTurn]),
+   }))
+ }
+ console.log('stage, treasury, income, pay, coffer count, Hazzatu men, treasury notices')
+ for(const h of headers)console.log(...h)
+ assert.deepEqual(amounts,[914,844,859,874,841,914,892])
+}
+
+let rows
+try{
+ rows=await run()
+ assert(!outside&&!faults)
+}finally{
+ console.log({outside,faults})
+ await browser.close()
+}
+await inspect(rows)
+console.log('Reproduced the failure and control on this build.')
