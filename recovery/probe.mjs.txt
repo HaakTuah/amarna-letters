@@ -1,0 +1,162 @@
+import { chromium } from 'playwright'
+import { realpathSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import assert from 'node:assert/strict'
+
+const dist=resolve(process.argv[2] || 'src/web/dist')
+assert.equal(realpathSync(dist),dist)
+const out=resolve(process.argv[3] || process.env.MARCHPAIR_OUT || 'screens')
+mkdirSync(out,{recursive:true})
+assert.equal(realpathSync(out),out)
+const origin='https://offline.invalid'
+const browser=await chromium.launch({headless:true,timeout:120000,args:[
+  '--host-resolver-rules=MAP * ~NOTFOUND','--mute-audio','--disable-background-networking'
+]})
+let faults=0
+async function play(pair,repeat){
+  const branch=pair+'-'+(repeat?'repeat':'hold')
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',acceptDownloads:false,
+    viewport:{width:1064,height:716},locale:'en-US',deviceScaleFactor:1,reducedMotion:'reduce'})
+  page.setDefaultTimeout(120000)
+  page.on('pageerror',()=>faults++)
+  await page.context().routeWebSocket(/.*/,ws=>{faults++;return ws.close()})
+  await page.context().route(/.*/,async route=>{
+    const req=route.request(), u=new URL(req.url())
+    const path=resolve(dist,'.'+(u.pathname==='/'?'/index.html':u.pathname))
+    if(u.origin!==origin || u.username || u.password || req.method()!=='GET' || !path.startsWith(dist+sep)){
+      faults++
+      return route.abort()
+    }
+    if(req.resourceType()==='media' || /\/audio\/|\.(mp3|ogg|wav|m4a|webm|mp4)$/i.test(path))return route.abort()
+    try{
+      assert.match(path,/\.(css|html|jpg|js|json|png|svg|txt|webmanifest)$/i)
+      assert.equal(realpathSync(path),path)
+      assert.ok(statSync(path).isFile())
+      await route.fulfill({path})
+    }catch{
+      faults++
+      await route.abort()
+    }
+  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const rows=page.locator('#orders-troops .unitrow')
+  const answer=button('Answer'),seal=button('Seal the orders for this season')
+  async function reachOrders(){
+    for(let i=0;i<32;i++){
+      await rows.first().or(answer).first().waitFor()
+      if(await rows.first().isVisible())return
+      const old=await answer.elementHandle()
+      await answer.click()
+      await old.waitForElementState('hidden')
+    }
+    throw Error('No troop rows')
+  }
+  async function advance(){
+    const old=await seal.elementHandle()
+    await seal.click()
+    await old.waitForElementState('hidden')
+    await reachOrders()
+  }
+  async function snap(label){
+    await page.mouse.move(0,0)
+    await page.waitForTimeout(400)
+    const buf=await page.screenshot({animations:'disabled'})
+    const name=branch+'-'+label+'.png'
+    writeFileSync(resolve(out,name),buf,{flag:'wx'})
+    console.log(name,createHash('sha256').update(buf).digest('hex'))
+  }
+  await page.goto(origin)
+  await page.getByRole('radio',{name:/^The first game/}).click()
+  await page.getByRole('radio',{name:/^Free/}).click()
+  async function choose(select,pattern){
+    const labels=await select.locator('option').allTextContents()
+    const index=labels.findIndex(v=>pattern.test(v))
+    if(index<0)throw Error('No '+pattern+' among '+labels.join(', '))
+    await select.press('Home')
+    for(let i=0;i<index;i++)await select.press('ArrowDown')
+    assert.match(await select.locator('option:checked').innerText(),pattern)
+  }
+  await choose(page.getByLabel('Your seat'),/Hatti/)
+  assert.equal(await page.getByLabel('Your seat').inputValue(),'Hatti')
+  await page.getByText('Customize the table',{exact:true}).click()
+  const seed=page.getByLabel('Seed',{exact:true})
+  await seed.click()
+  await seed.press('ControlOrMeta+a')
+  await seed.press('7')
+  assert.equal(await seed.inputValue(),'7')
+  await button('Begin the age').click()
+  await reachOrders()
+  const unit=name=>rows.filter({has:page.locator(':scope > span:first-child').filter({hasText:'Army '+name+' ·'})})
+  async function order(name,...patterns){
+    const fields=unit(name).locator('select')
+    assert.equal(await fields.count(),1)
+    assert.equal(await fields.first().inputValue(),'hold')
+    for(const [i,re] of patterns.entries())await choose(fields.nth(i),re)
+  }
+  const troopLabels=()=>rows.locator(':scope > span:first-child').allInnerTexts()
+  const selected=()=>rows.locator('option:checked').allTextContents()
+  async function inspect(n,name){
+    const labels=await troopLabels(), choices=await selected()
+    const heading=await page.locator('.orders h3').first().innerText()
+    console.log(branch,heading,labels.map(l=>l.trim()).join(' | '),choices.join(' | '))
+    await unit(name).locator(':scope > span:first-child').click()
+    await snap('t'+n+'-orders')
+  }
+  async function inbox(n){
+    console.log('Brief',await page.locator('.brief').allInnerTexts())
+    await button('Inbox').click()
+    const earlier=page.getByLabel('Earlier seasons')
+    await earlier.waitFor()
+    if(await earlier.isChecked())await earlier.click()
+    const items=page.locator('.item').filter({has:page.locator('.body')})
+    const relevant=items.filter({hasText:/Samuha|Karkamish|Nesa|Kizzuwatna|dispatch|courier|order|march|siege/i})
+    const now=await relevant.allInnerTexts()
+    console.log(branch,n,'Inbox',now)
+    await snap('t'+n+'-inbox')
+    if(n>2){
+      await earlier.click()
+      const extra=(await relevant.allInnerTexts()).filter(t=>!now.includes(t))
+      console.log(branch,n,'Earlier',extra)
+    }
+    await button('Your orders').click()
+    await rows.first().waitFor()
+  }
+  if(pair==='A'){
+    await order('Samuha',/^Move$/,/^Karkamish$/)
+    for(const from of ['Nesa','Kizzuwatna'])await order(from,/^Support$/,/Hatti .*Samuha$/,/^into Karkamish$/)
+    await inspect(1,'Samuha')
+    await advance()
+    await inbox(2)
+    if(repeat)await order('Samuha',/^Move$/,/^Karkamish$/)
+    await inspect(2,'Samuha')
+    await advance()
+    await inbox(3)
+    await order('Karkamish',/^Besiege the city$/)
+    await inspect(3,'Karkamish')
+    await advance()
+    await inbox(4)
+    console.log(branch,'T4',await troopLabels())
+  }else{
+    await order('Nesa',/^Disband and settle its men here$/)
+    await inspect(1,'Nesa')
+    await advance()
+    await inbox(2)
+    await order('Kizzuwatna',/^Move$/,/^Nesa$/)
+    await inspect(2,'Kizzuwatna')
+    await advance()
+    await inbox(3)
+    if(repeat)await order('Kizzuwatna',/^Move$/,/^Nesa$/)
+    await inspect(3,'Kizzuwatna')
+    await advance()
+    await inbox(4)
+    console.log(branch,'T4',await troopLabels())
+  }
+  await page.close()
+}
+try{
+  console.log('Chromium',browser.version())
+  for(const pair of ['A','B'])for(const repeat of [false,true])await play(pair,repeat)
+  console.log({faults})
+  assert.equal(faults,0)
+}finally{await browser.close()}
