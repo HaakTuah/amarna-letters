@@ -1,0 +1,112 @@
+New game · Free · offline observations, 29 December 2026
+
+Inputs
+M  a2a599fd13834691bad610c4e36e6b69e41f92aa  main
+P  14a10f6bdea3f59a3dcdc181ed657855a17cea48  #1110
+R  24f9f42147ee6e0962727edcca11bc8d03b48141  correction
+git merge-tree --write-tree M P  bf6fca973330855a4e8ff7c529722d08d9b950a4
+git merge-tree --write-tree M R  5d0de8612833c7730e533aa58692ae61b15010c8
+Each SECURITY.md blob is 097b7d5d0dc5a8f3f3257b621dc0c31ddd600d7d.
+Lines 3 and 42 retain core/floor/topics/ and core/floor/topics/weaknesses.md.
+Only src/web/src/styles/panels.css differs between these trees.
+
+Reproduction
+Use a clean disposable clone for each tree. Materialize with git read-tree -m -u,
+compare git write-tree with the ID above and check git diff --quiet. Node 24.22.3,
+locked packages installed offline without install scripts. Build with npm run build
+--workspace src/web. Run the following fixed inputs separately on each build.
+
+The initial sandbox blocked Chromium startup. A first run outside it used
+an ambiguous preset locator. The paired runs waited on the last preset group
+and selected Free by its radio role and name. Their recorded results matched.
+
+Playwright 1.65.0, headless Chromium 158.0.8127.18, deviceScaleFactor 1. New offline
+contexts with service workers blocked. Intercept requests for https://offline.invalid/
+from local src/web/dist files only, abort all other origins and media. Mute Chromium,
+disable AudioContext and stub HTMLMediaElement.play. No off-origin requests observed.
+Use isMobile and hasTouch together for touch, neither otherwise. Assert the coarse primary
+pointer query matches touch. Keep the first game, select Free. CSS pixel coordinates from
+the top left of the viewport. Round click positions to the nearest integer. Geometry
+uses getBoundingClientRect before rounding. Text enlargement means setting html and
+body from 15px to 30px. This leaves the page zoom alone.
+
+Navigation
+Scroll to top. Record the closest link on each click in capture before suppressing
+link navigation. Test with mouse.click even on touch to separate point hits from
+Chromium's touch adjustment. Also use touchscreen.tap at the listed touch samples.
+At 390 touch and 1280 non-touch, light and dark, each visible link including brand
+took direct clicks at centre and four corners inset 1px left/top and 2px right/bottom.
+Four exterior midpoints 2px out missed. Link widths in order after the brand were
+79.66, 89.89, 91.03, 41.14 and, only on non-touch, 32.28. Heights in README.
+At 390, mouse missed while tap reached Music at (311,60), (361,60), (335,35) and
+(335,86). Both missed at (335,95). Do not count the browser's tolerance as padding.
+
+At 320 × 844 touch New game spans x=15–94.66 y=39.94–82.69 and Music
+x=15–56.14 y=75.19–117.94. Click and tap both reached New game at (32,72)
+and (80,79), Music at x=32 with y=76,79,82,87. At 557 × 844 with 30px text
+the overlap reaches 15px. At x=275 both reached Play & watch at y=144,
+then Music at y=151,157,164. With normal handlers restored, tap (32,79) at
+320, tap Music centre at 390 or click its centre at 1280. All led to /listen
+with the listening heading mounted. Activate brand at (60,22) to return to /.
+
+Disclosure
+Centre the closed summary vertically before each point. Click 2px in from the
+top right and bottom left separately. Each opens the table. Midpoint clicks
+2px above or below leave it shut. At 390 touch, taps 2px outside also open.
+At 10px above, the seat select receives the tap. At 10px below, neither does.
+
+Labels (light, 390 touch and 1280 non-touch)
+With Customize open, visit wrapping labels in reverse document order. Scroll
+each to centre. Blur focus before each direct click. Record click targets, focus
+and checked state. Escape any picker and restore toggles. At 2px in from top
+left and 3px in from bottom right each label's control took focus. Checkboxes
+also toggled. Midpoints 2px above and below missed. Repeat the inside points by
+tap on Your seat, Chronicles, Half of all ages, cap range and Simulate the API.
+
+Heights              touch input  label   non-touch input  label
+Your seat                 35      56.48          33        54.48
+Single-line checkbox      19.5    25.50          13        21.75
+Half of all ages          35      65.25          33        33
+Cap range, first          34.19   34.19          32.75     32.75
+Hidden safety cap         34.19   43.50          32.75     32.75
+Envoys and Seed           34.19   34.19          32.75     32.75
+Pause when more           34.19   65.25          32.75     43.50
+Simulate the API          19.5    65.25          13        43.50
+
+The eight short checkbox labels start with Chronicles, Customs, Shared, Kings',
+A fallen, An open, A hard and Sleeping. The cap range's label.control is the
+first number. Clicking the label midpoint reaches the second number itself.
+Clicking 15px inside the right edge at mid-height returns focus to the first.
+
+Keyboard
+From a fresh page, Tab through brand, New game, Play & watch, How it works,
+Music, Keys where visible, both games, Free (Space to select), Budget, Counsel,
+Standard, Showcase, Your seat, Customize. Enter opens with focus retained.
+In light mode Tab into the first picker then Shift+Tab back. Space closes and
+Space opens. Tab through selects and the options in document order. Space toggles
+Chronicles and restores it. Up to and including Simulate the API, 67 forward
+stops on touch and 68 on non-touch excluding the backtrack. Checked :focus-visible,
+2px non-none outline and ownership of centre point. Light and dark at 390 and
+1280, also light at 320 and 557 touch. The Age right edge exceeded 557 on focus.
+
+Age sweep
+Open Customize on Free. Resize touch viewport at height 844 to 390, then every
+integer width 555–584. Compare documentElement.clientWidth to scrollWidth and
+the select right edge. Default layout changes to two columns at 557.
+
+Width    scrollWidth   right edge      scrollWidth  right edge
+           15px          15px             30px        30px
+390         390         357.50             598       401.06
+556         556         439.53             626       492
+557         570         569.53             625       493
+570         576         576.03             632       506
+581         582         581.53             637       517
+582         582         582.03             638       518
+583         583         582.53             638       519
+
+At 582 the default select still exceeds the edge by 0.03125px, below the
+integer scrollWidth increment. The enlarged page can exceed the viewport even
+where this select fits. This sweep does not attribute all overflow to one field.
+
+---
+_Generated by [Codex](https://openai.com/codex/)_
