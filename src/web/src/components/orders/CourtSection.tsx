@@ -36,7 +36,7 @@ import {
 import { dated, grantLine, heardIn, powerName, provinceName, shekels, when } from "../../ui/format.ts";
 import { byName } from "../../ui/order-draft.ts";
 import { Person } from "../Person.tsx";
-import { map, num } from "./form.ts";
+import { map, num, spyProvinces } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
 /** The orders panel's Court: servants, candidates, jobs and their fees, lenders and debts, inquiries and captives. */
@@ -430,13 +430,11 @@ export function CourtSection({ c }: { c: OrdersContext }) {
               to the court of {powerName(p)}
             </option>
           ))}
-          {[...map().landProvinces]
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((p) => (
-              <option key={p.id} value={`@${p.id}`}>
-                to watch {provinceName(p.id)}
-              </option>
-            ))}
+          {spyProvinces().map((p) => (
+            <option key={p.id} value={`@${p.id}`}>
+              to watch {provinceName(p.id)}
+            </option>
+          ))}
         </select>
         <button className="small" disabled={f.spyWho === ""} onClick={addSpy}>
           Add

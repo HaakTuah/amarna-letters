@@ -60,7 +60,7 @@ export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => 
 
   const visibleUnits = [...v.units].sort((a, b) => AllPowers.indexOf(a.power) - AllPowers.indexOf(b.power) || byName(a.province, b.province));
   const ready = v.court.filter((c) => c.ready);
-  const others = AllPowers.filter((p) => p !== me && !v.fallen.includes(p));
+  const { others } = draft.fields;
   // The provinces we hold, which an envoy with our seal may cede or open (item 9).
   const mine = [...v.owner.entries()].filter(([, o]) => o === me).map(([k]) => k);
   const price = (k: string): number => v.prices.getOrDefault(k, 0);
@@ -90,6 +90,7 @@ export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => 
     onChanged();
   };
   const addDispatch = (): void => {
+    if (f.sendTo === "") return;
     const words = structured ? "" : f.tabletText.trim();
     const proposal = words === "" && f.tabletClauses.length === 0 ? null : newTabletProposal({ text: words, allianceOath: f.oath, vassal: f.vassal === "me" ? v.power : f.vassal === "them" ? (f.sendTo as Power) : null, clauses: [...f.tabletClauses] });
     const added = add(
@@ -119,7 +120,7 @@ export function useOrders(draft: OrderDraft, state: GameState, onChanged: () => 
   };
   const toggle = <T,>(list: T[], item: T, on: boolean): T[] => (on ? (list.includes(item) ? list : [...list, item]) : list.filter((x) => x !== item));
   const g = f.g;
-  const greetingText = Greeting.render(me, f.sendTo as Power, g);
+  const greetingText = f.sendTo === "" ? "" : Greeting.render(me, f.sendTo as Power, g);
   return { draft, state, onChanged, onSubmit, v, me, f, set, structured, wage, jobTerm, visibleUnits, ready, reserved, others, mine, add, price, sallyMin, sallying, addStandingOrder, addStanding, addDispatch, addSpy, toggle, g, greetingText };
 }
 

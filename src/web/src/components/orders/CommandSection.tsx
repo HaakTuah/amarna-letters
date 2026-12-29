@@ -37,7 +37,15 @@ export function CommandSection({ c }: { c: OrdersContext }) {
   const { v, me, add, mine } = c;
   const { courtTo, grant, m, gov, king, food, bandFee } = c.draft.fields.command;
   const set = useDraftEdit(c.draft.fields.command);
-  const ready = v.court.filter((x) => x.ready);
+  const ready = c.ready;
+  const atCourt = [...ready, ...v.known.filter((x) => x.status === "free" && x.where === "at your court")];
+  const fromSeat = (province: string) => [...new Set(v.governors
+    .filter((g) => !g.relieving && (province === "" || map().neighbors(g.province).includes(province)))
+    .map((g) => g.character))];
+  const chooseProvince = (province: string): void => {
+    const eligible = atCourt.some((x) => x.id === gov.person) || fromSeat(province).includes(gov.person);
+    set({ gov: { ...gov, province, person: eligible ? gov.person : "" } });
+  };
   // Item 17++: who may be offered a kingship, and over what: a governor of ours over the provinces he governs, never the court's city.
   const governs = (id: string): string[] => v.governors.filter((g) => g.character === id && !g.relieving && g.from <= v.turn && g.province !== v.courtAt).map((g) => g.province);
   const crownable = [...new Set(v.governors.map((g) => g.character))].filter((id) => !v.crowning.includes(id) && governs(id).length > 0);
@@ -224,7 +232,7 @@ export function CommandSection({ c }: { c: OrdersContext }) {
         </div>
       ))}
       <div className="row" style={{ gap: ".3rem" }}>
-        <select value={gov.province} onChange={(e) => set({ gov: { ...gov, province: e.target.value } })}>
+        <select value={gov.province} onChange={(e) => chooseProvince(e.target.value)}>
           <option value="">— province? —</option>
           {mine
             .filter((p) => !map().get(p).isSea && !v.governors.some((g) => g.province === p))
@@ -237,13 +245,13 @@ export function CommandSection({ c }: { c: OrdersContext }) {
         </select>
         <select value={gov.person} onChange={(e) => set({ gov: { ...gov, person: e.target.value } })}>
           <option value="">— governor? —</option>
-          {[...ready, ...v.known.filter((x) => x.status === "free" && x.where === "at your court")].map((x) => (
+          {atCourt.map((x) => (
             <option key={x.id} value={x.id}>
               {x.name}
             </option>
           ))}
           {/* Item 17++: a governor of ours may take a province beside those he holds, from his seat. */}
-          {[...new Set(v.governors.filter((g) => !g.relieving && (gov.province === "" || map().neighbors(g.province).includes(gov.province))).map((g) => g.character))].map((id) => (
+          {fromSeat(gov.province).map((id) => (
             <option key={`gov-${id}`} value={id}>
               {name(id)} (governor, from his seat)
             </option>

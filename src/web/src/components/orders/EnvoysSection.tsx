@@ -21,7 +21,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
         <>
           <div className="field">
             <span>Envoy</span>
-            <select value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
+            <select disabled={others.length === 0} value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
               <option value="">— choose —</option>
               {ready
                 .filter((c) => !reserved.has(c.id))

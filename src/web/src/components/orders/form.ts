@@ -122,7 +122,22 @@ function jobFields(court: Power) {
   return { term: 6, errandWhat: "envoy" as const, errandWhere: court, rideTo: "", payOnDone: true };
 }
 
-export function newForm(me: Power): Form {
+export const spyProvinces = () => [...map().landProvinces].sort((a, b) => a.name.localeCompare(b.name));
+
+// Use the same list as the menu. A missing select value would show the first option but send a different court.
+function recipients(others: readonly Power[], first: Power, heldAt: Power | null) {
+  const prefer = (p: Power): string => others.includes(p) ? p : others[0] ?? "";
+  const sendTo = prefer("Hatti");
+  return {
+    cedeTo: prefer("Egypt"),
+    giftTo: prefer("Egypt"),
+    sendTo,
+    spyAt: sendTo || "@" + spyProvinces()[0].id,
+    writeTo: first === heldAt ? AllPowers.find((p) => p !== heldAt)! : first,
+  };
+}
+
+export function newForm(me: Power, others = AllPowers.filter((p) => p !== me), heldAt: Power | null = null): Form {
   const first = AllPowers.find((p) => p !== me)!;
   const other = (p: Power): Power => (p === me ? first : p);
   return {
@@ -157,11 +172,9 @@ export function newForm(me: Power): Form {
     sallyCity: "",
     sallyFrom: "",
     cedeWhat: "",
-    cedeTo: other("Egypt"),
+    ...recipients(others, first, heldAt),
     giftUnit: "",
-    giftTo: other("Egypt"),
     envoy: "",
-    sendTo: other("Hatti"),
     letter: "",
     clauses: [],
     tabletClauses: [],
@@ -187,12 +200,10 @@ export function newForm(me: Power): Form {
     wages: {},
     checkWho: "",
     spyWho: "",
-    spyAt: other("Hatti"),
     poisonText: "",
     questionSpend: 40,
     giftGold: 20,
     handTo: first,
-    writeTo: first,
     writeText: "",
     releaseWords: "",
     forgeWho: "",
@@ -211,8 +222,10 @@ export function newForm(me: Power): Form {
 
 /** Unfinished inputs for a single orders request. Only the player’s explicit actions create orders. */
 export function orderFields(view: SeatView) {
+  const others = AllPowers.filter((p) => p !== view.power && !view.fallen.includes(p));
   return {
-    form: newForm(view.power),
+    others,
+    form: newForm(view.power, others, view.heldAt),
     letterClause: clauseDraft(view.turn),
     tabletClause: clauseDraft(view.turn),
     price: {} as Record<string, string>,
