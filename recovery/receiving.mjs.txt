@@ -1,0 +1,89 @@
+// One Free opening. Keep the orders and personal answer in tribute.mjs.txt.
+// Add one standing answer through the same draft as StandingAnswersPanel.
+import assert from 'node:assert/strict'
+import {newGame, newHostReply, newStandingAnswerRequest} from '@amarna/engine'
+import {GameRunner, pressFor} from '@amarna/game'
+import {buildSeats} from '@amarna/llm'
+import {newSettings, choicesOf, toConfig} from './src/web/src/session/settings.ts'
+import {OrderDraft} from './src/web/src/ui/order-draft.ts'
+
+const s = newSettings()
+s.seed = 10103
+s.leaders.Egypt = 'Human'
+const choices = choicesOf(s)
+assert(!choices.usesModels && !choices.usesLocalAgents)
+const state = newGame(s.seed, toConfig(s))
+const {seats, minds, narrator} = buildSeats(choices, state, null, () => runner.log)
+pressFor(state, minds)
+assert.equal(state.config.pressMode, 'structured')
+const runner = new GameRunner(state, seats, minds, narrator, {jobs:choices.jobs})
+runner.writeChronicles = s.chronicles
+const seat = seats.get('Egypt')
+seat.canSleep = true
+const heard = [], prompts = []
+const react = minds.react.bind(minds)
+minds.react = (ctx, reply, signal) => {
+  if (ctx.host === 'Egypt') heard.push({from:ctx.sender, sent:ctx.dispatch.gold, reply})
+  return react(ctx, reply, signal)
+}
+const end = Object.assign(Error('Egypt at second orders'), {name:'AbortError'})
+const news = v => v.inbox.filter(i => i.kind === 'Audience' && i.turn === 2)
+let orders
+seat.changed.push(() => {
+  try {
+    const v = seat.pendingOrders, a = seat.pendingAudience
+    if (v) {
+      if (v.turn === 2) { orders = v; throw end }
+      assert.equal(v.turn, 1)
+      const draft = new OrderDraft(v)
+      draft.take(v.council.agreed.map(l => l.order))
+      draft.click('thebes')
+      draft.click('akhetaten')
+      draft.answers.push(newStandingAnswerRequest({from:null, brings:'Gold', minGold:1, goldBack:0}))
+      const first = {...draft.build(), stayAwake:true}
+      console.log('T1', v.gold, first.orders.map(o => o.type).join(','), first.answers.length)
+      seat.submitOrders(first)
+    }
+    if (a) {
+      const c = seat.audienceCourt
+      prompts.push(a.from)
+      console.log('personal', a.from, a.clauses.map(x => x.kind), !!a.proposal, a.round, a.maxRounds,
+        'ledger', c.gold, 'audience news', news(c).length, 'wake reasons', c.wokenBecause.length,
+        'Egypt replies already heard', heard.length)
+      seat.answer(newHostReply({end:true}))
+    }
+  } catch (e) { e.name = 'AbortError'; throw e }
+})
+await runner.prepare()
+await runner.playTurn()
+await assert.rejects(runner.playTurn(), e => e === end)
+assert.deepEqual(runner.errors, [])
+const lots = orders.unassayedGold.filter(l => l.arrivedTurn === 2)
+const records = news(orders)
+const tagged = records.filter(i => i.body.includes('Your standing answer a1'))
+const trails = state.trails.filter(t => t.to === 'Egypt' && t.audienceTurn === 2)
+const pleas = trails.filter(t => t.deliveredClauses.some(c => c.kind === 'askProtect'))
+const sum = xs => xs.reduce((n,x) => n + x, 0)
+const annual = from => pleas.find(t => t.from === from)?.deliveredClauses.find(c => c.kind === 'tribute')?.amount
+console.log('T2 ledger', orders.gold, 'answers kept', orders.answers.length,
+  'news', records.length, 'tagged', tagged.length,
+  'with plea', tagged.filter(i => i.body.includes('Take my land under your protection')).length,
+  'with acceptance', tagged.filter(i => i.body.includes('I accept your words.')).length)
+console.log('lots', lots.length, 'stated', sum(lots.map(l => l.stated)), 'weighed', sum(lots.map(l => l.weighed)),
+  'annual', sum(lots.map(l => annual(l.from))), 'below inventory', lots.filter(l => l.weighed < l.stated).map(l => l.from),
+  'equal but below annual', lots.filter(l => l.weighed === l.stated && l.stated < annual(l.from)).map(l => l.from))
+console.log('audit only: sent', sum(heard.map(h => h.sent)), '20+ sent', heard.filter(h => h.sent >= 20).map(h => h.from),
+  'pleas', pleas.length, 'reports home', trails.filter(t => t.reportTurn !== null).length,
+  'returned', sum(heard.map(h => h.reply.goldBack)))
+console.log('heard', [...new Set(heard.map(h => h.reply.speech))])
+assert.deepEqual(prompts, ['Arwad'])
+assert.equal(heard.length, 20)
+assert.equal(heard.at(-1).from, 'Arwad')
+assert.equal(heard.at(-1).reply.clauses.length, 0)
+assert.equal(pleas.length, 19)
+for (const {from,reply} of heard.slice(0,-1)) {
+  assert(pleas.some(t => t.from === from))
+  assert.deepEqual(reply.clauses.map(c => c.kind), ['wellWishes','accept'])
+  assert.equal(reply.clauses[1].answers, 'gift')
+  assert(reply.end && !reply.sealProposal && !reply.goldBack)
+}
