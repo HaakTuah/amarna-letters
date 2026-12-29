@@ -1,0 +1,63 @@
+const engine = await import('./' + root + 'index.ts');
+const { recordReports, ownKnown, ownWorks } = await import('./' + root + 'rules/province-reports.ts');
+const { ProvinceReportSchema } = await import('./' + model + 'province-reports.ts');
+const { Dict, HSet, newGame, newGameConfig, PowerValues, TurnEngine, Views, WorkKindValues,
+  worksOfPower, newWorkPlan, setLevel, newWorkView, WorkViewSchema, SeatViewSchema, GameStateSchema,
+  serialize, deserialize } = engine;
+assert.equal(touched, source ? 1 : 0);
+const absent = PowerValues.filter(p => !['Egypt', 'Hatti'].includes(p));
+const state = newGame(17, newGameConfig({absent}));
+const run = new TurnEngine(state);
+const id = 'sinai', capital = 'akhetaten', power = 'Egypt';
+const provinces = [id, capital];
+state.works = state.works.filter(w => !provinces.includes(w.province));
+for (const p of provinces) for (const k of WorkKindValues) setLevel(state, k, p, 0);
+function fixture(province, kind, level, keep, labour = true, extras = {}) {
+  setLevel(state, kind, province, level);
+  if (keep !== null) state.works.push(newWorkPlan({province, kind, keep, labour, ...extras}));
+}
+fixture(id, 'Walls', 2, 1, false, {neglect: 7});
+fixture(id, 'Roads', 1, 2, true, {progress: 1, share: 13, done: 50});
+fixture(id, 'Stations', 1, null);
+fixture(id, 'Harbour', 0, 1, false);
+fixture(id, 'Policing', 6, 13, false);
+fixture(id, 'Water', 1, 2, true, {share: 0, progress: 1});
+fixture(capital, 'Walls', 1, 2, false, {progress: 1});
+fixture(capital, 'Roads', 1, 0, true, {neglect: 3});
+fixture(capital, 'Stations', 0, 0);
+fixture(capital, 'Policing', 3, 10);
+const rows = worksOfPower(state, provinces);
+assert.equal(rows.length, 9);
+for (const row of rows) {
+  assert.deepEqual(Object.keys(row), Object.keys(newWorkView()));
+  assert.deepEqual(row, deserialize(WorkViewSchema, serialize(WorkViewSchema, row)));
+}
+state.turn = 2;
+recordReports(run);
+const report = state.reports.tryGet(id).at(-1);
+assert.equal(report.turn, 1);
+assert.deepEqual(report.works, rows.slice(0,6));
+const known = new Dict([[id, {owner: power, turn: 1}]]);
+const bySight = seen => ownWorks(state, run.map, power, new HSet(seen), known).tryGet(id);
+const seat = () => Views.for(state, power);
+const early = seat();
+assert.deepEqual(early.works.filter(w => w.province === capital), rows.slice(6));
+state.works.find(w => w.province === id && w.kind === 'Walls').neglect++;
+setLevel(state, 'Roads', id, 2);
+const now = bySight([id]), delayed = bySight([]);
+assert.notDeepEqual(now, delayed);
+assert.deepEqual(now, worksOfPower(state, [id]));
+assert.deepEqual(delayed, rows.slice(0,6));
+const copy = ownKnown(state, run, run.map, power, new HSet(), known).tryGet(id);
+assert.equal(copy.economy.reported, 1);
+assert.deepEqual(copy.works, delayed);
+copy.works[0].neglect++;
+assert.equal(delayed[0].neglect, 7);
+function bytes(schema, data) {
+  const text = serialize(schema, data);
+  assert.equal(serialize(schema, deserialize(schema, text)), text);
+  return text;
+}
+console.log(JSON.stringify({rows, now, delayed, work: rows.map(w => bytes(WorkViewSchema, w)),
+  report: bytes(ProvinceReportSchema, report), seat: bytes(SeatViewSchema, early),
+  later: bytes(SeatViewSchema, seat()), state: bytes(GameStateSchema, state)}));

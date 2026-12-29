@@ -1,0 +1,72 @@
+import ts from 'typescript';
+import { globSync } from 'node:fs';
+import { relative } from 'node:path';
+import { cycles } from './core/scripts/code-shape.mjs';
+
+const files = new Set(globSync('src/*/src/**/*.{ts,tsx}').sort());
+assert.equal(files.size, 444);
+const compiler = { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext };
+const pair = (a, b) => a + ' -> ' + b;
+// Independent of the installed component finder, an edge is cyclic iff its target can reach its source.
+function byReturnPath(graph) {
+  const ids = new Set();
+  for (const [from, targets] of graph) {
+    for (const to of targets) {
+      const seen = new Set([to]);
+      for (const vertex of seen) {
+        if (vertex === from) {
+          ids.add('cycle: ' + pair(from, to));
+          break;
+        }
+        for (const next of graph.get(vertex)) seen.add(next);
+      }
+    }
+  }
+  return ids;
+}
+function measure(replacement) {
+  const graphs = { value: new Map(), retained: new Map(), all: new Map() };
+  for (const file of files) {
+    const text = file === works ? replacement : read(file);
+    const src = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+    assert.equal(src.parseDiagnostics.length, 0, file);
+    for (const graph of Object.values(graphs)) graph.set(file, new Set());
+    for (const d of src.statements) {
+      if (!(ts.isImportDeclaration(d) || ts.isExportDeclaration(d)) || !d.moduleSpecifier) continue;
+      const name = d.moduleSpecifier.text;
+      if (!name.startsWith('.') && !name.startsWith('@amarna/')) continue;
+      const mod = ts.resolveModuleName(name, resolve(file), compiler, ts.sys).resolvedModule;
+      if (!mod && [".css", ".png", ".jpg", "?worker&url"].some(s => name.endsWith(s))) continue;
+      assert.ok(mod, pair(file, name));
+      const to = relative('.', mod.resolvedFileName);
+      assert.ok(files.has(to), pair(file, to));
+      graphs.all.get(file).add(to);
+      const clause = d.importClause;
+      if (clause?.isTypeOnly || d.isTypeOnly) continue;
+      graphs.retained.get(file).add(to);
+      const named = clause?.namedBindings ?? d.exportClause;
+      if (!clause?.name && named?.elements?.length && named.elements.every(item => item.isTypeOnly)) continue;
+      graphs.value.get(file).add(to);
+    }
+  }
+  return Object.fromEntries(Object.entries(graphs).map(([kind, graph]) => {
+    const edges = new Set([...graph].flatMap(([from, targets]) => [...targets].map(to => pair(from, to))));
+    const parts = cycles(graph);
+    const ids = new Set(parts.flatMap(part => part.flatMap(from =>
+      [...graph.get(from)].filter(to => part.includes(to)).map(to => 'cycle: ' + pair(from, to)))));
+    assert.deepEqual(ids, byReturnPath(graph));
+    console.log(kind, 'pairs', edges.size, 'cycle IDs', ids.size, 'component sizes', parts.map(part => part.length));
+    return [kind, {edges, ids}];
+  }));
+}
+const before = measure(original), after = measure(candidate);
+assert.deepEqual(before.all, after.all);
+for (const kind of ['value', 'retained']) {
+  assert.deepEqual(before[kind].edges.difference(after[kind].edges), new Set([pair(works, model + 'views.ts')]));
+  assert.equal(after[kind].edges.difference(before[kind].edges).size, 0);
+  assert.equal(after[kind].ids.difference(before[kind].ids).size, 0);
+}
+const gone = before.value.ids.difference(after.value.ids);
+console.log('Lost cycle IDs', [...gone]);
+console.log('Residual model cycle IDs', [...after.value.ids].filter(id => id.includes(model)));
+console.log('Extra retained IDs', [...before.retained.ids.difference(before.value.ids)]);

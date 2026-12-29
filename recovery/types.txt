@@ -1,0 +1,27 @@
+import ts from 'typescript';
+const project = ts.getParsedCommandLineOfConfigFile(resolve('src/engine/tsconfig.json'), {}, ts.sys);
+assert.deepEqual(project.errors, []);
+assert.equal(project.options.noEmit, true);
+assert.equal(project.options.strict, true);
+function diagnostics(source) {
+  const host = ts.createCompilerHost(project.options);
+  const normal = host.readFile;
+  let touched = 0;
+  host.readFile = path => {
+    if (resolve(path) !== resolve(works)) return normal(path);
+    assert.equal(normal(path), original);
+    touched++;
+    return source;
+  };
+  const program = ts.createProgram(project.fileNames, project.options, host);
+  const errors = ts.getPreEmitDiagnostics(program);
+  assert.equal(touched, 1);
+  return errors.map(e => [e.code, ts.flattenDiagnosticMessageText(e.messageText, ' ')]);
+}
+console.log('TypeScript', ts.version, project.fileNames.length, 'engine project roots');
+for (const source of [original, candidate]) assert.deepEqual(diagnostics(source), []);
+const missing = diagnostics(candidate.replace('          neglect: plan?.neglect ?? 0,', '').replace('        neglect: plan?.neglect ?? 0,', ''));
+assert.equal(missing.length, 1);
+assert.equal(missing[0][0], 2741);
+assert.match(missing[0][1], /'neglect'/);
+console.log('Both clean. Dropping neglect triggered TS2741.');

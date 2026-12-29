@@ -1,0 +1,36 @@
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const [mode, first] = process.argv.slice(2);
+const source = {
+  main: null,
+  candidate,
+  restored: candidate.replace('import type { WorkView }', 'import { newWorkView, type WorkView }'),
+  corrupt: candidate.replace('progress: plan?.progress ?? 0', 'progress: 0')
+}[mode];
+assert.notEqual(source, undefined);
+let touched = 0;
+if (source) registerHooks({
+  load(url, context, next) {
+    const normal = next(url, context);
+    if (url !== pathToFileURL(works).href) return normal;
+    assert.equal(String(normal.source), original);
+    touched++;
+    return { ...normal, source };
+  }
+});
+if (first) {
+  try {
+    await import('./' + first);
+    if (first === root + 'index.ts') {
+      assert.equal((await import('./' + model + 'order-schema.ts')).OrderSchema.name, 'Order');
+      assert.equal((await import('./' + model + 'views.ts')).WorkViewSchema.name, 'WorkView');
+    }
+    console.log('loaded');
+  } catch (error) {
+    assert.equal(error.name, 'ReferenceError');
+    const frame = error.stack.match(/model\/([\w-]+\.ts:\d+:\d+)/);
+    assert.ok(frame);
+    console.log(error.message, frame[1]);
+  }
+  if (source && [root + 'index.ts', model + 'order-schema.ts'].includes(first)) assert.equal(touched, 1);
+}

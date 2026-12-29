@@ -1,0 +1,8 @@
+import { stripTypeScriptTypes } from 'node:module';
+const transform = code => stripTypeScriptTypes(code, { mode: 'transform' });
+const caravans = model + 'caravans.ts';
+const sideEffect = transform(read(caravans)).split('\n').filter(line => line.includes('./state.ts'));
+assert.deepEqual(sideEffect, ['import "./state.ts";']);
+console.log('Transform of the inline type in caravans.ts', sideEffect);
+assert.ok(transform(original).includes('./views.ts'));
+assert.ok(!transform(candidate).includes('./views.ts'));

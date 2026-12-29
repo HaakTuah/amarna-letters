@@ -1,0 +1,20 @@
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+const input = read('recovery/source.txt') + read('recovery/first.txt');
+const entries = [root + 'index.ts', ...readdirSync(model).filter(f => f.endsWith('.ts')).sort().map(f => model + f)];
+const run = (mode, file) => execFileSync(process.execPath,
+  ['--experimental-transform-types', '--input-type=module', '-', mode, file],
+  { input, encoding: 'utf8', env: { npm_config_offline: 'true' } }).trim();
+const order = model + 'order-schema.ts';
+const target = "Cannot access 'OrderSchema' before initialization views.ts:802:10";
+assert.equal(run('main', order), target);
+assert.equal(run('candidate', order), 'loaded');
+assert.equal(run('restored', order), target);
+for (const mode of ['main', 'candidate']) {
+  const results = new Map(entries.map(file => [file, run(mode, file)]));
+  assert.equal(results.get(root + 'index.ts'), 'loaded');
+  assert.equal(results.get(order), mode === 'main' ? target : 'loaded');
+  for (const [result, files] of Map.groupBy(entries, file => results.get(file))) {
+    console.log(mode, result, files.length, result === 'loaded' ? '' : files.map(f => f.slice(model.length)).join(', '));
+  }
+}

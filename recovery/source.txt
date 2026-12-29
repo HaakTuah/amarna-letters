@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+const read = file => readFileSync(file, 'utf8');
+const root = 'src/engine/src/';
+const model = root + 'model/';
+const works = model + 'works.ts';
+const original = read(works);
+assert.equal(process.version, 'v24.22.3');
+const candidate = original
+  .replace('import { newWorkView, type WorkView }', 'import type { WorkView }')
+  .replace('out.push(\n        newWorkView({', 'const view: WorkView = {')
+  .replace('        }),\n      );\n    }\n  return out;', '      };\n      out.push(view);\n    }\n  return out;')
+  .replace(/const view: WorkView = \{[^}]+\}/, body => {
+    assert.equal(body.match(/^          \w+/gm).length, 14);
+    return body.replace(/^  (?=        )/gm, '');
+  });
+assert.ok(candidate.includes('out.push(view);') && !candidate.includes('newWorkView'));

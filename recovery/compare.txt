@@ -1,0 +1,29 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+const input = read('recovery/source.txt') + read('recovery/first.txt') + read('recovery/views.txt');
+const sample = mode => execFileSync(process.execPath,
+  ['--experimental-transform-types', '--input-type=module', '-', mode],
+  { input, env: { npm_config_offline: 'true' } });
+const reference = sample('main');
+const actual = sample('candidate');
+assert.ok(actual.equals(reference));
+const expected = JSON.parse(reference);
+assert.deepEqual(expected.rows.map(x => Object.values(x)), [
+  ['sinai', 'Walls', 2, 1, false, null, 0, 2, 1, 0, 0, 0, 7, 30],
+  ['sinai', 'Roads', 1, 2, true, 13, 1, 2, 0, 100, 0, 1000, 0, 6],
+  ['sinai', 'Stations', 1, 0, true, null, 0, 1, 0, 0, 0, 0, 0, 6],
+  ['sinai', 'Harbour', 0, 1, false, null, 0, 2, 0, 0, 25, 0, 0, 6],
+  ['sinai', 'Policing', 6, 13, false, null, 0, 0, 2, 0, 2, 0, 0, 0],
+  ['sinai', 'Water', 1, 2, true, 0, 1, 2, 0, 50, 0, 1600, 0, 30],
+  ['akhetaten', 'Walls', 1, 2, false, null, 1, 2, 1, 0, 50, 0, 0, 30],
+  ['akhetaten', 'Roads', 1, 0, true, null, 0, 2, 0, 0, 0, 0, 3, 6],
+  ['akhetaten', 'Policing', 3, 10, true, null, 0, 0, 0, 30, 0, 70, 0, 0]
+]);
+const corrupt = JSON.parse(sample('corrupt'));
+assert.equal(corrupt.rows[1].progress, 0);
+for (const key of Object.keys(expected)) {
+  assert.notDeepEqual(corrupt[key], expected[key], key);
+  const bytes = typeof expected[key] === 'string' ? expected[key] : JSON.stringify(expected[key]);
+  console.log(key, Buffer.byteLength(bytes), createHash('sha256').update(bytes).digest('hex'));
+}
+console.log('Identical capture', reference.length, createHash('sha256').update(reference).digest('hex'));

@@ -1,0 +1,39 @@
+import { parseConfig, standing, survey, verdict } from './core/scripts/shape.mjs';
+import { numbersOf } from './core/scripts/shape-baseline.mjs';
+import { isDeepStrictEqual } from 'node:util';
+const at = 'checks/shape.json', config = parseConfig(read(at));
+const baselineText = read(config.baseline), listed = JSON.parse(baselineText).listed;
+const snapshot = standing(config);
+assert.equal(snapshot.missing, null);
+assert.equal(snapshot.texts[works], original);
+function inspect(source, expected) {
+  const found = survey({...snapshot.texts, [works]: source}, config, snapshot.tests);
+  const base = {name: 'main', baseline: baselineText, config: read(at), standing: () => snapshot};
+  const result = verdict({ config, at, self: 'core/scripts/shape.mjs', found, baselineText, base });
+  assert.deepEqual(result.fail, []);
+  assert.equal(result.kept, 0);
+  assert.equal(result.listed, 532);
+  const ids = new Set([...found.entries.keys()].filter(id => id.startsWith('cycle: ')));
+  assert.deepEqual(ids, expected.ids);
+  console.log('Installed', found.read, 'findings', found.entries.size,
+    'listed', result.listed, 'cycle IDs', ids.size, 'uncertain', found.unsure.size,
+    'resolved pairs', [...found.reach.values()].reduce((n, targets) => n + targets.size, 0));
+  return found;
+}
+const initial = inspect(original, before.value);
+const proposal = inspect(candidate, after.value);
+assert.deepEqual(new Set(initial.entries.keys()), new Set(Object.keys(listed)));
+for (const [id, entry] of initial.entries) {
+  if (!isDeepStrictEqual(numbersOf(entry.n), listed[id])) console.log('Main measurement differs', id, entry.n, listed[id]);
+  if (gone.has(id)) continue;
+  const updated = proposal.entries.get(id);
+  if (id === 'function: ' + works + '#worksOfPower') {
+    assert.equal(entry.n.lines, 33);
+    assert.deepEqual(updated, {...entry, n: {...entry.n, lines: 32}});
+  } else assert.deepEqual(updated, entry, id);
+}
+assert.equal(proposal.entries.size, initial.entries.size - gone.size);
+assert.deepEqual(initial.reach, proposal.reach);
+assert.deepEqual(initial.unsure, proposal.unsure);
+assert.deepEqual(initial.read, proposal.read);
+assert.equal(read(config.baseline), baselineText);
