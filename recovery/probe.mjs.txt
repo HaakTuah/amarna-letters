@@ -1,0 +1,152 @@
+// Detect a --holes blocker crossing gestures. Run from a disposable checkout, after a local build.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, unlink, rmdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const unit = process.argv.includes("--unit");
+
+const source = await readFile("src/web/scrub.mjs", "utf8");
+const hash = createHash("sha256").update(source).digest("hex");
+const originals = ["6439467424679131619f0eba84aed5df9c248b3f3c69bbfb4f13f9a52f6d7401",
+                   "959ca0b4dbd3714e09680c681b873840c5d548cd34dc28d45dac1fc02698284b"];
+const candidates = ["39783ed8152c539e79c29828db2b5fcaa5a38062f4b0510b05fc69ea2927f664",
+                    "a6458ac2525e97a471276d01db995f962e16b99da9eba03ed722e14c56bff2ad"];
+assert([...originals, ...candidates].includes(hash), "unexpected scrub.mjs");
+console.log(hash, process.version);
+
+// Keep the real helper, dispatch calls, order and waits. Omit geometry checks and screenshots.
+// Tag each closure on creation and log its invocation against the current native event.
+const code = source.slice(source.indexOf("  const busyNext ="), source.indexOf("  const bad = results.filter"))
+  .replace("const block = () => {", "const armed = window.rows.length; const block = () => { window.observe(window.event, armed, ms);");
+const dir = await mkdtemp(resolve(tmpdir(), "scrub-"));
+const file = resolve(dir, "gestures.mjs");
+const args = unit ? "p, window, performance" : "p";
+await writeFile(file, "export default async function(" + args + ") { const results = [], check = () => {}, shot = () => {};\n" +
+  code + "\nreturn busyNext; }\n", { flag: "wx" });
+let gestures;
+try { gestures = (await import(pathToFileURL(file))).default; }
+finally { await unlink(file); await rmdir(dir); }
+
+// Optional low-cost guard for the dispatch loop. No browser or real clock in this branch.
+if (unit) {
+  let now = 0;
+  const win = Object.assign(new EventTarget(), { rows: [], observe(_, arm, ms) { this.rows.at(-1).push([arm, ms]); } });
+  const fire = kind => {
+    win.rows.push([]);
+    win.dispatchEvent(new Event(kind));
+  };
+  const click = () => fire("click");
+  const page = {
+    evaluate: (fn, arg) => fn(arg),
+    evaluateHandle(fn, arg) {
+      const handle = fn(arg);
+      return { evaluate: run => run(handle), dispose() {} };
+    },
+    locator: () => ({ first: () => ({ evaluate: fn => fn({ click }) }) }),
+    keyboard: { press: () => fire("keydown") }, click, waitForTimeout() {},
+  };
+  const busyNext = await gestures(page, win, { now: () => now += 200 });
+  const expected = Array.from({length: 18}, (_, i) => [5,6,12,13].includes(i) ? [[i,200]] : []);
+  console.log(JSON.stringify(win.rows));
+  assert.deepEqual(win.rows, expected);
+  for (const kind of ["click", "keydown"]) {
+    await assert.rejects(busyNext(kind, 200, () => {}), /did not reach the window/);
+    fire(kind);
+    assert.deepEqual(win.rows.at(-1), []);
+  }
+  console.log("Node event counts and cleanup passed");
+  process.exit(0);
+}
+
+const { chromium } = await import("playwright");
+const browser = await chromium.launch();
+try {
+  console.log("Chromium", browser.version());
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1,
+    isMobile: true, hasTouch: true, serviceWorkers: "block" });
+  const origin = "http://127.0.0.1";
+  const dist = resolve("src/web/dist");
+  const errors = [];
+  await ctx.route("**/*", route => {
+    const u = new URL(route.request().url());
+    const path = resolve(dist, u.pathname === "/play" ? "index.html" : "." + u.pathname);
+    if (u.origin !== origin || !path.startsWith(dist + "/")) {
+      errors.push("unexpected request");
+      return route.abort();
+    }
+    return route.fulfill({ path });
+  });
+  const p = await ctx.newPage();
+  p.on("pageerror", e => errors.push(e.name));
+  await p.goto(origin + "/play?watch=1");
+  await p.waitForSelector(".game .timebar", { timeout: 180000 });
+  for (const step of [1, 2]) {
+    await p.click('button[aria-label="Play one season"]');
+    await p.waitForFunction(n => Number(document.querySelector(".slider").value) === n, step);
+  }
+  await p.waitForSelector('button[aria-label="Auto-play"]:enabled');
+  await p.evaluate(() => {
+    const seen = new WeakMap();
+    window.rows = [];
+    window.observe = (ev, arm, ms) => {
+      const row = seen.get(ev);
+      row.blocks.push([arm, ms, ev.eventPhase, ev.currentTarget === window, ev.defaultPrevented]);
+    };
+    for (const kind of ["click", "keydown"]) {
+      window.addEventListener(kind, ev => {
+        const row = { id: rows.length, type: kind, name: ev.key ?? ev.target.closest("button")?.ariaLabel,
+          trusted: ev.isTrusted, bubble: false, blocks: [], transform: document.querySelector(".mapzoom").style.transform,
+          season: Number(document.querySelector(".slider").value) };
+        seen.set(ev, row);
+        rows.push(row);
+      }, true);
+      window.addEventListener(kind, ev => {
+        const row = seen.get(ev);
+        row.bubble = true;
+        row.handled = ev.defaultPrevented;
+      });
+    }
+  });
+  const busyNext = await gestures(p);
+  const rows = await p.evaluate(() => window.rows);
+  const names = ["Zoom out","Zoom out","Zoom in","Zoom in","Zoom in","Zoom out","Zoom in",
+    "d","d","s","a","w","d","a","One season back","One season back","One season on","One season on"];
+  for (const row of rows) console.log(row.id, row.name, row.type, row.trusted, row.bubble, row.handled,
+    row.season, JSON.stringify(row.blocks), row.transform);
+  assert.deepEqual(rows.map(r => r.name), names);
+  assert(rows.every((r,i) => r.bubble && r.trusted === (i >= 7)));
+  assert(rows.slice(7,14).every(r => r.type === "keydown" && r.handled));
+  assert.notEqual(rows[6].transform, rows[7].transform);
+  assert.notEqual(rows[7].transform, rows[8].transform);
+  assert.deepEqual(rows.slice(14).map(r => r.season), [2,1,0,1]);
+  assert.equal(await p.locator(".slider").inputValue(), "2");
+  assert.deepEqual(errors, []);
+  for (const row of rows) {
+    const target = [5,6,12,13].includes(row.id);
+    assert.deepEqual(row.blocks, target ? [[row.id,200,3,true,row.type === "keydown"]] : [], "event " + row.id);
+  }
+  console.log("No carryover");
+  const zoom = () => p.locator('button[aria-label="Zoom in"]').first().evaluate(b => b.click());
+  const pan = () => p.keyboard.press("d");
+  for (const [kind, send] of [["click", zoom], ["keydown", pan]]) {
+    for (const failure of ["absent", "stopped", "rejected"]) {
+      if (failure === "stopped") await p.evaluate(type => {
+        document.addEventListener(type, e => e.stopPropagation(), { once: true });
+      }, kind);
+      const miss = async () => {
+        if (failure === "stopped") await send();
+        if (failure === "rejected") throw new Error("dispatch rejected");
+      };
+      await assert.rejects(busyNext(kind, 200, miss),
+        failure === "rejected" ? /dispatch rejected/ : /did not reach the window/);
+      await send();
+      const events = await p.evaluate(() => window.rows.splice(18));
+      assert.deepEqual(events.map(e => [e.type, e.bubble, e.blocks]),
+        failure === "stopped" ? [[kind,false,[]], [kind,true,[]]] : [[kind,true,[]]]);
+      console.log(kind, failure, "clean next event");
+    }
+  }
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); }

@@ -1,0 +1,56 @@
+diff --git a/src/web/scrub.mjs b/src/web/scrub.mjs
+index cda14080..2d693105 100644
+--- a/src/web/scrub.mjs
++++ b/src/web/scrub.mjs
+@@ -151,19 +151,34 @@ async function checkHoles() {
+   }
+   // A busy page as a slow phone has it, in the task of the gesture itself: the camera's glide starts late, after the glide's
+   // own timer has run.
+-  const busyNext = (ms) =>
+-    ms > 0 &&
+-    p.evaluate((ms) => {
++  const busyNext = async (kind, ms, gesture) => {
++    if (ms === 0) return gesture();
++    const finish = await p.evaluateHandle(({ kind, ms }) => {
++      let ran = false;
+       const block = () => {
++        ran = true;
+         const end = performance.now() + ms;
+         while (performance.now() < end);
+       };
+-      for (const kind of ["click", "keydown"]) window.addEventListener(kind, block, { once: true, capture: false });
+-    }, ms);
++      window.addEventListener(kind, block, { once: true });
++      return () => {
++        // A missed gesture must not leave the next one busy.
++        window.removeEventListener(kind, block);
++        return ran;
++      };
++    }, { kind, ms });
++    let ran;
++    try {
++      await gesture();
++    } finally {
++      ran = await finish.evaluate((remove) => remove());
++      await finish.dispose();
++    }
++    if (!ran) throw new Error(`busy ${kind} did not reach the window`);
++  };
+   for (const [label, busy] of [["Zoom out", 0], ["Zoom out", 0], ["Zoom in", 0], ["Zoom in", 0], ["Zoom in", 0], ["Zoom out", 200], ["Zoom in", 200]]) {
+-    await busyNext(busy);
+     // On a phone the buttons are tucked away: clicked as a script would.
+-    await p.locator(`button[aria-label="${label}"]`).first().evaluate((b) => b.click());
++    await busyNext("click", busy, () => p.locator(`button[aria-label="${label}"]`).first().evaluate((b) => b.click()));
+     for (const ms of busy > 0 ? [180, 60, 60, 60] : [40, 80, 80]) {
+       await p.waitForTimeout(ms);
+       results.push(await check(`${label}${busy > 0 ? ", the page busy" : ""}, gliding`));
+@@ -172,8 +187,7 @@ async function checkHoles() {
+     results.push(await check(`${label}, done`));
+   }
+   for (const [key, busy] of [["d", 0], ["d", 0], ["s", 0], ["a", 0], ["w", 0], ["d", 200], ["a", 200]]) {
+-    await busyNext(busy);
+-    await p.keyboard.press(key);
++    await busyNext("keydown", busy, () => p.keyboard.press(key));
+     for (const ms of busy > 0 ? [40, 50, 50, 50] : [50, 100]) {
+       await p.waitForTimeout(ms);
+       results.push(await check(`key ${key}${busy > 0 ? ", the page busy" : ""}, gliding`));
