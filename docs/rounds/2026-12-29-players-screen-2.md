@@ -67,6 +67,10 @@ After adding an envoy or a toll, players looked to the seal for confirmation. Th
 The tests compare the count with the orders to submit, including two equal sales and removal down to zero.
 The screen check adds a toll, opens it from Inbox and removes it by keyboard before sealing.
 
+On a 320 × 568 phone, the heading and toll left only the top of Remove visible. At 568 × 320 they hid
+it completely. The jump now starts at the first order, with Remove beside its text. The heading still
+names the group for a screen reader. The screen check tries both sizes before restoring the larger phone.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

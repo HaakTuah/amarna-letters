@@ -133,6 +133,13 @@ async function checkQueue(page) {
   assert((await section.innerText()).includes("toll of 5%"));
   const remove = button(section, "Remove");
   await reachable(remove);
+  assert(await section.locator("small").evaluate(el => {
+    const panel = el.closest(".panelbody").getBoundingClientRect();
+    const text = el.getBoundingClientRect();
+    return text.top >= panel.top && text.bottom <= panel.bottom && text.left >= panel.left && text.right <= panel.right;
+  }), "The toll is clipped on arrival");
+  assert(await page.evaluate(() => scrollX === 0 && scrollY === 0), "The queue scrolled the page");
+  await checkBar(page);
   await page.keyboard.press("Tab");
   await button(page.locator("#orders-other"), "Remove").and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Enter");
@@ -144,6 +151,14 @@ async function checkQueue(page) {
 async function orders(page, name) {
   await checkBar(page);
   await quiet(page, "Egypt");
+  if (name === "phone") {
+    const original = page.viewportSize();
+    for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+      await page.setViewportSize(size);
+      await checkQueue(page);
+    }
+    await page.setViewportSize(original);
+  }
   await checkQueue(page);
   for (const [from, to] of [["Akhetaten", "Men-nefer"], ["Men-nefer", "Akhetaten"]]) {
     const unit = page.locator("#orders-troops .unitrow").filter({ hasText: "Army " + from }).locator("select");
