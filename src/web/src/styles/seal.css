@@ -70,6 +70,6 @@
 
 /* The three-line status and a 44px first row share the shortest landscape panel. */
 @media (orientation: landscape) and (max-height: 350px) {
-    .seal-status:has(button) p { line-height: 1.1; }
+    .seal-status:has(button) p { line-height: 1.1; align-self: stretch; align-content: center; }
     #orders-other:focus { scroll-margin-block: 0; }
 }

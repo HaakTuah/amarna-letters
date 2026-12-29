@@ -17,6 +17,19 @@ const lost = newGameEvent({ kind: "ship-lost", text: `A ship was lost near ${pla
 const frames = Array.from({ length: 8 }, (_, i) => frame(i, i === 3 ? { events: [lost] } : {}));
 const words = (x: { line: string }[]): string[] => x.map((l) => l.line);
 
+test("the opening names only the available control, independent of the eyes on the map", () => {
+  const scene = buildScene(frames, 0, "Hatti");
+  const opening = (action?: "orders" | "audience" | "step") =>
+    renderToStaticMarkup(createElement(SeasonPanel, { scene, ledger: [], opening: action, onProvince: () => {}, onPerson: () => {} }));
+  expect(opening()).toContain("Every power holds its homeland");
+  expect(opening()).not.toMatch(/Step forward|Your orders|Seal|audience/);
+  expect(opening("step")).toContain("Step forward to see the first season.");
+  expect(opening("orders")).toMatch(/Your orders.*Seal ends your turn/);
+  expect(opening("orders")).not.toMatch(/Step forward|audience/);
+  expect(opening("audience")).toContain("Return to the audience to answer the envoy.");
+  expect(opening("audience")).not.toMatch(/Step forward|Your orders|Seal/);
+});
+
 describe("SeasonLedger", () => {
   test("The ledger holds the last few seasons' closing lines, newest first, and never the opening", () => {
     const god = closingLedger(frames, 7, null, new Map());

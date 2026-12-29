@@ -111,7 +111,8 @@ test("zero days at this season's pace still needs the same move and never adds a
     expect(row).not.toMatch(/18 days|arrived|reached/i);
     expect(row.includes("Seal sends Hold")).toBe(!repeat);
     const seal = renderToStaticMarkup(createElement(SealBar, { draft, ask, jump: empty, submit: empty, canSleep: true }));
-    expect(seal).toContain("Next · 1 waiting");
+    expect(seal).toContain("Next · 1 new matter");
+    expect(seal).toContain('aria-label="Next · 1 new matter since the last seal · ');
     expect(seal.includes("1 queued unit order")).toBe(repeat);
     expect(draft.build().orders).toEqual([repeat ? move(province, "nesa") : hold(province)]);
   }

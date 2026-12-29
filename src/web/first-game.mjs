@@ -65,7 +65,7 @@ async function reachable(control) {
   assert(!issue, `${control} ${issue}`);
 }
 
-const next = (page) => bar(page).getByRole("button", { name: /^(Next of |0 to review)/ });
+const next = (page) => bar(page).getByRole("button", { name: /^(Next · |0 new matters since the last seal$)/ });
 const date = (page) => page.locator(".when .date");
 const tab = (page, name) => button(page.locator(".tabs"), name);
 const winner = (page) => page.locator(".ending .long:visible, .ending .short:visible").filter({ hasText: /winner:? .+/i });
@@ -97,21 +97,31 @@ async function audience(page) {
   await tab(page, "Season").click();
   assert(!(await heading.isVisible()));
   assert.equal(await seal(page).count(), 0);
-  await reachable(next(page));
-  assert((await next(page).getAttribute("aria-label")).includes(`envoy of ${court}`));
-  await next(page).click();
+  const action = "Return to audience · 1 waiting";
+  const label = action + before.slice("This audience".length);
+  const back = button(bar(page), label);
+  await reachable(back);
+  assert.equal(await back.innerText(), action);
+  assert((await back.getAttribute("aria-label")).includes(`envoy of ${court}`));
+  assert.equal(await back.getAttribute("title"), label + " (N)");
+  const old = await bar(page).elementHandle();
+  await back.click();
   await heading.and(page.locator(":focus")).waitFor();
   assert.equal(await heading.innerText(), title);
   assert.equal(await line.innerText(), before);
+  assert(await old.evaluate(el => el.isConnected), "The return changed the audience request");
+  await old.dispose();
+  assert.equal(await seal(page).count(), 0);
 }
 
 async function quiet(page, ruler) {
-  const count = button(bar(page), "0 to review");
+  const count = button(bar(page), "0 new matters since the last seal");
   assert(await count.isDisabled());
-  assert.equal(await count.innerText(), "0 to review");
+  assert.equal(await count.innerText(), "0 new matters");
   const line = bar(page).locator("p");
   assert.equal(await line.innerText(), `Seal sends ${ruler}’s orders and ends your turn.`);
   assert(await line.getAttribute("id"));
+  assert(await line.evaluate(el => el.scrollHeight <= el.clientHeight), "The seal explanation is clipped");
   assert.equal(await seal(page).getAttribute("aria-describedby"), await line.getAttribute("id"));
 }
 
@@ -172,6 +182,10 @@ async function orders(page, name) {
   await reachable(button(bar(page), "Show 2 queued unit orders"));
   await checkBar(page);
   await tab(page, "Season").click();
+  const opening = await page.locator(".season-panel p").first().innerText();
+  assert.match(opening, /Your orders.*Seal ends your turn/);
+  assert.doesNotMatch(opening, /Step forward/);
+  assert(await button(page, "Play one season").isDisabled());
   await checkBar(page);
   await submit(page, seal(page));
   await audience(page);
@@ -197,7 +211,7 @@ async function cycle(page, name) {
   for (const [i, text] of [threat, ...orders, threat].entries()) {
     await checkBar(page);
     const n = next(page);
-    assert.equal(await n.getAttribute("aria-label"), "Next of 3 waiting · " + text);
+    assert.equal(await n.getAttribute("aria-label"), "Next · 3 new matters since the last seal · " + text);
     await n.click();
     const target = page.locator(".panelbody :focus");
     await target.waitFor();
