@@ -1,0 +1,76 @@
+id	attempt	path	case_title	outcome	elapsed_ms	limit_ms
+1085	isolated-01.1	src/game/test/model-layer.test.ts	Requests carry the key the browser header caching schema and fallbacks	passed	107269	120000
+1085	isolated-01.1	src/game/test/model-layer.test.ts	Calls are logged with cost and the game replays without the api	passed	99979	120000
+1085	isolated-02.1	src/game/test/sleep-reading.test.ts	Games replay exactly with sleeping seats on and off	passed	109708	120000
+1085	isolated-03.1	src/game/test/who-decides.test.ts	A game with the ladder replays exactly, rungs and audits in its log	passed	112887	120000
+1085	isolated-04.1	src/web/test/canary.test.ts	No seat, model, script king or page is handed a secret, live, in past seasons or on replay	passed	47453	60000
+1085	remaining-01.1	src/game/test/king-shadows.test.ts	Beside every model king's orders and every envoy it answers, the script's decision is logged; the game replays exactly	passed	52378	120000
+1085	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	62228	120000
+1085	remaining-03.1	src/game/test/leader-memory.test.ts	The summary and ledger are logged with the orders and a replay reads them	passed	47327	120000
+1085	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	85915	120000
+1085	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	78424	120000
+1085	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	48745	120000
+1085	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	79383	120000
+1085	remaining-07.1	src/game/test/save-version.test.ts	Seeds replay exactly within the current version with sleep on and off	passed	81297	120000
+1085	remaining-07.1	src/game/test/standing-for-every-seat.test.ts	Script kings give standing orders and one meets its blow	passed	82610	120000
+1085	remaining-08.1	src/game/test/preset.test.ts	Haiku kings play through the simulated api	passed	110119	120000
+1085	remaining-09.1	src/batch/test/repeat.test.ts	is the same for two runs side by side, each with its own log	passed	126723	180000
+1085	remaining-10.1	src/game/test/id-counter.test.ts	A new kind of object made during play leaves the game unchanged 1	passed	67663	300000
+1085	remaining-10.1	src/game/test/id-counter.test.ts	A new kind of object made during play leaves the game unchanged 2	passed	62370	300000
+1085	remaining-11.1	src/game/test/file-seat.test.ts	A file seat sleeps by default and replays exactly	passed	78266	120000
+1085	remaining-12.1	src/web/test/map-scene.test.ts	A court sees only its own people and foreign envoys at its court 3	passed	58644	120000
+1085	replay.1	src/game/test/runner.test.ts	Script games finish and replay exactly	timeout	757684	600000
+1085	replay.1	src/game/test/runner.test.ts	A character that belongs to no court summarizes its memory as any other	passed	2815	120000
+1085	replay.1	src/game/test/runner.test.ts	Script characters summarize their memories and replays still match	passed	73274	120000
+1085	replay.1	src/game/test/runner.test.ts	Snapshots allow rewinding to any turn	passed	11075	120000
+1085	replay.1	src/game/test/runner.test.ts	A saved game resumes with live seats	passed	14104	120000
+1085	replay.1	src/game/test/runner.test.ts	A human seat waits for orders and answers	passed	16980	120000
+1085	replay.1	src/game/test/runner.test.ts	Signals are detected in script games	passed	30319	120000
+1095	remaining-01.1	src/game/test/notice-shapes.test.ts	The notices a court reads carry none of the audit's tells, and the season's works notice varies	passed	44168	120000
+1095	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	56575	120000
+1095	remaining-03.1	src/game/test/leader-memory.test.ts	The summary and ledger are logged with the orders and a replay reads them	passed	46830	120000
+1095	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	83864	120000
+1095	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	69541	120000
+1095	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	43415	120000
+1095	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	73979	120000
+1095	remaining-07.1	src/game/test/save-version.test.ts	Seeds replay exactly within the current version with sleep on and off	passed	90860	120000
+1095	remaining-07.1	src/game/test/standing-for-every-seat.test.ts	Script kings give standing orders and one meets its blow	passed	94972	120000
+1095	remaining-08.1	src/game/test/preset.test.ts	Haiku kings play through the simulated api	passed	105451	120000
+1095	remaining-09.1	src/batch/test/repeat.test.ts	is the same for two runs side by side, each with its own log	passed	142673	180000
+1095	remaining-10.1	src/game/test/id-counter.test.ts	A new kind of object made during play leaves the game unchanged 1	passed	62008	300000
+1095	remaining-11.1	src/game/test/file-seat.test.ts	A file seat sleeps by default and replays exactly	passed	82585	120000
+1095	remaining-12.1	src/web/test/map-scene.test.ts	A court sees only its own people and foreign envoys at its court 3	passed	62623	120000
+1077	remaining-01.1	src/game/test/king-shadows.test.ts	Beside every model king's orders and every envoy it answers, the script's decision is logged; the game replays exactly	passed	41825	120000
+1077	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	64761	120000
+1077	remaining-02.1	src/game/test/terrain-bot.test.ts	Script kings hold by the ground and beat it in play and the games replay exactly	passed	60254	600000
+1077	remaining-03.1	src/engine/test/engine.test.ts	Game ends at its drawn last season, and always by the cap	passed	50060	120000
+1077	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	99964	120000
+1077	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	88145	120000
+1077	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	52117	120000
+1077	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	79680	120000
+1077	remaining-07.1	src/game/test/save-version.test.ts	Seeds replay exactly within the current version with sleep on and off	passed	100169	120000
+1077	remaining-07.1	src/game/test/standing-for-every-seat.test.ts	Script kings give standing orders and one meets its blow	passed	100318	120000
+1077	remaining-08.1	src/game/test/preset.test.ts	Presets keep the players own seat	passed	20	120000
+1077	remaining-08.1	src/game/test/preset.test.ts	Only the free preset works without a key	passed	1	120000
+1077	remaining-08.1	src/game/test/preset.test.ts	Estimates rise with the models	passed	17	120000
+1077	remaining-08.1	src/game/test/preset.test.ts	Haiku kings play through the simulated api	timeout	136643	120000
+1077	remaining-08.1	src/game/test/preset.test.ts	Saved games remember who played what	passed	58	120000
+1077	remaining-09.1	src/batch/test/repeat.test.ts	is the same for two runs side by side, each with its own log	passed	139024	180000
+1077	remaining-10.1	src/game/test/id-counter.test.ts	A new kind of object made during play leaves the game unchanged 1	passed	65660	300000
+1077	remaining-11.1	src/game/test/file-seat.test.ts	A file seat sleeps by default and replays exactly	passed	83571	120000
+1077	remaining-12.1	src/web/test/map-scene.test.ts	A court sees only its own people and foreign envoys at its court 3	passed	60917	120000
+1100	remaining-01.1	src/game/test/king-shadows.test.ts	Beside every model king's orders and every envoy it answers, the script's decision is logged; the game replays exactly	passed	43108	120000
+1100	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	64296	120000
+1100	remaining-02.1	src/game/test/terrain-bot.test.ts	Script kings hold by the ground and beat it in play and the games replay exactly	passed	60357	600000
+1100	remaining-03.1	src/engine/test/engine.test.ts	Game ends at its drawn last season, and always by the cap	passed	50613	120000
+1100	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	99616	120000
+1100	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	87765	120000
+1100	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	55742	120000
+1100	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	80120	120000
+1100	remaining-07.1	src/game/test/save-version.test.ts	Seeds replay exactly within the current version with sleep on and off	passed	75081	120000
+1100	remaining-07.1	src/game/test/standing-for-every-seat.test.ts	Script kings give standing orders and one meets its blow	passed	84608	120000
+1100	remaining-08.1	src/game/test/preset.test.ts	Haiku kings play through the simulated api	passed	97042	120000
+1100	remaining-09.1	src/batch/test/repeat.test.ts	is the same for two runs side by side, each with its own log	passed	141949	180000
+1100	remaining-10.1	src/game/test/id-counter.test.ts	A new kind of object made during play leaves the game unchanged 1	passed	74170	300000
+1100	remaining-11.1	src/game/test/file-seat.test.ts	A file seat sleeps by default and replays exactly	passed	68634	120000
+1100	remaining-12.1	src/web/test/map-scene.test.ts	A court sees only its own people and foreign envoys at its court 3	passed	66408	120000
