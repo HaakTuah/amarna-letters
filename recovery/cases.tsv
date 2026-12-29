@@ -1,0 +1,12 @@
+batch	path	full_name	outcome	elapsed_ms	limit_ms
+short-engine	src/engine/test/held-king.test.ts	HeldKingTests > His captor's watchmen guard him: well guarded, the best of kings does not get away	passed	13495	120000
+short-game	src/game/test/human-sleep.test.ts	HumanSleepTests > A seat that stays awake is asked every season	passed	7718	120000
+short-web	src/web/test/hold.test.ts	A season held still > Pausing holds the season, playing again goes on from where it stood, and its end is told only then	passed	2716	120000
+short-web	src/web/test/pages-workflow.test.ts	starts fresh verification at readiness and later pushes, keeping previews and close apart from main	passed	61	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'docs/notes.md', …(1) ]	failed	74	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'core/scripts/parse-yaml.mjs' ]	failed	38	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'core/.packages/package-lock.json' ]	failed	31	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ …(3) ]	failed	30	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ …(2) ]	failed	31	120000
+short-web	src/web/test/pages-workflow.test.ts	requires exactly the selected work, including the actual browser step for app changes	passed	60	120000
+short-web	src/web/test/probe.test.ts	Probe > a Free game, measured as it goes	skipped	-	1000000
