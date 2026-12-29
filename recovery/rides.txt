@@ -1,0 +1,173 @@
+// #1079. Characterize the checked-out game with server-rendered controls and in-memory play.
+import { strict as assert } from 'node:assert';
+import { registerHooks, createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const pkg = pathToFileURL((process.argv[2] ?? '.') + '/package.json');
+const req = createRequire(pkg);
+const ts = req('typescript');
+const { renderToStaticMarkup } = req('react-dom/server');
+const { createElement, Children } = req('react');
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec.startsWith('@amarna/')) return next(pathToFileURL('src/' + spec.slice(8) + '/src/index.ts').href, ctx);
+    if (/^[a-z@]/.test(spec) && /\.tsx?$/.test(ctx.parentURL)) return next(spec, { ...ctx, parentURL: pkg.href });
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    if (!url.endsWith('.tsx')) return next(url, ctx);
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext }
+    });
+    return { format: 'module', shortCircuit: true, source: outputText };
+  }
+});
+const { Dict, newGame, newGameConfig, newTurnSubmission, TurnEngine, OrderValidator,
+        Views, hire, dispatch, moveCourt, govern, RiderBackTitle } = await import('@amarna/engine');
+const { CourtSection } = await import('./src/web/src/components/orders/CourtSection.tsx');
+const { useOrders } = await import('./src/web/src/components/orders/use-orders.ts');
+const { OrderDraft } = await import('./src/web/src/ui/order-draft.ts');
+
+// Load only the map fixture and its dependencies, without a test runner.
+const path = 'src/engine/test/support.ts';
+const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest);
+const helpers = source.statements.filter(s =>
+  ['smallWorld', 'unruled'].includes(s.name?.text) || s.declarationList?.declarations[0].name.text === 'OldWalls'
+);
+assert.equal(helpers.length, 3);
+const fixture = ts.transpileModule(
+  'import { alive, ownedBy, WorldMap } from "@amarna/engine";\n' + helpers.map(s => s.getText(source)).join('\n'),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } }
+);
+const { smallWorld } = await import('data:text/javascript,' + encodeURIComponent(fixture.outputText));
+const me = 'Egypt', other = 'Babylonia', id = 'c68', kush = 'nubia';
+const ride = (where = kush, rider = id, via = null) => hire(rider, 100, 1, null, { what: 'ride', where, payOnDone: true, via });
+const open = () => smallWorld(newGame(1, newGameConfig({ catastropheChance: 0 })), me, other);
+const submission = orders => newTurnSubmission({ orders });
+const refusal = (s, ...orders) => new OrderValidator(s).validate(me, submission(orders)).rejected.map(r => r.reason);
+function next(s, ...orders) {
+  assert.deepEqual(refusal(s, ...orders), []);
+  new TurnEngine(s).resolve(new Dict([[me, submission(orders)]]));
+  new TurnEngine(s).beginTurn();
+}
+
+// Ask the component to retain Kush. Read both the rendered options and the order its enabled button creates.
+function picker(s, v) {
+  const draft = new OrderDraft(v);
+  let tree;
+  function Form() {
+    const ctx = useOrders(draft, s, () => {}, () => {});
+    if (ctx.f.errandWhat !== 'ride') {
+      ctx.set({ errandWhat: 'ride', errandWhere: kush, payOnDone: true, wages: { [id]: 100 } });
+      return null;
+    }
+    tree = CourtSection({ c: ctx });
+    return tree;
+  }
+  const html = renderToStaticMarkup(createElement(Form));
+  const label = html.match(/A job offered:.*?<\/label>/)[0];
+  assert.match(label, /value="ride"/);
+  const destinations = [...label.split('</select>')[1].matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
+  function nodes(el) {
+    return Children.toArray(el?.props?.children).flatMap(child => [child, ...nodes(child)]);
+  }
+  const row = nodes(tree).find(x => x.type === 'div' && x.key?.endsWith('$' + id));
+  const button = nodes(row).find(x => x.type === 'button' && x.props.children[0].startsWith('Offer the job'));
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  assert.equal(draft.other.length, 1);
+  return { destinations, order: draft.other[0] };
+}
+const { Board } = await import('./src/game/src/bots/board.ts');
+const { Brain } = await import('./src/game/src/bots/brain.ts');
+const { rideOrders } = await import('./src/game/src/bots/rides.ts');
+const { HSet } = await import('@amarna/engine');
+function bot(v) {
+  assert(!v.sieges.some(s => s.province === kush));
+  assert(!Board.Map.neighbors(kush).some(x => v.owner.tryGet(x) === other));
+  return rideOrders(new Board(v), new Brain(me, 1), new HSet(), v.gold);
+}
+function reachFive(alone = false) {
+  const s = open();
+  new TurnEngine(s).beginTurn();
+  assert.match(refusal(s, ride())[0], /this season without a rider/);
+  next(s, moveCourt('hattusa', alone));
+  while (s.turn < 5) next(s);
+  const v = Views.for(s, me);
+  assert.deepEqual([v.turn, v.seat, v.courtAt, v.far.includes(kush)], [5, 'hattusa', alone ? 'akhetaten' : 'hattusa', !alone]);
+  assert.deepEqual(refusal(s, ride()), []);
+  assert.deepEqual(picker(s, v), { destinations: [kush], order: ride() });
+  assert.deepEqual(bot(v), []);
+  return s;
+}
+function report(v) {
+  const p = v.provinces.find(p => p.province === kush);
+  return [v.ownerAsOf.get(kush), v.ownerFrom.get(kush), p.reported, p.coffer];
+}
+const returned = v => v.inbox.filter(i => i.title === RiderBackTitle).map(i => i.body);
+const sourceName = 'your rider Hekanefer';
+function reachSix() {
+  const s = reachFive();
+  const v = Views.for(s, me);
+  assert.deepEqual(report(v), [3, 'word from abroad', 3, 0]);
+  next(s, picker(s, v).order);
+  const now = Views.for(s, me);
+  assert.equal(now.turn, 6);
+  assert.deepEqual(report(now), [5, sourceName, 5, 96]);
+  assert.deepEqual(returned(now), ['Hekanefer rode to Kush and back with its report of season 5.']);
+  return s;
+}
+
+reachFive(true);
+const s = reachSix();
+const v = Views.for(s, me);
+const picked = picker(s, v);
+assert.deepEqual(picked, { destinations: ['thebes'], order: ride('thebes') });
+assert.deepEqual(v.provinces.filter(p => !refusal(s, ride(p.province)).length).map(p => p.province).sort(),
+                 ['akhetaten', kush, 'thebes']);
+assert.equal(v.owner.get('babylon'), other);
+assert.match(refusal(s, ride('delta'))[0], /this season without a rider/);
+assert.match(refusal(s, ride('babylon'))[0], /you do not hold Babili/);
+assert.deepEqual(bot(v), []);
+next(s, ride());
+const again = Views.for(s, me);
+const control = reachSix();
+next(control);
+const skip = Views.for(control, me);
+assert.deepEqual([again.turn, skip.turn], [7, 7]);
+assert.deepEqual(returned(again), ['Hekanefer rode to Kush and back with its report of season 6.']);
+assert.deepEqual(returned(skip), []);
+assert.deepEqual(report(again), [6, sourceName, 6, 144]);
+assert.deepEqual(report(skip), [5, 'word from abroad', 5, 96]);
+console.log('T6 offered', picked.destinations, 'T7 repeat', report(again), 'T7 skip', report(skip));
+
+// Both orders pass together. The earlier grant changes availability before the offer resolves.
+const busy = reachSix();
+next(busy, govern('delta', id), ride());
+const after = Views.for(busy, me);
+assert(after.governors.some(g => g.character === id && g.province === 'delta'));
+assert(after.court.some(c => c.id === id && c.name === 'Hekanefer'));
+const declined = view => view.inbox.find(i => i.title === 'Not hired' && i.body.startsWith('Hekanefer ')).body;
+assert.match(declined(after), /send the offer with an envoy/);
+assert.deepEqual(returned(after), []);
+const direct = refusal(busy, ride());
+assert.match(direct[0], /goes with an envoy/);
+const via = after.court.find(c => c.ready).id;
+const envoy = dispatch(via, other, 'Greetings.');
+assert.deepEqual(refusal(busy, envoy), []);
+const carried = ride(kush, id, via);
+const retry = refusal(busy, envoy, carried);
+assert.match(retry[0], /name no envoy/);
+assert.deepEqual(refusal(busy, envoy, { ...carried, what: 'spy', where: other }), []);
+console.log('Grant + ride:', declined(after), 'Direct:', direct[0], 'Carried:', retry[0]);
+
+// Isolate the duty predicate in hireAll. This synthetic control makes no claim of reachability.
+const probe = reachFive();
+const rider = probe.characters.find(c => c.id === id);
+assert.equal(rider.at, me);
+rider.duty = 'Travelling';
+new TurnEngine(probe).hireAll([{ p: me, h: ride() }]);
+assert.equal(rider.at, me);
+assert.equal(declined(Views.for(probe, me)), declined(after));
+console.log('Seat, distance, availability and carried-job controls passed.');
