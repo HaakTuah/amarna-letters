@@ -1,0 +1,129 @@
+import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+const src = name => pathToFileURL(process.cwd() + "/src/" + name).href;
+registerHooks({resolve(name, ctx, next) {
+  if (name === "@amarna/engine") return { shortCircuit:true, url:src("engine/src/index.ts") };
+  if (name === "vitest") return { shortCircuit:true, url:"data:text/javascript,export function expect(){throw Error('unexpected assertion')}" };
+  if (name === "react") return { shortCircuit:true, url:"data:text/javascript,export function useSyncExternalStore(){throw Error('unexpected hook')}" };
+  return next(name,ctx);
+}});
+const { Dict, TurnEngine, Views, newGame, newGameConfig, newId, newUnit,
+  newTurnSubmission, newStandingRequest, newMandate, command, mandateOrder,
+  hold, move, disband, serialize, deserialize, SeatViewSchema, TurnSubmissionSchema,
+  inboxOf } = await import("@amarna/engine");
+const { removeAll, smallWorld } = await import(src("engine/test/support.ts"));
+const { OrderDraft } = await import(src("web/src/ui/order-draft.ts"));
+await import(src("game/src/bots/commander.ts"));
+
+const p = "Egypt", far = "ekallate", dest = "arrapha";
+const run = (variant, mode, turns) => {
+  const at = variant === "near" ? "memphis" : far;
+  const s = smallWorld(newGame(1,newGameConfig({peopleDefence:0, catastropheChance:0})),p,"Assyria");
+  removeAll(s.units,u=>u.province===at);
+  s.owner.set(at,p);
+  const u = newUnit({id:newId(s,"u"),power:p,kind:"Army",province:at,home:at,men:1000});
+  s.units.push(u);
+  const first = newTurnSubmission({orders:[disband(at)]});
+  const paired = variant === "wait" || variant === "enter";
+  if (paired) {
+    s.owner.set("steppe",p);
+    const c = s.characters.filter(x=>x.employer===p && x.at===p).sort((a,b)=>b.traits.loyalty-a.traits.loyalty)[0];
+    first.orders.push(command(at,c.id),mandateOrder(at,newMandate({task:"guard",target:at})));
+    first.standing.push(newStandingRequest({when:"UnitEnters",province:"terqa",orders:[move(at,dest)]}));
+  }
+  const rows = [], reports = [];
+  let before;
+  for(let t=1;t<=turns;t++) {
+    const e = new TurnEngine(s);
+    e.beginTurn();
+    assert.equal(s.turn,t);
+    const wire = serialize(SeatViewSchema,Views.for(s,p));
+    if (t===2) before=wire;
+    const v = deserialize(SeatViewSchema,wire);
+    const d = new OrderDraft(v);
+    if (t===1) {
+      assert.equal(v.courtAt,"akhetaten");
+      assert.deepEqual([e.wordTo(p,at),e.wordFrom(p,at)],at===far?[1,1]:[0,0]);
+      assert.deepEqual([e.wordTo(p,"taidu"),e.wordFrom(p,"taidu")],[0,1]);
+    }
+    if (t===2 || t===3) {
+      assert.equal(d.units.has(at),at===far);
+      if (at===far) {
+        assert(!v.visible.includes(at));
+        assert.deepEqual(d.build().orders.filter(o=>o.unit===at),[hold(at)]);
+        if (mode==="explicit") {
+          const untouched = serialize(TurnSubmissionSchema,d.build());
+          // Mirror TroopsSection's kind selector twice, ending on Hold.
+          const unit = d.units.get(at);
+          for (const kind of ["disband","hold"]) Object.assign(unit,{kind,target:null,to:null});
+          assert.equal(serialize(TurnSubmissionSchema,d.build()),untouched);
+        }
+      }
+    }
+    const sub = t===1 ? first : {...d.build(),stayAwake:true};
+    if ((t===2 || t===3) && (mode==="omit" || mode===t)) sub.orders=sub.orders.filter(o=>o.unit!==at);
+    if (t>1) assert.equal(sub.standing.length,0);
+    const items = v.inbox.filter(i=>["Orders on the road","Disbanded","Order failed","Word of your troops"].includes(i.title) || i.title.startsWith("Standing order"));
+    for (const i of items) reports.push([t,i.title,i.body]);
+    if (t===3 && at===far) {
+      assert(!v.inbox.some(i=>i.body.includes("disband Ekallate (arrives")));
+      assert(inboxOf(s,p).some(i=>i.turn===2 && i.body.includes("disband Ekallate (arrives in turn 2)")));
+    }
+    const orders = new Dict([[p,deserialize(TurnSubmissionSchema,serialize(TurnSubmissionSchema,sub))]]);
+    if (paired) orders.set("Assyria",newTurnSubmission({orders:t===1?[move("ashur","suhu")]:
+      t===2 && variant==="enter"?[move("suhu","terqa")]:[]}));
+    const result=e.resolve(orders).get(p);
+    assert.equal(result.rejected.length,0);
+    const actions=result.accepted.filter(o=>[at,dest].includes(o.unit)).map(o=>o.type+"@"+o.unit);
+    const road=s.couriers.filter(c=>c.power===p && c.plan.unitId===u.id).map(c=>c.plan.order.type+"@"+c.plan.order.unit+":"+c.arrives);
+    rows.push({t,shown:d.unitAt(at)?.reported ?? "-",actions,road,end:s.units.includes(u)?u.province:"gone"});
+  }
+  return {before,rows,reports};
+};
+
+const turnsOf = (r,title) => r.reports.filter(x=>x[1]===title).map(x=>x[0]);
+const defaults = run("far","default",6), explicit = run("far","explicit",6), omitted = run("far","omit",6);
+assert.deepEqual(defaults,explicit);
+for (const r of [defaults,omitted]) {
+  assert.deepEqual(turnsOf(r,"Disbanded"),[4]);
+  assert.deepEqual(r.rows[1].actions,["disband@ekallate"]);
+  assert.equal(r.rows[1].end,"gone");
+  assert.equal(r.rows[3].shown,"-");
+  assert(r.reports.some(([t,k,b])=>t===3 && k==="Word of your troops" && b.includes("of turn 1")));
+}
+assert.deepEqual(turnsOf(defaults,"Orders on the road"),[2,3,4]);
+assert.deepEqual(turnsOf(defaults,"Order failed"),[5,6]);
+assert(defaults.reports.filter(x=>x[1]==="Order failed").every(x=>x[2].includes("Ekallate hold")));
+assert.deepEqual(turnsOf(omitted,"Orders on the road"),[2]);
+assert.deepEqual(turnsOf(omitted,"Order failed"),[]);
+for (const skip of [2,3]) {
+  const one=run("far",skip,6);
+  assert.deepEqual(turnsOf(one,"Order failed"),[skip===2 ? 6 : 5]);
+}
+const near=run("near","default",3);
+assert.deepEqual(turnsOf(near,"Disbanded"),[2]);
+assert.deepEqual(turnsOf(near,"Orders on the road"),[]);
+assert.equal(near.rows[0].end,"gone");
+const wait=run("wait","default",4), enter=run("enter","default",5), free=run("enter","omit",5);
+assert(wait.before===enter.before && free.before===enter.before);
+assert.equal(wait.rows[1].end,"gone");
+for (const r of [enter,free]) {
+  assert(r.reports.some(([t,k,b])=>t===3 && k.startsWith("Standing order") && b.includes("replaced") && b.includes("disband Ekallate")));
+  assert.deepEqual(r.rows[1].actions,["move@ekallate"]);
+  assert.equal(r.rows[1].end,dest);
+  assert(r.reports.some(([t,k,b])=>t===4 && k==="Word of your troops" && b.includes("marched to Arrapha")));
+}
+assert.deepEqual(enter.rows[2].road,["hold@arrapha:4"]);
+assert(enter.reports.some(([t,k,b])=>t===4 && k==="Orders on the road" && b.includes("Ekallate hold")));
+assert.deepEqual(enter.rows[2].actions,["hold@arrapha"]);
+assert.deepEqual(enter.rows[3].actions,["hold@arrapha"]);
+assert.deepEqual(free.rows[2].actions,["move@arrapha"]);
+assert.equal(free.rows[2].end,far);
+assert(free.reports.some(([t,k,b])=>t===5 && k==="Word of your troops" && b.includes("marched to Ekallate")));
+console.log("Far: T, UnitView.reported, accepted, on road, end");
+for(const r of defaults.rows) console.log(r.t,r.shown,r.actions.join(),r.road.join(),r.end);
+console.log("Failures (turns), default / explicit / omitted:",...[defaults,explicit,omitted].map(r=>turnsOf(r,"Order failed")));
+console.log("Near Disbanded:",turnsOf(near,"Disbanded"));
+console.log("Identical T2 views, T2-T4 end places (no trigger / trigger / trigger without Holds):");
+for(const r of [wait,enter,free]) console.log(r.rows.slice(1,4).map(x=>x.end).join(" "));
