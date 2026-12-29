@@ -1,0 +1,102 @@
+# Linux, Bash and GNU tools. Run once under supervision on CPUs 0–1 at nice 10.
+# Use only existing, trusted local inputs. Set store to a Git working copy
+# containing TR, deps to the root of its prior offline install, nodebin to
+# the directory of native Node 24.22.3 and npm 11.19.1, and browsers to
+# the installed Playwright browser cache. Use absolute paths.
+# Keep outputs private. Stop if the inputs or isolation are unavailable.
+
+set -euo pipefail
+umask 077
+export PATH="${nodebin:?}:/usr/sbin:/usr/bin:/bin"
+test "$(node -v)" = v24.22.3
+test -d "${browsers:?}/chromium_headless_shell-1254"
+tree=54972f21b9c1346f19787c8e0e571097be7c3c26
+private=$(mktemp -d)
+cd "$private"
+mkdir source build-home profile shots
+git -C "${store:?}" ls-tree -rz "$tree" >manifest
+echo 'e36664c2e152653c369ef1cb235f8c6008cd26ac8e3ee1dab697973195aeb69e  manifest' | sha256sum --check
+git -C "$store" archive --format=tar "$tree" | tar -xf - -C source
+cd source
+cmp package-lock.json "${deps:?}/package-lock.json"
+mkdir node_modules
+cp -a "$deps"/node_modules/{.bin,.package-lock.json,*} node_modules/
+cp -a "$deps"/src/web/node_modules src/web/
+cat >../verify.py <<'PY'
+from pathlib import Path
+from hashlib import sha1
+import os,json
+manifest=Path('../manifest').read_bytes().rstrip(b'\0').split(b'\0')
+names=set()
+for entry in manifest:
+    meta,name=entry.split(b'\t',1)
+    mode,typ,oid=meta.split()
+    f=Path(os.fsdecode(name))
+    names.add(f)
+    assert typ==b'blob'
+    assert mode==(b'120000' if f.is_symlink() else (b'100755' if f.stat().st_mode & 0o111 else b'100644')), f
+    data=os.readlink(os.fsencode(f)) if f.is_symlink() else f.read_bytes()
+    assert sha1(b'blob %d\0'%len(data)+data).hexdigest().encode()==oid, f
+files=set()
+for root,dirs,fs in os.walk('.'):
+    for d in list(dirs):
+        p=Path(root,d)
+        if p.is_symlink():
+            files.add(p);dirs.remove(d)
+        elif str(p) in ['node_modules','src/web/node_modules','src/web/dist']: dirs.remove(d)
+    files.update(Path(root,f) for f in fs)
+assert files==names,(files-names,names-files)
+print('verified all',len(names),'tracked file contents and modes')
+def data(path): return json.loads(Path(path).read_text())
+lock=data('package-lock.json')['packages']
+installed=data('node_modules/.package-lock.json')['packages']
+missing=set(lock)-set(installed)-{''}
+assert all(lock[k].get('optional') for k in missing)
+links=0
+for pkg,p in installed.items():
+    assert all(p.get(k)==lock[pkg].get(k) for k in ['link','resolved','version','integrity']),pkg
+    if p.get('link'):
+        assert Path(pkg).is_symlink() and Path(pkg).resolve(strict=True)==Path(p['resolved']).resolve(strict=True)
+        links+=1
+    else:
+        assert data(pkg+'/package.json')['version']==p['version'],pkg
+print('verified',len(installed),'entries including',links,'workspace links, optional omissions',len(missing))
+for n in ('node_modules','src/web/node_modules'):
+    for f in Path(n).rglob('*'):
+        if f.is_symlink(): assert f.resolve(strict=True).is_relative_to(Path.cwd()),f
+print('all dependency links stay local')
+PY
+python3 -I -S -B ../verify.py
+test ! -e src/web/dist
+test ! -e node_modules/.vite
+test ! -e node_modules/.vitest-cache
+test "$(node -p "require('playwright/package.json').version")" = 1.65.0
+home="$private/build-home"
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$home" TMPDIR="$home" \
+  npm_config_offline=true npm_config_ignore_scripts=true npm_config_update_notifier=false \
+  GITHUB_SHA="$tree" npm run build --workspace src/web >../build.log 2>&1
+( cd src/web/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum ) >../dist-list
+sha256sum ../dist-list
+python3 -I -S -B ../verify.py
+
+status=0
+date -u +%FT%T.%3NZ >../smoke-window
+env -i PATH="$PATH" private="$private" PLAYWRIGHT_BROWSERS_PATH="$browsers" \
+  unshare --user --map-current-user --keep-caps --net bash -euo pipefail -c '
+  ip link set lo up
+  test "$(ip -o link show | wc -l)" = 1
+  test -z "$(ip route show)"
+  test -z "$(ip -6 route show default)"
+  date -u +%FT%T.%3NZ >"$private/isolated"
+  exec setpriv --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
+    env -i PATH="$PATH" LANG=C.UTF-8 HOME="$private/profile" TMPDIR="$private/profile" \
+    PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" DEBUG=pw:api \
+    node src/web/smoke.mjs --shots "$private/shots"
+' >../smoke.stdout 2>../diagnostic.log || status=$?
+date -u +%FT%T.%3NZ >>../smoke-window
+echo "$status" >>../smoke-window
+python3 -I -S -B ../verify.py
+( cd src/web/dist && sha256sum --quiet --check --strict "$private/dist-list" )
+sha256sum ../smoke.stdout ../diagnostic.log
+( cd ../shots && export LC_ALL=C && sha256sum *.png ) | sha256sum
+exit "$status"
