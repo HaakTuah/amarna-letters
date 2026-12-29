@@ -1,5 +1,5 @@
 import { AllPowers, MaxAnswerSay, MaxAnswers, answerText, newStandingAnswerRequest, type AnswerBrings, type Power } from "@amarna/engine";
-import { useState } from "react";
+import { useDraftEdit } from "./use-draft-edit.ts";
 import type { OrderDraft } from "../ui/order-draft.ts";
 import { powerName } from "../ui/format.ts";
 import { num } from "./orders/form.ts";
@@ -13,12 +13,8 @@ import { num } from "./orders/form.ts";
  */
 export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: OrderDraft; structured: boolean; onChanged: () => void }) {
   const v = draft.view;
-  const [from, setFrom] = useState<Power | "">("");
-  const [brings, setBrings] = useState<AnswerBrings>("Words");
-  const [minGold, setMinGold] = useState(20);
-  const [seal, setSeal] = useState(false);
-  const [goldBack, setGoldBack] = useState(0);
-  const [say, setSay] = useState("");
+  const { from, brings, minGold, seal, goldBack, say } = draft.fields.answer;
+  const set = useDraftEdit(draft.fields.answer);
   const kept = v.answers.length - draft.cancelAnswers.size + draft.answers.length;
   const add = (): void => {
     draft.answers.push(
@@ -31,7 +27,7 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
         say: structured ? "" : say.trim().slice(0, MaxAnswerSay),
       }),
     );
-    setSay("");
+    set({ say: "" });
     onChanged();
   };
   return (
@@ -77,7 +73,7 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
       {kept < MaxAnswers && (
         <>
           <div className="row" style={{ flexWrap: "wrap" }}>
-            <select value={from} onChange={(e) => setFrom(e.target.value as Power | "")}>
+            <select value={from} onChange={(e) => set({ from: e.target.value as Power | "" })}>
               <option value="">any court's envoy</option>
               {AllPowers.filter((p) => p !== v.power).map((p) => (
                 <option key={p} value={p}>
@@ -85,7 +81,7 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
                 </option>
               ))}
             </select>
-            <select value={brings} onChange={(e) => setBrings(e.target.value as AnswerBrings)}>
+            <select value={brings} onChange={(e) => set({ brings: e.target.value as AnswerBrings })}>
               <option value="Words">who brings only words</option>
               <option value="Gold">who brings gold</option>
               <option value="Tablet">who brings a tablet to seal</option>
@@ -93,23 +89,23 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
             </select>
             {brings === "Gold" && (
               <label>
-                at least <input type="number" min="1" value={minGold} onChange={(e) => setMinGold(num(e.target.value))} style={{ width: "5em" }} /> shekels
+                at least <input type="number" min="1" value={minGold} onChange={(e) => set({ minGold: num(e.target.value) })} style={{ width: "5em" }} /> shekels
               </label>
             )}
           </div>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {(brings === "Tablet" || brings === "Anything") && (
               <label>
-                <input type="checkbox" checked={seal} onChange={(e) => setSeal(e.target.checked)} /> seal his tablet
+                <input type="checkbox" checked={seal} onChange={(e) => set({ seal: e.target.checked })} /> seal his tablet
               </label>
             )}
             <label>
-              send back <input type="number" min="0" max="100" value={goldBack} onChange={(e) => setGoldBack(num(e.target.value))} style={{ width: "4em" }} /> % of his
+              send back <input type="number" min="0" max="100" value={goldBack} onChange={(e) => set({ goldBack: num(e.target.value) })} style={{ width: "4em" }} /> % of his
               gold
             </label>
           </div>
           {!structured && (
-            <input value={say} maxLength={MaxAnswerSay} onChange={(e) => setSay(e.target.value)} placeholder="What you say to him, in your own words (optional)" style={{ width: "100%" }} />
+            <input value={say} maxLength={MaxAnswerSay} onChange={(e) => set({ say: e.target.value })} placeholder="What you say to him, in your own words (optional)" style={{ width: "100%" }} />
           )}
           <button className="small" onClick={add}>
             Add standing answer

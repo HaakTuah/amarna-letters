@@ -37,6 +37,9 @@ import { byName } from "../../ui/order-draft.ts";
 import { map } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
+// Changing origin removes that province from the destination menu.
+const destination = (from: string, to: string): string => from === to ? "" : to;
+
 /** The orders panel's Treasury and land. */
 export function TreasurySection({ c }: { c: OrdersContext }) {
   const { draft, v, me, f, set, others, add, price, sallying } = c;
@@ -153,7 +156,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           <option value="census">Send scribes to count it</option>
           <option value="send">Send gold to its coffer (far provinces)</option>
         </select>
-        <select value={f.grainAt} onChange={(e) => set({ grainAt: e.target.value })}>
+        <select value={f.grainAt} onChange={(e) => set({ grainAt: e.target.value, grainTo: destination(e.target.value, f.grainTo) })}>
           <option value="">{f.grainAction === "caravan" ? "from…" : "at…"}</option>
           {v.provinces
             .map((x) => x.province)
@@ -293,7 +296,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           <option value="shipTrade">Trade abroad by ship</option>
           <option value="shipDeliver">Ship grain to</option>
         </select>
-        <select value={f.tradeFrom} onChange={(e) => set({ tradeFrom: e.target.value })}>
+        <select value={f.tradeFrom} onChange={(e) => set({ tradeFrom: e.target.value, tradeTo: destination(e.target.value, f.tradeTo) })}>
           <option value="">from…</option>
           {v.provinces
             .map((x) => x.province)

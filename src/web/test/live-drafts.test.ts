@@ -1,7 +1,7 @@
 // #1079: looking back or leaving Play must neither lose the draft nor give it to another seat or question.
 import {
   AudienceViewSchema, HostReplySchema, SeatViewSchema, TurnSubmissionSchema, WorldMap, clause, deserialize, hold, move, newAudienceView,
-  newGameState, newSeatView, newTabletView, newUnitView, sell, serialize, support, type HostReply, type Power, type TurnSubmission,
+  forge, newCharacterView, newGameState, newHeldLetterView, newProvinceEconomyView, newSeatView, newTabletView, newUnitView, sell, serialize, support, type HostReply, type Power, type TurnSubmission,
 } from "@amarna/engine";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,6 +10,12 @@ import { AudiencePanel } from "../src/components/AudiencePanel.tsx";
 import { ClauseEditor } from "../src/components/ClauseEditor.tsx";
 import { GameMap } from "../src/components/GameMap.tsx";
 import { OrdersPanel } from "../src/components/OrdersPanel.tsx";
+import { StandingAnswersPanel } from "../src/components/StandingAnswersPanel.tsx";
+import { CommandSection } from "../src/components/orders/CommandSection.tsx";
+import { CourtSection } from "../src/components/orders/CourtSection.tsx";
+import { EnvoysSection } from "../src/components/orders/EnvoysSection.tsx";
+import { LettersSection } from "../src/components/orders/LettersSection.tsx";
+import { TreasurySection } from "../src/components/orders/TreasurySection.tsx";
 import { TroopsSection } from "../src/components/orders/TroopsSection.tsx";
 import { SeasonBrief } from "../src/components/SeasonBrief.tsx";
 import { selection } from "../src/map/ways.ts";
@@ -513,4 +519,179 @@ test("The season and inbox start at their own headings even when no decision is 
   const inbox = scrollBody("Inbox");
   expect(inbox).not.toBe(season);
   expect(scrollBody("Inbox")).toBe(inbox);
+});
+
+function unfinished() {
+  const view = newSeatView({
+    power: "Hatti", turn: 2, courtAt: "hattusa",
+    provinces: ["hattusa", "nesa", "tuwanuwa"].map((province) => newProvinceEconomyView({ province })),
+    court: ["first", "second"].map((id) => newCharacterView({ id, name: id, ready: true })),
+    lettersHeld: [newHeldLetterView({ province: "nesa", claimant: "Egypt", written: 1 })],
+  });
+  for (const id of ["nesa", "tuwanuwa"]) {
+    view.owner.set(id, "Hatti");
+    view.ownerAsOf.set(id, 0);
+  }
+  const ask = { ...orders("Hatti"), orders: serialize(SeatViewSchema, view) };
+  update([ask]);
+  return ask;
+}
+function controls() {
+  const { props } = editor();
+  return find(visit(() => OrdersPanel(props)), TreasurySection).props.c;
+}
+
+test("Only an added sale goes with the note when a second amount is left in the form", () => {
+  const ask = unfinished();
+  const c = controls();
+  c.add(sell("nesa", 1));
+  c.draft.notes = "cedar";
+  c.set({ grainAt: "nesa", grainAmount: "3" });
+  s.showTurn(0);
+  update([ask]);
+  expect(visit().some((x) => x.type === OrdersPanel)).toBe(false);
+  s.showTurn(null);
+  const back = controls();
+  expect.soft(back.f).toMatchObject({ grainAt: "nesa", grainAmount: "3" });
+  expect(sent).toEqual([]);
+  back.onSubmit(false);
+  const m = sent[0];
+  if (m.type !== "orders") throw new Error("Expected orders");
+  expect(deserialize<TurnSubmission>(TurnSubmissionSchema, m.json)).toMatchObject({ notes: "cedar", orders: [sell("nesa", 1)] });
+});
+
+test("A command, held letter price and standing answer stay with this seat and this request only", () => {
+  const ask = unfinished();
+  const both = [ask, orders("Arwad", 2, 2)];
+  update(both);
+  function inputs() {
+    const c = controls();
+    const command = visit(() => CommandSection({ c }));
+    const letters = visit(() => LettersSection({ c }));
+    const standing = visit(() => StandingAnswersPanel(c));
+    return [fields(command, "select")[0], fields(letters, "input")[0], fields(standing, "input").at(-1)!];
+  }
+  const [to, price, words] = inputs();
+  change(to, "nesa");
+  change(price, "77");
+  change(words, "Dawn");
+  s.setViewAs("Arwad");
+  expect(controls().draft.build()).toMatchObject({ orders: [hold("hattusa")], answers: [] });
+  s.setViewAs("Hatti");
+  expect(controls().draft.build()).toMatchObject({ orders: [], answers: [] });
+  expect.soft(inputs().map((x) => x.props.value)).toEqual(["nesa", "77", "Dawn"]);
+  update([]);
+  update(both);
+  expect(inputs().map((x) => x.props.value)).toEqual(["", "60", ""]);
+});
+
+function envoyForm() {
+  const c = controls();
+  return visit(() => EnvoysSection({ c }));
+}
+
+test("An unsent letter and tablet retain both clause pickers independently, with only added clauses dispatched", () => {
+  unfinished();
+  change(fields(envoyForm(), "select")[0], "first");
+  const form = envoyForm();
+  const picker = (i: number) => {
+    const props = clauses(envoyForm())[i].props;
+    return fields(visit(() => ClauseEditor(props)), "select")[0];
+  };
+  expect(fields(form, "select")[0].props.value).toBe("first");
+  const [letter, tablet] = fields(form, "textarea");
+  change(letter, " At dawn ");
+  change(tablet, " At dusk ");
+  clauses(form)[0].props.onChange([clause("peace")]);
+  clauses(form)[1].props.onChange([clause("alliance")]);
+  change(picker(0), "askGold");
+  change(picker(1), "tribute");
+  expect(fields(envoyForm(), "textarea").map((x) => x.props.value)).toEqual([" At dawn ", " At dusk "]);
+  expect([picker(0).props.value, picker(1).props.value]).toEqual(["askGold", "tribute"]);
+  const c = controls();
+  expect(c.draft.build().orders).toEqual([]);
+  c.addDispatch();
+  expect(controls().draft.build().orders).toMatchObject([{
+    type: "dispatch", envoy: "first", letter: "At dawn", clauses: [clause("peace")],
+    proposal: { text: "At dusk", clauses: [clause("alliance")] },
+  }]);
+  change(fields(envoyForm(), "select")[0], "second");
+  expect(fields(envoyForm(), "textarea").map((x) => x.props.value)).toEqual(["", ""]);
+  expect([picker(0).props.value, picker(1).props.value]).toEqual(["wellWishes", "wellWishes"]);
+  expect(c.draft.build().orders).toHaveLength(1);
+});
+
+test("Reserving a forger clears that choice in all three menus without losing the unfinished letter", () => {
+  unfinished();
+  const c = controls();
+  c.set({ envoy: "first", spyWho: "first", forgeWho: "first", letter: "At dusk" });
+  const order = forge("first", "seal", ["Egypt"]);
+  c.add(order);
+  const back = controls();
+  expect.soft(back.f).toMatchObject({ envoy: "", spyWho: "", forgeWho: "", letter: "At dusk" });
+  expect(fields(envoyForm(), "textarea")).toHaveLength(0);
+  c.add(order);
+  expect(back.draft.build().orders).toEqual([order]);
+});
+
+test("A destination survives a valid change of caravan origin but cannot become its own origin", () => {
+  unfinished();
+  controls().set({ grainAction: "caravan", grainTo: "nesa", grainAmount: "3" });
+  function origin(value: string) {
+    const c = controls();
+    const tree = visit(() => TreasurySection({ c }));
+    const menus = fields(tree, "select");
+    const i = menus.findIndex((e) => e.props.value === "caravan");
+    expect(i).toBeGreaterThanOrEqual(0);
+    change(menus[i + 1], value);
+    return controls().f.grainTo;
+  }
+  expect.soft(origin("hattusa")).toBe("nesa");
+  expect(origin("nesa")).toBe("");
+  expect(controls().draft.build().orders).toEqual([]);
+});
+
+test("Showing credentials without the seal leaves hidden grant limits out of the letter", () => {
+  unfinished();
+  controls().set({ envoy: "first", letter: "Dawn", showCredentials: true, seal: true, sealGold: 8, sealCede: ["nesa"], sealOpen: ["nesa"] });
+  controls().set({ seal: false });
+  const c = controls();
+  expect(c.f.sealGold).toBe(8);
+  c.addDispatch();
+  expect(c.draft.build().orders).toMatchObject([{ authority: { show: true, seal: false, maxGold: 0, cede: [], open: [] } }]);
+  controls().set({ envoy: "second", letter: "Dusk", seal: true, sealGold: 8, sealOpen: ["nesa"] });
+  controls().addDispatch();
+  expect(c.draft.build().orders[1]).toMatchObject({ authority: { seal: true, maxGold: 8, open: ["nesa"] } });
+});
+
+test("A ship cannot keep the hidden destination when its origin changes to that port", () => {
+  const view = newSeatView({
+    power: "Hatti", turn: 2,
+    provinces: [newProvinceEconomyView({ province: "ugarit" })],
+    units: [newUnitView({ province: "ugaritwaters", kind: "Fleet", power: "Hatti" })],
+  });
+  update([{ ...orders("Hatti"), orders: serialize(SeatViewSchema, view) }]);
+  controls().set({ tradeAction: "shipDeliver", tradeTo: "ugarit", tradeGrain: "3" });
+  const c = controls();
+  const menus = fields(visit(() => TreasurySection({ c })), "select");
+  const i = menus.findIndex((e) => e.props.value === "shipDeliver");
+  expect(i).toBeGreaterThanOrEqual(0);
+  expect(menus[i + 2].props.value).toBe("ugarit");
+  change(menus[i + 1], "ugarit");
+  expect(controls().f).toMatchObject({ tradeFrom: "ugarit", tradeTo: "", tradeGrain: "3" });
+});
+
+test("A rider's province cannot replace the court of an envoy or spy", () => {
+  unfinished();
+  controls().set({ errandWhat: "ride", errandWhere: "Egypt" });
+  const c = controls();
+  const menus = fields(visit(() => CourtSection({ c })), "select");
+  const i = menus.findIndex((e) => e.props.value === "ride");
+  expect(i).toBeGreaterThanOrEqual(0);
+  change(menus[i + 1], "tuwanuwa");
+  change(menus[i], "spy");
+  expect(controls().f).toMatchObject({ errandWhat: "spy", errandWhere: "Egypt" });
+  controls().set({ errandWhat: "ride" });
+  const back = controls();
+  expect(fields(visit(() => CourtSection({ c: back })), "select")[i + 1].props.value).toBe("tuwanuwa");
 });

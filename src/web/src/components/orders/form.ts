@@ -1,5 +1,10 @@
 import {
+  type AnswerBrings,
   type Clause,
+  type Engage,
+  type MandateTask,
+  type SeatView,
+  type Withdraw,
   AllPowers,
   WorldMap,
   newGreetingOptions,
@@ -8,6 +13,7 @@ import {
   type Power,
   type UnitKind,
 } from "@amarna/engine";
+import { clauseDraft } from "../../ui/audience-draft.ts";
 
 /** The map of the game in play, read when used (item 18b: a setup plays on part of it). */
 export const map = (): WorldMap => WorldMap.default;
@@ -77,6 +83,7 @@ export interface Form {
   /** The owner's answers to item 11a: the errand of a job offered (envoy or spy, and where), and the standing order to pay the rest when it is done. */
   errandWhat: "envoy" | "spy" | "stay" | "ride";
   errandWhere: string;
+  rideTo: string;
   payOnDone: boolean;
   oath: boolean;
   /** The tablet marked as a vassal treaty (item 11+): who it names the vassal, the writer or the reader; "" for none. */
@@ -108,6 +115,11 @@ export interface Form {
   stTarget: string;
   stTo: string;
   stOrders: Order[];
+}
+
+function jobFields(court: Power) {
+  // A ride names a province. Changing jobs must never put that province in the court menu.
+  return { term: 6, errandWhat: "envoy" as const, errandWhere: court, rideTo: "", payOnDone: true };
 }
 
 export function newForm(me: Power): Form {
@@ -167,10 +179,7 @@ export function newForm(me: Power): Form {
     checkSpend: 30,
     authSpend: 40,
     ransom: 80,
-    term: 6,
-    errandWhat: "envoy",
-    errandWhere: other("Hatti"),
-    payOnDone: true,
+    ...jobFields(other("Hatti")),
     oath: false,
     vassal: "",
     g: newGreetingOptions(),
@@ -197,5 +206,31 @@ export function newForm(me: Power): Form {
     stTarget: "",
     stTo: "",
     stOrders: [],
+  };
+}
+
+/** Unfinished inputs for a single orders request. Only the player’s explicit actions create orders. */
+export function orderFields(view: SeatView) {
+  return {
+    form: newForm(view.power),
+    letterClause: clauseDraft(view.turn),
+    tabletClause: clauseDraft(view.turn),
+    price: {} as Record<string, string>,
+    answer: {
+      from: "" as Power | "", brings: "Words" as AnswerBrings, minGold: 20, seal: false, goldBack: 0, say: "",
+    },
+    command: {
+      courtTo: "",
+      grant: {} as Record<string, string>,
+      m: {
+        unit: "", task: "guard" as MandateTask, target: "", power: "",
+        engage: "advantage" as Engage, withdraw: "outnumbered" as Withdraw, until: 0,
+      },
+      gov: { province: "", person: "", levies: 1 },
+      king: { person: "", tribute: "", price: "", land: "" },
+      food: {} as Record<string, number>,
+      // A player may enter a fee to hire the band or pay it to leave.
+      bandFee: {} as Record<string, number>,
+    },
   };
 }

@@ -72,7 +72,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                     ? "Your letter, in clauses (structured press: kings write only these, and the envoy recites them)"
                     : "The letter's clauses (kings who read only clauses read these; optional beside your words)"}
                 </span>
-                <ClauseEditor clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
+                <ClauseEditor draft={c.draft.fields.letterClause} clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
               </div>
               {!structured && (
               <div className="field">
@@ -139,7 +139,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               <div className="field" style={{ marginTop: ".4rem" }}>
                 <span>A tablet for both kings to seal (optional, {shekels(price("tabletFee"))} for the scribe)</span>
                 {!structured && <textarea maxLength={1200} value={f.tabletText} onChange={(e) => set({ tabletText: e.target.value })} placeholder="By Shamash: ..." />}
-                <ClauseEditor clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
+                <ClauseEditor draft={c.draft.fields.tabletClause} clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
                 <label>
                   <input type="checkbox" checked={f.oath} onChange={(e) => set({ oath: e.target.checked })} /> a sworn alliance
                   {state.config.sharedVictory ? " (counts for a shared victory)" : ""}

@@ -45,7 +45,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
   // #601: the far provinces of yours a rider can bring the report of, and the job's errand and its words.
   // Its report two seasons old or more, as a ride can make fresher (the validator refuses the rest).
   const far = [...v.ownerAsOf.entries()].filter(([x, asOf]) => v.owner.getOrDefault(x, null) === me && v.turn - asOf >= 2 && !map().get(x).isSea).map(([x]) => x);
-  const rideTo = f.errandWhat === "ride" && !far.includes(f.errandWhere) ? (far[0] ?? "") : f.errandWhere;
+  const rideTo = far.includes(f.rideTo) ? f.rideTo : (far[0] ?? "");
   const errand = { what: f.errandWhat, where: f.errandWhat === "stay" ? me : f.errandWhat === "ride" ? rideTo : f.errandWhere, payOnDone: f.payOnDone };
   const errandLabel =
     f.errandWhat === "stay" ? "to stay at court" : f.errandWhat === "ride" ? `to ride for ${provinceName(rideTo)}'s report` : `${f.errandWhat} ${f.errandWhat === "envoy" ? "to" : "on"} ${powerName(f.errandWhere as Power)}`;
@@ -200,7 +200,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
             {far.length > 0 && <option value="ride">ride this season for the report of</option>}
           </select>{" "}
           {f.errandWhat === "ride" && (
-            <select value={rideTo} onChange={(e) => set({ errandWhere: e.target.value })}>
+            <select value={rideTo} onChange={(e) => set({ rideTo: e.target.value })}>
               {far.map((x) => (
                 <option key={x} value={x}>
                   {provinceName(x)}
