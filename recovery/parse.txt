@@ -1,0 +1,112 @@
+// Node 24.22.3, from the repository root. Only the parser and its data run.
+// Load actual option cases, defaults, fixed powers and presets, isolating setup.
+import { registerHooks } from 'node:module'
+import { parseArgs as tokenize } from 'node:util'
+import assert from 'node:assert/strict'
+
+const source = path => JSON.stringify(new URL('./src/' + path, import.meta.url))
+const standins = new Map([
+  ['@amarna/engine', `
+    export { AllPowers, PowerValues } from ${source('engine/src/model/power.ts')}
+    export { newGameConfig } from ${source('engine/src/model/config.ts')}
+    export const Rng = null, endChanceAt = null`],
+  ['@amarna/llm', `
+    export { Presets } from ${source('llm/src/seat-presets.ts')}
+    export { SpendModes, newSpendingSettings } from ${source('llm/src/spending.ts')}`],
+  ['./seat-setup.ts', 'export const SeatChoices=null, characterModel=null, leaderModel=null, narratorModel=null, rungModel=null'],
+  ['./play.ts', 'export const choicesOf = o => ({leaders: new Map(Object.entries(o.leaders))})']
+])
+const hooks = registerHooks({
+  resolve(id, context, next) {
+    if (standins.has(id)) return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(standins.get(id)) }
+    return next(id, context)
+  }
+})
+const {parseArgs} = await import('./src/batch/src/options.ts')
+hooks.deregister()
+
+// Scope is the spellings below. Reapply the original semantics to ordered tokens.
+// A first error or help must win. Reject forms Node otherwise admits.
+const options = {help: {type:'boolean', short:'h'}}
+for (const name of ['null-half','clause-play-half','no-clause-play','plan-ahead-half','no-plan-ahead',
+  'sleeping-scripts','inventory-play-half','no-inventory-play','alternate-script','shared-victory','no-shared-victory'])
+  options[name] = {type:'boolean'}
+for (const name of ['seed','games','preset','plays','leaders','provider','price','sleep','versus','focus','max-turns'])
+  options[name] = {type:'string'}
+function ordered(args, strict) {
+  const {tokens} = tokenize({args, options, tokens:true, strict})
+  const kept = []
+  for (const t of tokens) {
+    const raw = args[t.index]
+    kept.push(raw)
+    if (t.kind !== 'option' || raw !== t.rawName || !Object.hasOwn(options, t.name) || t.name === 'help') break
+    if (t.value !== undefined) kept.push(t.value)
+  }
+  return parseArgs(kept)
+}
+function observe(fn) {
+  const exit = process.exit, log = console.log, error = console.error
+  const output = []
+  try {
+    process.exit = code => { throw {exit:code, output} }
+    console.log = s => output.push(['out',s])
+    console.error = s => output.push(['err',s])
+    return fn()
+  } catch (e) {
+    return e instanceof Error ? {error:e.code ?? e.message} : e
+  } finally {
+    process.exit = exit
+    console.log = log
+    console.error = error
+  }
+}
+
+const cases = [
+  '', '--null-half', '--clause-play-half', '--clause-play-half --clause-play-half',
+  '--null-half --clause-play-half', '--clause-play-half --null-half',
+  '--no-clause-play --clause-play-half', '--clause-play-half --no-clause-play',
+  '--plan-ahead-half', '--sleep on --plan-ahead-half', '--sleeping-scripts --plan-ahead-half',
+  '--sleeping-scripts --plan-ahead-half --sleep off', '--sleeping-scripts --plan-ahead-half --no-plan-ahead',
+  '--no-clause-play --inventory-play-half', '--no-inventory-play --inventory-play-half',
+  '--versus baseline --sleeping-scripts --plan-ahead-half', '--focus Hatti --null-half',
+  '--versus solo --versus baseline', '--versus baseline --versus solo',
+  '--shared-victory --no-shared-victory --shared-victory',
+  '--games 2 --games 5 --seed 1 --seed 2', '--plays small --preset free', '--preset free --plays small',
+  '--leaders human --alternate-script --preset free', '--preset free --alternate-script --leaders human',
+  '--plays small --preset free --plays small', '--sleep off --sleep on --sleeping-scripts --plan-ahead-half',
+  '--focus Hatti --sleeping-scripts --plan-ahead-half', '--clause-play-half --inventory-play-half',
+  '--provider a=one --provider b=two --price x=1,2,3 --price x=4,5,6',
+  '--seed -3', '--seed -2', '--seed --null-half', '--seed', '--seed=2', '--max-turns -1',
+  '-h', '--help --bad', '--bad --help', '-hx', '--', 'extra', '--versus invalid --bad'
+]
+const parsed = new Map()
+for (const raw of cases) {
+  const args = raw ? raw.split(' ') : []
+  const result = observe(() => parseArgs(args))
+  parsed.set(raw, result)
+  assert.deepEqual(observe(() => ordered(args, false)), result, raw)
+  const strict = observe(() => ordered(args, true))
+  if (strict?.error?.startsWith('ERR_PARSE_ARGS_')) console.log(raw, strict.error)
+}
+const o = raw => parsed.get(raw).o
+assert.equal(Object.keys(o('').leaders).length,47)
+assert.deepEqual(o('--clause-play-half'), o('--clause-play-half --clause-play-half'))
+assert.deepEqual(o('--null-half --clause-play-half'), o('--clause-play-half --null-half'))
+assert.deepEqual(o('--no-clause-play --clause-play-half'), o('--clause-play-half --no-clause-play'))
+assert.equal(o('--plays small --preset free').plays, 'large')
+assert.equal(o('--preset free --plays small').plays, 'small')
+assert.equal(o('--plays small --preset free --plays small').plays, 'small')
+const values = raw => tokenize({args:raw.split(' '),options}).values
+assert.deepEqual(values('--plays small --preset free'), values('--plays small --preset free --plays small'))
+assert.equal(o('--no-clause-play --clause-play-half').clausePlay, false)
+assert.equal(o('--no-clause-play --clause-play-half').clausePlayHalf, true)
+assert.equal(o('--null-half --clause-play-half').nullHalf, true)
+assert.equal(o('--null-half --clause-play-half').clausePlayHalf, true)
+assert.equal(o('--plan-ahead-half').config.sleepingSeats, true)
+assert.equal(o('--plan-ahead-half').sleepingScripts, false)
+assert.equal(o('--seed -3').seed, -3)
+assert.equal(o('--seed --null-half').nullHalf,false)
+assert.equal(parsed.get('--seed=2').exit,1)
+assert.equal(parsed.get('--help --bad').exit,0)
+assert.equal(parsed.get('--bad --help').exit,1)
+console.log(cases.length, 'parser comparisons matched with the non-strict adapter')
