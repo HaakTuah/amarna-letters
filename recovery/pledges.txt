@@ -1,0 +1,185 @@
+// From the root of the pinned checkout. No browser, server, test runner or model.
+import { createRequire, registerHooks } from 'node:module'
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+const deps = createRequire(import.meta.url)
+const ts = deps('typescript'), React = deps('react'), {renderToStaticMarkup} = deps('react-dom/server')
+const engine = new URL('./src/engine/src/index.ts', import.meta.url).href
+const react = new Map(['react','react/jsx-runtime'].map(key=>[key,deps.resolve(key)]))
+const read = file => readFileSync(file,'utf8')
+const compilerOptions = {jsx:ts.JsxEmit.ReactJSX, target:ts.ScriptTarget.ESNext, module:ts.ModuleKind.ESNext}
+const js = (code,fileName) => ts.transpileModule(code,{compilerOptions,fileName}).outputText
+registerHooks({
+  resolve(name,ctx,next) {
+    if (name==='@amarna/engine') return {url:engine,shortCircuit:true}
+    if (react.has(name)) return next(react.get(name),ctx)
+    return next(name,ctx)
+  },
+  load(url,ctx,next) {
+    if (!url.endsWith('.tsx')) return next(url,ctx)
+    return {shortCircuit:true,format:'module',source:js(read(new URL(url)),'panel.tsx')}
+  }
+})
+const {newGame,newGameConfig,Dict,dispatch,newTurnSubmission,serialize,deserialize,GameStateSchema,
+       SeatViewSchema,AudienceViewSchema,HostReplySchema} = await import(engine)
+const {GameRunner} = await import('./src/game/src/runner.ts')
+const {ScriptMind} = await import('./src/game/src/bots/script-mind.ts')
+const {TemplateNarrator} = await import('./src/game/src/bots/template-narrator.ts')
+const {AudiencePanel} = await import('./src/web/src/components/AudiencePanel.tsx')
+const {InboxPanel} = await import('./src/web/src/components/InboxPanel.tsx')
+const {briefRows} = await import('./src/web/src/ui/brief.ts')
+// Load only these declarations, leaving the test runner and worker services out.
+function declaration(file,start) {
+  const source=read(file), at=source.indexOf(start)
+  assert(at>=0)
+  return source.slice(at,source.indexOf('\n}',at)+2)
+}
+const setup = ['import {WorldMap,alive,ownedBy} from "@amarna/engine"',
+  ...['const OldWalls:','export function unruled(','export function smallWorld(']
+    .map(start=>declaration('src/engine/test/support.ts',start)),
+  'export '+declaration('src/web/src/session/core.ts','class PageSeat ')]
+const {smallWorld,PageSeat}=await import('data:text/javascript,'+encodeURIComponent(js(setup.join('\n'),'fixture.ts')))
+const home='Egypt', host='Alashiya'
+function panel(a,court,amount,message='',end=true) {
+  let answer, click
+  function Read() {
+    const tree=AudiencePanel({a,court,structured:false,onAnswer:r=>answer=r})
+    function walk(node) {
+      if(!React.isValidElement(node)) return
+      const p=node.props
+      if(node.type==='button' && p.children==='Answer') click=p.onClick
+      if(node.type==='textarea' && p.value!==message) p.onChange({target:{value:message}})
+      if(node.type==='label') {
+        const kids=React.Children.toArray(p.children)
+        const input=kids.find(x=>x.type==='input')?.props
+        if(kids.join('').includes('Send gold back') && amount!==undefined && amount!==input.value)
+          input.onChange({target:{value:String(amount)}})
+        if(kids.join('').includes('End the audience') && end!==input.checked)
+          input.onChange({target:{checked:end}})
+      }
+      React.Children.forEach(p.children,walk)
+    }
+    walk(tree)
+    return tree
+  }
+  const html=renderToStaticMarkup(React.createElement(Read))
+  click()
+  assert.deepEqual([answer.goldBack,answer.goldBackPurity,answer.end,answer.speech],[amount??0,100,end,message])
+  return {answer,html}
+}
+async function play(plan,ids=['c1','c2'],show=false) {
+  const s=smallWorld(newGame(5,newGameConfig({catastropheChance:0})),home,host)
+  const panels=[], heard=[], reports=[], score={}
+  // Latest completed snapshot, the source of Play's Inbox tab outside history.
+  function checkInbox(power,needle,expected) {
+    const state=deserialize(GameStateSchema,game.snapshots.get(game.snapshots.length-1))
+    function earlier() {
+      const tree=InboxPanel({state,power})
+      const input=tree.props.children[0].props.children[1].props.children[0].props
+      if(!input.checked) input.onChange({target:{checked:true}})
+      return tree
+    }
+    const current=renderToStaticMarkup(React.createElement(InboxPanel,{state,power}))
+    const all=renderToStaticMarkup(React.createElement(earlier))
+    assert(!current.includes(needle))
+    assert.equal(all.includes(needle),expected)
+    if(expected && power===host) assert(all.includes('Audience with Keliya') && all.indexOf('Audience with Keliya')<all.indexOf(needle))
+    console.log(power,needle,game.snapshots.length-1,'default absent, earlier',expected)
+  }
+  const seat=new PageSeat(()=>{
+    if(seat.audience) {
+      const {view,court,resolve}=seat.audience
+      const a=serialize(AudienceViewSchema,view), c=serialize(SeatViewSchema,court)
+      const {answer,html}=panel(deserialize(AudienceViewSchema,a),deserialize(SeatViewSchema,c),...plan[panels.length])
+      panels.push({a,c,html})
+      assert.equal(court.gold,60)
+      assert(html.includes('Treasury: 1 mina. Gifts and gold sent back are paid at once'))
+      assert.equal(view.goldBackNamed,view.round===1?0:40)
+      assert.equal(html.includes('already named 40 shekels'),view.round===2)
+      seat.audience=null
+      resolve(deserialize(HostReplySchema,serialize(HostReplySchema,answer)))
+    }
+    if(seat.orders) {
+      const {view,resolve}=seat.orders
+      if(view.turn===2) {
+        score.left=view.gold
+        score.refused=view.inbox.filter(i=>i.kind==='Rejected').map(i=>i.body)
+        if(show) {
+          console.log('Host brief',briefRows(view).map(r=>r.text))
+          console.log('Host records',view.inbox.filter(i=>['Audience','Rejected'].includes(i.kind)).map(i=>[i.title,i.body.split('\n').slice(-2)]))
+          checkInbox(host,'Not enough gold',false)
+        }
+      }
+      seat.orders=null
+      resolve(newTurnSubmission({stayAwake:true}))
+    }
+  },null)
+  const egypt={label:'Egypt',async decide(v) {
+    const replies=v.inbox.filter(i=>i.kind==='EnvoyReport'||i.kind==='Rejected')
+    if(v.turn===2) assert.equal(replies.length,0)
+    if(v.turn===3) {
+      score.returned=replies.map(i=>i.body)
+      score.receipts=s.treasuries.get(home).lots.filter(l=>l.arrivedTurn===3 && l.from===host).map(l=>[l.stated,l.face,l.true])
+      if(show) {
+        console.log('Egypt brief',briefRows(v).map(r=>r.text),score.returned)
+        checkInbox(home,'weighers found 37 shekels',false)
+      }
+    }
+    return newTurnSubmission({orders:v.turn===1?ids.map(id=>dispatch(id,host,"Greetings, brother.")):[]})
+  }}
+  class Watch extends ScriptMind {
+    async react(ctx,h) {
+      const r=await super.react(ctx,h)
+      heard.push([ctx.self.id,h.goldBack,h.goldBackPurity,h.speech,r.speech,s.treasuries.get(host).gold])
+      return r
+    }
+    async write(ctx) {
+      const r=await super.write(ctx)
+      if(ctx.request.task==='EnvoyReport') reports.push([ctx.self.id,ctx.request.cargo.gold,[...ctx.trail.outcomes],r.number])
+      return r
+    }
+  }
+  const game=new GameRunner(s,new Dict([[host,seat],[home,egypt]]),new Watch(),new TemplateNarrator())
+  game.keepSnapshots=show
+  game.tellThreads=game.writeChronicles=false
+  game.changed.push(()=>{
+    if(game.phase==='Turn 2: audiences') {
+      assert.deepEqual(s.audiences.map(a=>[a.envoyId,a.answer,a.dispatch.gold]),ids.map(id=>[id,null,0]))
+      Object.assign(s.treasuries.get(host),{gold:60,lots:[]})
+    }
+    if(game.phase==='Turn 2: orders')
+      score.cargo=s.journeys.filter(j=>j.kind==='EnvoyHomebound').map(j=>[j.characterId,j.cargo.gold,j.arriveTurn])
+  })
+  for(let i=1;i<=3;i++) {
+    await game.playTurn()
+    if(show && i===2) checkInbox(host,'Not enough gold',true)
+    if(show && i===3) checkInbox(home,'weighers found 37 shekels',true)
+  }
+  assert.deepEqual(game.errors,[])
+  assert.equal(heard.length,plan.length)
+  assert(heard.every(([id,g,p,words,reply,left],i)=>id===JSON.parse(panels[i].a).envoy.id && g===(plan[i][0]??0) && p===100 && left===60))
+  assert.equal(reports.length,2)
+  assert.equal(score.returned.length,2)
+  assert.equal(score.left+score.cargo.reduce((n,[,gold])=>n+gold,0),60)
+  assert.deepEqual(score.cargo,reports.map(([id,gold])=>[id,gold,3]))
+  if(show) console.log('Reactions and returns',heard,reports)
+  console.log(ids,plan,score.cargo,score.left,score.refused.length,score.receipts)
+  return {panels,score,heard,reports}
+}
+const both=await play([[40],[40]],undefined,true)
+const second=await play([[],[40]])
+const first=await play([[40],[]])
+assert.deepEqual(both.panels[1],second.panels[1])
+assert.deepEqual([both.score.left,second.score.left,first.score.left],[20,20,20])
+assert.deepEqual([both.score.refused.length,second.score.refused.length,first.score.refused.length],[1,0,0])
+assert.deepEqual(second.score.receipts,[[40,40,40]])
+assert.deepEqual(both.heard[1],second.heard[1])
+assert.deepEqual(both.reports[1],first.reports[1])
+assert.equal(both.score.returned[1],first.score.returned[1])
+assert.deepEqual(both.score.receipts,[[40,37,37]])
+const words="Take forty shekels home."
+const said=await play([[40],[40,words]])
+assert(said.score.returned[1].includes(words))
+console.log(said.score.returned[1])
+for(const plan of [[[],[]],[[30],[30]],[[30],[40]],[[40],[30]],[[40],[40,"",false],[20]],[[40],[40,"",false],[]]]) await play(plan)
+await play([[40],[40]],['c2','c1'])
