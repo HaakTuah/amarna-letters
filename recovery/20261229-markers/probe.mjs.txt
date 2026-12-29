@@ -1,0 +1,175 @@
+// One visible army should return when a spectator steps back after a loss.
+import { build } from 'esbuild'
+import { chromium } from 'playwright'
+import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+
+const web = 'src/web/src'
+const css = readFileSync(web+'/main.tsx','utf8').match(/^import ".*css";/gm).join('\n')
+const entry = css + `
+import { createRoot } from 'react-dom/client'
+import { Play } from './pages/Play.tsx'
+import { session as s } from './session/client.ts'
+import { frameFrom, toWire } from './session/frames.ts'
+import { city } from './map/art.ts'
+import { newGame, newGameConfig } from '@amarna/engine'
+window.s = s
+s.state = newGame(1, newGameConfig({catastropheChance:0}))
+const unit = {id:'single', power:'Egypt', kind:'Army', province:'gaza', men:1000}
+const first = {...frameFrom(s.state, 0, null), units:[unit]}
+const loss = {...first, index:1, turn:first.turn+1, units:[], moves:[
+  {...unit, from:'gaza', order:'hold', target:null, to:null, helped:null,
+   succeeded:false, destroyed:true, targetOwner:null}
+]}
+sessionStorage.setItem('amarna-map-views', JSON.stringify({'fixture:god':{at:city('gaza'),zoom:12}}))
+const tell = (frame, auto) => s.worker.onmessage({data:{
+  type:'update', reset:frame===first, frames:frame?[toWire(frame, frame===first?null:first)]:[],
+  live:{...s.live, gameId:'fixture', hasRunner:true, auto, turn:frame?.turn??s.live.turn}
+}})
+s.worker.postMessage = m => {
+  if(m.type==='auto') setTimeout(()=>tell(m.on && s.frames.length===1 ? loss : null, m.on),0)
+}
+tell(first,false)
+createRoot(document.getElementById('app')).render(<Play/>)
+`
+const bundle = async (zoom, trial) => build({
+  stdin:{contents:entry,loader:'tsx',resolveDir:process.cwd()+'/'+web},
+  write:false, bundle:true, outfile:'probe.js', jsx:'automatic',
+  define:{'import.meta.url':'"https://probe.invalid/"','import.meta.env.DEV':'true',
+          'process.env.NODE_ENV':'"production"'},
+  loader:{'.png':'dataurl','.jpg':'dataurl'},
+  plugins:[{name:'fixture',setup(b){
+    b.onResolve({filter:/worker\.ts\?worker&url$/},()=>({path:'stub',namespace:'fixture'}))
+    b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default "stub"'}))
+    if(trial) b.onLoad({filter:/\/map\/svg-renderer\.ts$/},({path})=>{
+      const original = readFileSync(path,'utf8')
+      const anchor = '    this.hold(false);'
+      assert.equal(original.split(anchor).length,2)
+      const contents = original.replace(anchor, `
+    this.cancelLater("land");
+    for (const [name, t] of this.timers) if (name.startsWith("leave")) {
+      this.cancelLater(name);
+      t.run();
+    }
+` + anchor)
+      return {loader:'ts', contents}
+    })
+    if(zoom) b.onLoad({filter:/\/map\/zoom\.ts$/},()=>({loader:'ts',contents:zoom}))
+  }}]
+})
+
+// In memory only. Set OBJECTS to a local Git repository holding both PR heads for the two camera comparisons.
+const ids = ['5c0fcda324611040719aaa3d683a8f999317a9d4','93ccd9105079c6b2ddeba180a9ac136109036858']
+const browser = await chromium.launch()
+try {
+  console.log(browser.version())
+  async function run(pack, late, trial=false) {
+    const p = await browser.newPage({offline:true,serviceWorkers:'block',viewport:{width:1280,height:800}})
+    try {
+      const err=[]
+      p.on('pageerror',e=>{err.push(e);console.log(e.message)})
+      await p.route('**/*',r=>r.request().url()==='https://probe.invalid/'?
+        r.fulfill({contentType:'text/html',body:'<!doctype html><div id="app"></div>'}):r.abort())
+      await p.goto('https://probe.invalid/')
+      const base = new Date('2026-01-01T00:00:00Z')
+      await p.clock.install({time:base})
+      await p.clock.pauseAt(new Date(+base+60000))
+      await p.evaluate(()=>{
+        window.Worker=class {postMessage(){}}
+        window.placed=0
+        const measure=performance.measure.bind(performance)
+        performance.measure=(name,...args)=>{
+          if(name==='map:names') window.placed++
+          return measure(name,...args)
+        }
+      })
+      for(const f of pack.outputFiles) {
+        if(f.path.endsWith('.css')) await p.addStyleTag({content:f.text})
+        else await p.addScriptTag({content:f.text})
+      }
+      await p.waitForFunction(()=>window.__map,null,{polling:50,timeout:4000})
+      const advance = n=>p.clock.runFor(n)
+      const click = async label => {
+        const {x,y} = await p.evaluate(label=>{
+          const b = document.querySelector('button[aria-label="'+label+'"]')
+          const r = b.getBoundingClientRect(), x=r.x+r.width/2,y=r.y+r.height/2
+          if(b.disabled || !b.contains(document.elementFromPoint(x,y))) throw Error(label)
+          return {x,y}
+        },label)
+        await p.mouse.click(x,y)
+        await advance(128)
+      }
+      let camera
+      const read = async stage => {
+        const row=await p.evaluate(()=>{
+          const r=window.__map
+          const els=[...document.querySelectorAll('.map-upper .unit[data-province="gaza"]')]
+          const visible=e=>{
+            const bg=e.querySelector('.tok-bg'), b=bg.getBoundingClientRect()
+            return b.width>0 && b.height>0 && bg.checkVisibility({visibilityProperty:true,opacityProperty:true})
+                && document.elementsFromPoint(b.x+b.width/2,b.y+b.height/2).some(x=>e.contains(x))
+          }
+          return {index:r.scene.index,held:s.playoutHeld,paused:r.heldAt!==null,
+            leaves:[...r.timers.keys()].filter(n=>n.startsWith('leave')).length,
+            expected:r.scene.units.length, keyed:r.units.size, dom:els.length,
+            off:els.filter(e=>e.matches('.off')).length,out:els.filter(e=>e.closest('[data-out]')).length,
+            visible:els.filter(visible).length,visibleKey:els.some(e=>r.units.get('u:single')===e&&visible(e)),
+            title:els.map(e=>e.querySelector('title').textContent),
+            camera:r.getView(),pending:r.steps.length+r.placing+r.stepping,placements:window.placed}
+        })
+        camera??=row.camera
+        assert.deepEqual(row.camera,camera)
+        delete row.camera
+        console.log(stage, ...['index','held','paused','leaves','expected','keyed','dom','off','out','visible','visibleKey','placements'].map(k=>+row[k]))
+        assert.equal(row.pending,0)
+        return row
+      }
+      await advance(512)
+      const before=await read('before')
+      assert.equal(before.visibleKey,true)
+      assert.equal(before.dom,1)
+      assert.equal(before.placements>0,true)
+      await click('Auto-play')
+      const queued=await read('queued')
+      assert.equal(queued.leaves,1)
+      const delay=await p.evaluate(()=>s.playout.play.timeline.landAt)
+      console.log('landAt',delay)
+      assert.equal(delay,1800)
+      if(late) {
+        await p.clock.fastForward(delay)
+        await advance(256)
+        assert.equal((await read('landed')).dom,0)
+      }
+      await click('Pause')
+      const paused=await read('paused')
+      assert.ok(paused.paused && paused.held)
+      assert.equal(paused.leaves,+!late)
+      await click('One season back')
+      const back=await read('back')
+      await p.clock.fastForward(delay+6000)
+      await advance(256)
+      const after=await read('after')
+      assert.deepEqual(err,[])
+      assert.deepEqual(back,after)
+      assert.ok(after.placements>paused.placements && after.held)
+      const lost=!late && !trial
+      assert.equal(after.paused,lost)
+      assert.deepEqual([after.index,after.expected,after.keyed,after.dom,after.off,after.out,
+        after.visible,after.visibleKey,after.leaves],lost?[0,1,1,2,2,0,0,false,1]:[0,1,1,1,0,0,1,true,0])
+      assert.ok(after.title.every(x=>x===before.title[0]))
+    } finally {await p.close()}
+  }
+  console.log('stage index held paused leaves expected keyed dom off out visible visibleKey placements')
+  for(const trial of process.env.TRIAL_ONLY ? [true] : [false,true]){
+    console.log(trial?'trial':'main')
+    const pack=await bundle(null,trial)
+    await run(pack,false,trial)
+    await run(pack,true,trial)
+  }
+  if(process.env.OBJECTS) for(const id of ids){
+    console.log('camera only',id)
+    const zoom=execFileSync('git',['-C',process.env.OBJECTS,'show',id+':'+web+'/map/zoom.ts'],{encoding:'utf8'})
+    await run(await bundle(zoom,false),false)
+  }
+} finally {await browser.close()}
