@@ -830,6 +830,7 @@ export function Play() {
           <OrdersPanel
             key={oKey!}
             draft={draft!}
+            jump={briefLine}
             state={state}
             onChanged={() => bump((x) => x + 1)}
           />
@@ -907,7 +908,7 @@ export function Play() {
         return <EventsPanel state={state} upTo={s.historyTurn} viewer={viewer} />;
       default:
         return <SeasonPanel scene={scene} ledger={s.ledger(index, viewer)} onProvince={clicked} onPerson={follow}
-          opening={opening} />;
+          opening={opening} view={requestView(request)} jump={briefLine} />;
     }
   }
 

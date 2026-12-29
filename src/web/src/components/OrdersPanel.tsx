@@ -15,7 +15,7 @@ import { TroopsSection } from "./orders/TroopsSection.tsx";
 import { CommandSection } from "./orders/CommandSection.tsx";
 import { LettersSection } from "./orders/LettersSection.tsx";
 import { TreasurySection } from "./orders/TreasurySection.tsx";
-import { showDestination } from "../ui/waiting.ts";
+import { showDestination, type Destination } from "../ui/waiting.ts";
 import { QueuedEnvoy } from "./orders/QueuedEnvoy.tsx";
 import { EnvoysSection } from "./orders/EnvoysSection.tsx";
 import { CourtSection } from "./orders/CourtSection.tsx";
@@ -44,7 +44,12 @@ function fleetWarning(draft: OrderDraft, order: Order) {
 }
 
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
-export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; state: GameState; onChanged: () => void }) {
+export function OrdersPanel({ draft, state, onChanged, jump }: {
+  draft: OrderDraft;
+  state: GameState;
+  onChanged: () => void;
+  jump?: (to: Destination) => void;
+}) {
   const units = draft.other.length ? 0 : draft.queuedUnits().length;
   const c = useOrders(draft, state, onChanged);
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
@@ -67,7 +72,7 @@ export function OrdersPanel({ draft, state, onChanged }: { draft: OrderDraft; st
 
       <CouncilSection c={c} />
 
-      <TroopsSection c={c} />
+      <TroopsSection c={c} jump={jump} />
       <CommandSection c={c} />
       <LettersSection c={c} />
 

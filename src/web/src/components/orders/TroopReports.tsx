@@ -17,13 +17,14 @@ export function DispatchReports({ view }: { view: SeatView }) {
   );
 }
 
-export function TroopLabel({ unit, holds }: { unit: UnitView; holds: boolean }) {
+export function TroopLabel({ unit, holds, children }: { unit: UnitView; holds: boolean; children: React.ReactNode }) {
   return (
     <span className="unit-report">
       <Emblem power={unit.power} /> {unit.kind} {provinceName(unit.province)}
       {unit.men > 0 && <span className="muted"> · {unit.men} men</span>}
       <span className="muted"> · {unit.reported ? `last reported in ${when(unit.reported, unit.power)}` : "this season"}</span>
       {holds && <> · Seal sends Hold</>}
+      {children}
       {unit.march !== null && unit.reported === 0 && (
         <span className="march">
           Still on the road · {unit.marchDays} {unit.marchDays === 1 ? "day" : "days"} left by this season’s estimate.

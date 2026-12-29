@@ -1,7 +1,7 @@
 // Human audiences must distinguish the king's earlier seal choice, spoken assent and a separate tablet.
 import {
   clause, newAudienceView, newAuthority, newCharacterView, newExchange, newHostReply, newSeatView, newTabletProposal,
-  newTabletView, single, type AudienceView, type HostReply,
+  newTabletView, renderClauses, single, type AudienceView, type HostReply,
 } from "@amarna/engine";
 import { createElement, isValidElement, type ChangeEvent, type ComponentProps, type ElementType, type MouseEvent, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -178,4 +178,69 @@ test("Unavailable tablet choices stay out of a reply even if the draft contains 
   expect(draft.build(false, newAudienceView({ proposal, proposalSealed: true }))).toEqual(empty);
   draft.reply.counter = newTabletProposal({ clauses: [] });
   expect(draft.build(false, newAudienceView({ sealCarried: true }))).toEqual(empty);
+});
+
+test("An envoy’s claim after silence leaves the earlier choice clear, even while a new choice is pending", () => {
+  for (const earlier of [false, true]) {
+    const view = {
+      round: 2, proposalSealed: earlier, soFar: [newExchange({ envoy: "I seal it." })],
+      shownMandate: "Keep this private.",
+    };
+    const { html, reply } = answer(view);
+    expect(html).toMatch(/Round 1.*You were silent\..*Keliya replied:.*I seal it\./);
+    expect(html).not.toMatch(/You said:|Keep this private|You offered|Your tablet was sealed/);
+    expect(html).toMatch(/I seal it\..*next give orders.*Your orders.*Your archive.*The tablet from Egypt/);
+    expect(html.includes("You chose to seal this whole tablet")).toBe(earlier);
+    expect(html.includes("You did not choose to seal this tablet earlier.")).toBe(!earlier);
+    expect(reply).toEqual(newHostReply({ end: true }));
+    if (!earlier) {
+      const now = answer(view, [(panel) => tick(panel, "Seal Egypt’s whole tablet", true)]);
+      expect(now.html).toContain("You did not choose to seal this tablet earlier.");
+      expect(now.summary).toContain("You choose to seal Egypt’s whole tablet.");
+      expect(now.reply).toEqual(newHostReply({ sealProposal: true, end: true }));
+    }
+  }
+});
+
+test("Free speech and added clauses survive each exchange once, even if only one was used", () => {
+  const clauses = [clause("peace")];
+  const words = renderClauses(clauses, court.power, "Egypt");
+  for (const [host, added, structured] of [
+    ["Speak plainly.", false, false], ["", true, false], ["Speak plainly.", true, false], [words, true, false], [words, true, true],
+  ] as const) {
+    const edits: Edit[] = [(panel, [editor]) => {
+      if (!structured) single(controls(panel, "textarea")).onChange!({ target: { value: ` ${host} ` } } as ChangeEvent<HTMLTextAreaElement>);
+      tick(panel, "End the audience after this", false);
+      select(editor, "peace");
+    }];
+    if (added) edits.push((_, [editor]) => click(editor, "Add clause"));
+    const first = answer({ proposal: null }, edits, structured);
+    expect(first.reply).toEqual(newHostReply({ speech: structured ? "" : host, clauses: added ? clauses : [] }));
+    const { html, reply } = answer({
+      round: 3, maxRounds: 3, proposal: null,
+      soFar: [newExchange({ host, clauses: first.reply.clauses }), newExchange({ host: "Your answer?", envoy: "  " })],
+    }, [], structured);
+    expect(html.split(words)).toHaveLength(added ? 2 : 1);
+    expect(html.split("Speak plainly.")).toHaveLength(host === "Speak plainly." ? 2 : 1);
+    expect(html).toMatch(/Round 1.*Keliya was silent\..*Round 2.*Your answer\?.*Keliya was silent\./);
+    expect(html).not.toMatch(/You were silent|Keliya replied:|Egypt’s tablet/);
+    expect(html.split("Your archive")).toHaveLength(2);
+    expect(reply).toEqual(newHostReply({ end: true }));
+  }
+});
+
+test("A silent separate offer is independent of the longer tablet and carries no spoken clauses", () => {
+  for (const sealProposal of [false, true]) {
+    const sent = answer({ sealCarried: true }, [
+      (panel, [, tablet]) => {
+        tick(panel, "End the audience after this", false);
+        if (sealProposal) tick(panel, "Seal Egypt’s whole tablet", true);
+        select(tablet, "peace");
+      },
+      (_, [, tablet]) => click(tablet, "Add clause"),
+    ]);
+    expect(sent.html).not.toContain("Your archive");
+    expect(sent.summary).toContain("No spoken reply.");
+    expect(sent.reply).toEqual(newHostReply({ sealProposal, counter: newTabletProposal({ clauses: [clause("peace")] }) }));
+  }
 });

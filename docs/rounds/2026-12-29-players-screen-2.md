@@ -110,6 +110,16 @@ The opening now tells a human when to wait for the first decision. “1 answer d
 Ending it leaves another envoy free to appear. On short phones the map card keeps its name and Close
 in view while the facts scroll. The first-game check reaches the first and last lines as well as the links.
 
+## Reading a failed move
+
+In Hatti’s first game on a phone, an army sent from Nesa to Tuwanuwa bounced. The destination card
+showed the troops there, and Next showed two days of road left. Only the Inbox explained that the
+ruler could not dislodge the army already there. Both rows now open the same dated movement report.
+The notice groups several moves, so the button names the report and leaves the explanation to its text.
+
+Three regression tests failed on the earlier screen. The checks include two armies trying to exchange
+places, the move into an empty Tuwanuwa, a distant army and the same report viewed from another season.
+
 ## Still to check
 
 Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.

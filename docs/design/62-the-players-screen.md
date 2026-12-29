@@ -119,6 +119,11 @@ establish what is already there. At orders the list runs in this order.
    order due now whose conditions hold keeps that unit off the list. The usual hold adds nothing.
 6. A letter delivered directly to the king in the inbox.
 
+A failed move in **Season** or at the unit reached by **Next** can open **Movements last season** in
+the Inbox. The button opens the whole report. The ruler must have received it for those moves, with
+both places named together. A delayed message from distant troops stays in the Inbox on its own date.
+The movement line itself still selects the destination on the map.
+
 The runner keeps track through sleep and rebuilds it by reading the recorded seasons when a saved game continues.
 The entry keeps the age of the change until the next seal, while the person, unit or letter still waits. A stand-in
 decision leaves the list for the ruler. A captive's old court reports cannot establish a new sighting at home.
