@@ -1,0 +1,50 @@
+Source of the isolated observation at a2a599fd, from the repository root with Node 24.22.3.
+Bash transcript with line ranges tied to that tree. Use only with those sources.
+The placeholders locally accept every answer, without a model, game or service.
+[different] compares the captured route against that audience’s individual predicate.
+
+{
+ sed -n '103p' src/engine/src/model/answers.ts
+ sed -n '142,153p' src/engine/src/core/seq.ts
+ sed -n '22,24p' src/llm/src/text.ts
+ sed -n '27,40p;71,87p' src/llm/src/king-ladder.ts
+ sed -n '71p' src/llm/src/leader-seat.ts
+ echo 'const WorldMap = { default: {} }; class Ladder {'
+ sed -n '110,112p' src/llm/src/ladder.ts
+ echo '} class Court {'
+ sed -n '501,543p' src/llm/src/leader-seat.ts
+ echo 'shadowCourt() {}'
+ echo 'routineCourt(views) { const r=this.rungs, counsel="", answered=new Map(views.map(v=>[v.audienceId, v.audienceId]));'
+ sed -n '669,670p;672,673p' src/llm/src/leader-seat.ts
+ echo 'ownCourt(views, court, why) { this.calls++;'
+ sed -n '706,707p' src/llm/src/leader-seat.ts
+ echo 'return views.map(v=>v.audienceId); } }'
+ cat <<'SRC'
+import assert from 'node:assert/strict'
+const seat = {gold:100, units:[], owner:[]};
+const cases = {T:[{},0],G:[null,26],L:[null,24],E:[null,25],R:[null,0]};
+for (const ids of ["T","G","TG","GT","L","E","R","TL","TE","TRG","GRT"]) {
+ const c=new Court(), ladder=new Ladder(), seen=new Map();
+ c.courtRung=new Map(); c.calls=0; c.model="large";
+ c.rungs={ladder,small:"small",plays:"large"};
+ ladder.hooks={route:(k,r)=>seen.set(k,r)};
+ const vs = [...ids].map((x,i)=>{
+  const [proposal,g]=cases[x];
+  return {turn:1,round:1,ordersStand:true,audienceId:"a"+("TGLER".indexOf(x)+1),proposal,proposalSealed:false,
+   goldStated:g,goldWeighed:g,copiesShown:[],secretMandate:null,secretLetter:null};
+ });
+ const values=await c.holdCourt(vs,seat);
+ assert.deepEqual(values,vs.map(v=>v.audienceId));
+ assert.equal(c.calls,Number(/[TG]/.test(ids)));
+ assert.equal(seen.size,ids.length);
+ const reasons=vs.map(v=>passedByEngine(v,seat));
+ const result=vs.map((v,i)=>{
+  const route=seen.get(courtKey(v));
+  assert.equal(route.rung,reasons[i]===null?'small':'large');
+  const expected=reasons[i]===null?'routine':'passed up by the engine: '+reasons[i];
+  return route.why+(route.why===expected?'':' [different]');
+ });
+ console.log(ids, c.calls, result.join(' | '));
+}
+SRC
+} | node --input-type=module-typescript
