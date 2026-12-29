@@ -5,8 +5,9 @@ import {
   journeyGroups,
   type GameState,
   type JourneyGroup,
+  type Order,
 } from "@amarna/engine";
-import { describeOrder, powerName, shekels, when } from "../ui/format.ts";
+import { describeOrder, powerName, provinceName, shekels, when } from "../ui/format.ts";
 import { OrderDraft } from "../ui/order-draft.ts";
 import { withKey } from "../ui/keys.ts";
 import { num } from "./orders/form.ts";
@@ -32,6 +33,13 @@ export function travelTimes(lines: readonly string[]): string {
   if (lines.length <= 8)
     return [...[most, ...others].sort((a, b) => a.seasons - b.seasons).flatMap((g) => g.courts.map((c) => `${powerName(c)}: ${seasons(g.seasons)}`)), ...odd].join("; ");
   return [`${seasons(most.seasons)} to every court${others.length === 0 ? ` (${most.courts.length})` : " but these"}`, ...others.map(named), ...odd].join("; ");
+}
+
+function fleetWarning(draft: OrderDraft, order: Order) {
+  if (order.type !== "ship") return null;
+  const at = draft.fleetFor(order.from, order.fleet);
+  if (at === null || (draft.units.get(at)?.kind === "default" && draft.otherFor(at).length === 1)) return null;
+  return <strong> The fleet in {provinceName(at)} has more than one order. To sail, choose Ship cargo under Troops and remove the other orders using this fleet.</strong>;
 }
 
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
@@ -135,7 +143,7 @@ export function OrdersPanel({ draft, state, onChanged, onSubmit }: { draft: Orde
         {draft.other.length === 0 && <p className="muted">None yet.</p>}
         {draft.other.map((o, i) => (
           <div className="row" key={i}>
-            <small>{describeOrder(o, v)}</small>{" "}
+            <small>{describeOrder(o, v)}{fleetWarning(draft, o)}</small>{" "}
             <button
               className="small"
               onClick={() => {
