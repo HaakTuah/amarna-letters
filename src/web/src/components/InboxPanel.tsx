@@ -1,4 +1,4 @@
-import { clauseTag, inboxOf, ledger, waitingNews, type SeatView, type GameState, type InboxKind, type Power } from "@amarna/engine";
+import { clauseTag, inboxOf, ledger, missingNews, waitingNews, type SeatView, type GameState, type InboxKind, type Power } from "@amarna/engine";
 import { arrivalId } from "../ui/waiting.ts";
 import { useState } from "react";
 import { dated, powerName, shekels, whenCap } from "../ui/format.ts";
@@ -21,9 +21,8 @@ export function InboxPanel({ state, power, view = null }: { state: GameState; po
   // The page's last closed season can lack today's reports and include future deliveries.
   // Keep the request's own objects so each report has the same index here and at its link.
   const fresh = view ? waitingNews(view) : [];
-  const older = inboxOf(state, power).filter(i => view === null ? i.turn <= state.turn : i.turn < view.turn && !view.whileAsleep.some(
-    x => x.turn === i.turn && x.kind === i.kind && x.title === i.title && x.body === i.body && x.subject === i.subject
-  ));
+  const past = inboxOf(state, power).filter(i => view === null ? i.turn <= state.turn : i.turn < view.turn);
+  const older = view ? missingNews(past, fresh.slice(view.inbox.length)) : past;
   const items = [...fresh, ...older];
   const turns = [...new Set(items.map((i) => i.turn))].sort((a, b) => b - a);
   const shown = showAll ? turns : turns.filter((turn, i) => !i || fresh.some(x => x.turn === turn));

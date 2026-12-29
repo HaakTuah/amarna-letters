@@ -29,6 +29,11 @@ export function atSeat(asks: HumanAsk[], viewer: Power | null, history: boolean)
   };
 }
 
+/** Both kinds of request have their own up-to-date inbox for the ruler. */
+export function requestView(ask: HumanAsk | null) {
+  return ask?.orders ?? ask?.audience?.court ?? null;
+}
+
 export function waitingRows(ask: HumanAsk): WaitLine[] {
   if (ask.audience) return audienceWaits(ask.audience.court, [ask.audience.view]);
   return ask.orders === null ? [] : whatWaits(ask.orders);

@@ -5,6 +5,7 @@
  * economy in prompt-economy.ts.
  */
 import {
+  earlierLetters,
   seasonBrief,
   whatWaits,
   type WaitLine,
@@ -565,6 +566,11 @@ function saidOnce(run: readonly string[]): string {
 export function news(v: SeatView): string
     {
         const sb = new Sb();
+        const earlier = earlierLetters(v);
+        if (earlier.length > 0) {
+            sb.appendLine("EARLIER LETTERS SINCE YOUR LAST SEAL:");
+            for (const i of earlier) sb.appendLine(`[turn ${i.turn}] ${newsLines([i])[0].text}`);
+        }
         sb.appendLine(`NEWS THIS SEASON:`);
         if (v.inbox.length === 0) sb.appendLine(`- nothing`);
         for (const line of newsLines(v.inbox)) {

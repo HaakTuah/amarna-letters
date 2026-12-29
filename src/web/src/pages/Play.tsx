@@ -24,7 +24,7 @@ import { MarkInfo } from "../components/MarkInfo.tsx";
 import { OrdersPanel } from "../components/OrdersPanel.tsx";
 import { SeasonBrief } from "../components/SeasonBrief.tsx";
 import { SealBar } from "../components/SealBar.tsx";
-import { atSeat, showDestination, type Destination } from "../ui/waiting.ts";
+import { atSeat, requestView, showDestination, type Destination } from "../ui/waiting.ts";
 import { PeoplePanel } from "../components/PeoplePanel.tsx";
 import { ProvinceInfo } from "../components/ProvinceInfo.tsx";
 import { ProvinceList } from "../components/ProvinceList.tsx";
@@ -833,7 +833,7 @@ export function Play() {
           />
         );
       case "inbox":
-        return <InboxPanel state={displayed} power={viewer!} view={pendingOrders?.orders ?? pendingAudience?.audience?.court ?? null} />;
+        return <InboxPanel state={displayed} power={viewer!} view={requestView(request)} />;
       case "mind":
         return <MindPanel power={viewer!} turn={s.shownIndex} session={s} />;
       case "trail":

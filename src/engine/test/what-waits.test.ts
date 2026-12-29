@@ -122,3 +122,17 @@ test("captivity does not renew old errands or turn stale territory into a fresh 
   v.units = [newUnitView({ power: "Hatti", province: "ashkelon" })];
   expect(r.read(v)).toEqual([]);
 });
+
+test("a continuing road, a scheduled retry and an active mandate keep a stopped army out of the count", () => {
+  const v = court();
+  const unit = newUnitView({ power: v.power, province: "nippur", march: "babylon" });
+  v.units = [unit];
+  v.lastSeason = [newOrderOutcome({ power: v.power, province: "nippur", order: "hold" })];
+  expect(new SealRecord().read(v)).toEqual([]);
+  v.lastSeason = [newOrderOutcome({ power: v.power, province: "nippur", order: "move", target: "babylon", succeeded: false })];
+  v.scheduled = [newScheduledOrders({ turn: v.turn + 1, orders: [move("nippur", "babylon")] })];
+  expect(new SealRecord().read(v)).toEqual([]);
+  v.scheduled = [];
+  unit.mandate = newMandate({ until: v.turn + 1 });
+  expect(new SealRecord().read(v)).toEqual([]);
+});

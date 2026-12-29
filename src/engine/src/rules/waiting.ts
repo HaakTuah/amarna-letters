@@ -2,7 +2,7 @@
 import type { AudienceView } from "../model/exchanges.ts";
 import { WorldMap } from "../model/map.ts";
 import { unitOf } from "../model/order-reading.ts";
-import { powerNameFor } from "../model/power.ts";
+import { asSeenBy, powerNameFor } from "../model/power.ts";
 import type { InboxItem } from "../model/records.ts";
 import type { SeatView, UnitView, WaitLine } from "../model/views.ts";
 import { shortDate } from "./calendar.ts";
@@ -21,8 +21,24 @@ export function audienceWaits(v: SeatView, open: readonly AudienceView[]): WaitL
   }));
 }
 
+export function earlierLetters(v: SeatView): InboxItem[] {
+  return v.waiting?.flatMap(row => row.report ? [row.report] : []) ?? [];
+}
+
 export function waitingNews(v: SeatView): InboxItem[] {
-  return [...v.inbox, ...v.whileAsleep];
+  return [...v.inbox, ...v.whileAsleep, ...earlierLetters(v)];
+}
+
+/** Compare copies across snapshots one for one. Two identical letters in the same season still count twice. */
+export function missingNews(items: InboxItem[], present: InboxItem[]): InboxItem[] {
+  const copies = [...present];
+  return items.filter(i => {
+    const at = copies.findIndex(x => x.turn === i.turn && x.kind === i.kind && x.title === i.title &&
+      x.body === i.body && x.subject === i.subject && x.lag === i.lag);
+    if (at < 0) return true;
+    copies.splice(at, 1);
+    return false;
+  });
 }
 
 type Entry = { since: number; text: string };
@@ -34,7 +50,12 @@ function record(r: Reading, key: string, row: WaitLine, v: SeatView, fresh: bool
   r.seen.add(key);
   if (fresh) r.pending.set(key, { since, text: row.text });
   const item = r.pending.get(key);
-  if (item !== undefined) r.rows.push({ ...row, text: `${age(v, item.since)} · ${item.text}` });
+  if (item !== undefined) r.rows.push({ ...row, text: `${age(v, item.since)} · ${row.text || item.text}` });
+}
+
+function enteringMove(v: SeatView, u: UnitView) {
+  return v.lastSeason.find(o => o.power === u.power && o.unitKind === u.kind &&
+    o.order === "move" && o.succeeded && o.target === u.province);
 }
 
 function threats(r: Reading, v: SeatView): void {
@@ -43,7 +64,7 @@ function threats(r: Reading, v: SeatView): void {
   for (const u of v.units) {
     if (u.power === v.power || u.kind !== "Army" || !v.visible.includes(u.province)) continue;
     const at = u.province;
-    const entered = v.lastSeason.find(o => o.power === u.power && o.unitKind === u.kind && o.order === "move" && o.succeeded && o.target === at);
+    const entered = enteringMove(v, u);
     if (!mine(at) && !WorldMap.default.neighbors(at).some(mine) && entered?.targetOwner !== v.power) continue;
     // Moving along the same border in plain sight is not a new sighting. Crossing into our land is news.
     const from = entered?.province ?? at;
@@ -77,7 +98,11 @@ function units(r: Reading, v: SeatView): void {
     if (u.power !== v.power || u.reported !== 0) return;
     const at = u.province;
     if (u.mandate?.until === v.turn && u.mandateFrom <= v.turn) r.seen.add(expires(u.kind, at, v.turn));
-    if (u.march !== null || u.mandate !== null || planned.has(at)) return;
+    if (u.mandate !== null || planned.has(at)) return;
+    // A long march still on the road adjudicates as a hold. A move stopped at the far end
+    // keeps its progress too, but the move itself is over and a retry needs another order.
+    if (u.march !== null && !v.lastSeason.some(o => o.power === v.power && o.province === at &&
+        o.unitKind === u.kind && o.order === "move" && !o.succeeded && !o.destroyed && o.target === u.march)) return;
     const result = unitResult(r, v, u);
     record(r, `unit|${u.kind}|${at}`, { kind: "Unit", at, index, text: result ?? "" }, v, result !== null, v.turn - 1);
   });
@@ -111,20 +136,35 @@ export function sentToKing(i: InboxItem): boolean {
   return i.kind === "Notice" && ["A letter from your captive", "A letter from a captive king"].includes(i.title);
 }
 
-function letters(r: Reading, v: SeatView): void {
-  waitingNews(v).forEach((i, index) => {
-    if (!sentToKing(i) || i.turn > v.turn || (v.lastCalled > 0 && i.turn <= v.lastCalled)) return;
+/** Keep the actual delivery, including its age and words, until the ruler seals.
+ * The sleep digest can omit older deliveries or be absent altogether after a stand-in. */
+function letters(r: Reading, v: SeatView, retained: InboxItem[], sealed: number): InboxItem[] {
+  const news = [...v.inbox, ...v.whileAsleep];
+  const delivered: InboxItem[] = [];
+  const absent = missingNews(retained, news);
+  [...news, ...absent].forEach((i, index) => {
+    if (!sentToKing(i) || i.turn > v.turn || i.turn <= Math.max(sealed, v.lastCalled)) return;
+    delivered.push(i);
     const delay = i.lag > 0 ? ` (at court ${age(v, i.turn - i.lag).toLowerCase()})` : "";
-    r.rows.push({ kind: "News", index, at: v.courtAt || null, text: `${age(v, i.turn)} · ${i.title}${delay}.` });
+    const text = `${age(v, i.turn)} · ${i.title}${delay}.`;
+    r.rows.push({ kind: "News", index, at: v.courtAt || null, text, ...(index < news.length ? {} : { report: i }) });
   });
+  return delivered;
 }
 
 /** Rebuilt on continuation as the runner reads back the seals. Retains no view, hidden unit identity or undelivered news. */
 export class SealRecord {
   private before?: Set<string>;
   private pending: Entries = new Map();
+  private delivered: InboxItem[] = [];
+  private turn = 0;
+  private sealed = 0;
 
   read(v: SeatView): WaitLine[] {
+    return asSeenBy(v.power, () => this.observe(v));
+  }
+
+  private observe(v: SeatView): WaitLine[] {
     const r: Reading = { before: this.before, seen: new Set(), pending: this.pending, rows: [] };
     if (v.heldAt === null) {
       threats(r, v);
@@ -134,12 +174,15 @@ export class SealRecord {
       for (const key of r.pending.keys()) if (!r.seen.has(key)) r.pending.delete(key);
     }
     // A captive has a delayed copy of the court. It cannot establish a change at home.
-    letters(r, v);
+    this.turn = v.turn;
+    this.delivered = letters(r, v, this.delivered, this.sealed);
     return r.rows;
   }
 
   seal(): void {
     this.pending.clear();
+    this.delivered = [];
+    this.sealed = this.turn;
   }
 }
 
