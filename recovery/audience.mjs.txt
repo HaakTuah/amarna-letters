@@ -1,0 +1,201 @@
+// #1079. A new audience or round must start with its heading readable.
+// Recovery probe only. In the trial, reset the panel once per new prompt.
+import assert from 'node:assert/strict'
+import { resolve, sep } from 'node:path'
+import { chromium } from 'playwright'
+
+const dist = resolve('src/web/dist')
+const origin = 'https://audience.invalid'
+const terms = ['peace', 'alliance', 'fugitives', 'tollFree', 'noAttack', 'protect']
+const browser = await chromium.launch({args:['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']})
+let outside = 0, faults = 0
+
+async function run(width, trial) {
+  const mobile = width === 390
+  const page = await browser.newPage({serviceWorkers:'block', viewport:{width,height:mobile ? 844 : 800},
+    hasTouch:mobile, isMobile:mobile})
+  page.setDefaultTimeout(90000)
+  page.on('pageerror', () => faults++)
+  await page.context().route('**/*', route => {
+    const u = new URL(route.request().url())
+    const path = resolve(dist, '.' + (u.pathname === '/' ? '/index.html' : u.pathname))
+    if (u.origin !== origin || !path.startsWith(dist + sep)) {
+      outside++
+      return route.abort()
+    }
+    return route.fulfill({path}).catch(() => { faults++; return route.abort() })
+  })
+  await page.context().routeWebSocket('**/*', ws => { outside++; ws.close() })
+  await page.addInitScript(trial => {
+    // Observe pending prompts and outgoing player inputs. Forward every message unchanged.
+    window.sent = []
+    window.taps = []
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('message', ({data}) => {
+          if (data.type !== 'update') return
+          const {pending, busy, turn, seats} = data.live
+          const raw = pending.find(p => p.audience)?.audience.view
+          const {audienceId, round, from} = raw ? JSON.parse(raw) : {}
+          window.current = {turn, busy, from, round, key:audienceId + '/' + round, raw,
+            players:[...new Set(Object.values(seats))].sort()}
+        })
+      }
+      postMessage(m, ...args) {
+        if (m.type === 'orders' || m.type === 'answer') sent.push(m.json)
+        super.postMessage(m, ...args)
+      }
+    }
+    document.addEventListener('click', e => {
+      const p = e.target.closest('.tab-audience .panelbody')
+      if (p && e.target.textContent === 'Answer') taps.push([e.isTrusted, p.scrollTop])
+    }, true)
+    if (trial) {
+      let last
+      new MutationObserver(() => {
+        const h = document.querySelector('.tab-audience .panelbody > h3')
+        if (h && window.current?.raw && current.key !== last) {
+          h.parentElement.scrollTop = 0
+          last = current.key
+        }
+      }).observe(document, {childList:true, subtree:true})
+    }
+  }, trial)
+
+  const button = name => page.getByRole('button', {name,exact:true})
+  const press = el => mobile ? el.tap() : el.click()
+  const panel = page.locator('.panelbody')
+  const seal = button('Seal the orders for this season')
+  const answer = button('Answer')
+  const frames = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  async function scroll(to) {
+    const box = await panel.boundingBox()
+    const delta = await panel.evaluate((p,y) => y - p.scrollTop, to)
+    if (Math.abs(delta) < 1) return
+    await page.mouse.move(box.x + 6, box.y + box.height/2)
+    await page.mouse.wheel(0, delta)
+    await page.waitForFunction(y => {
+      const p = document.querySelector('.panelbody')
+      return Math.abs(p.scrollTop - Math.min(y, p.scrollHeight - p.clientHeight)) < 1
+    }, to)
+  }
+  const opening = async () => {
+    await frames()
+    return panel.evaluate(p => {
+      const y = p.getBoundingClientRect().top
+      const pos = e => {
+        const r = e.getBoundingClientRect()
+        return [Math.round(r.top-y), Math.round(r.bottom-y)]
+      }
+      const seal = Array.from(p.querySelectorAll('label')).find(l => l.textContent.includes('Seal the tablet')).control
+      const samePanel = window.previous === p
+      window.previous = p
+      return {top:p.scrollTop, height:p.clientHeight, heading:pos(p.querySelector('h3')),
+        speech:pos(p.querySelector('.speech')), recital:pos(p.querySelector('.notice ul')),
+        tablet:pos(p.querySelector('h4 + .tablet')), seal:pos(seal), checked:seal.checked,
+        active:document.activeElement.tagName, samePanel}
+    })
+  }
+
+  console.log(width, trial ? 'trial' : 'base')
+  await page.goto(origin)
+  await press(page.getByRole('radio', {name:/^The first game/}))
+  await press(page.getByRole('radio', {name:/^Free/}))
+  await page.getByLabel('Your seat').selectOption('Hatti')
+  await press(page.getByText('Customize the table', {exact:true}))
+  await page.getByLabel('Seed', {exact:true}).fill('1')
+  await press(button('Begin the age'))
+  await press(button("Take the chief of the bodyguard's orders"))
+  await press(seal)
+  await answer.waitFor()
+  const play = [], misses = []
+  for (const [i, name] of ['Carchemish','Carchemish','Arwad'].entries()) {
+    const old = await answer.elementHandle()
+    const o = await opening()
+    const c = await page.evaluate(() => current)
+    console.log(name, c.round, 'busy', c.busy, JSON.stringify(o))
+    assert.deepEqual([c.turn,c.from,c.round], [2,name,i === 1 ? 2 : 1])
+    assert.deepEqual(c.players, ['Human','Script bot'])
+    assert.ok(!o.checked && (i === 0 || o.samePanel))
+    if (o.heading[0] < 0 || o.heading[1] > o.height) misses.push(i+1)
+    const text = await panel.innerText()
+    const tablet = panel.locator('h4 + .tablet')
+    if (i < 2) {
+      assert.match(await panel.locator('.speech').first().innerText(), /peace between us/)
+      assert.doesNotMatch(await panel.locator('.notice ul').first().innerText(), /flee/)
+      assert.match(await tablet.innerText(), /If people of your land flee.*send them back to me/)
+    }
+    if (i === 1) assert.match(text, /I seal it with my lord's seal, in his name/)
+    play.push([c.raw,text])
+    // Recover manually, first the heading and then the entire proposal.
+    await scroll(0)
+    const atTop = await opening()
+    assert.ok(atTop.heading[0] >= 0)
+    await scroll(Math.max(0, atTop.tablet[0] - 50))
+    const read = await opening()
+    assert.ok(read.tablet[0] >= 0 && read.tablet[1] <= read.height)
+    if (i < 2) {
+      const editor = panel.locator('.clauses').nth(i === 0 ? 1 : 0)
+      for (const value of terms) {
+        await editor.locator('select').first().selectOption(value)
+        await press(editor.getByRole('button', {name:'Add clause',exact:true}))
+      }
+      assert.equal(await editor.locator('.clause').count(), terms.length)
+    }
+    if (i === 0) {
+      await press(page.getByLabel('End the audience after this'))
+      const amount = page.getByLabel('Send gold back')
+      await press(amount)
+      await page.keyboard.press('Control+a')
+      await page.keyboard.type('7')
+      const before = await opening()
+      assert.equal(before.active, 'INPUT')
+      await press(button('Legend'))
+      const after = await opening()
+      console.log('Legend', before.top, after.top, before.active, after.active)
+      assert.ok(before.top > 0 && before.top === after.top)
+      assert.equal(await amount.inputValue(), '7')
+      assert.equal(await page.evaluate(() => current.raw), c.raw)
+      assert.equal(await page.getByLabel('End the audience after this').isChecked(), false)
+      await press(button('Legend'))
+      await amount.fill('0')
+    }
+    // Never use locator auto-scroll on Answer. Hit its on-screen center after real wheel input.
+    await scroll(5000)
+    const box = await answer.boundingBox()
+    const xy = [box.x + box.width/2, box.y + box.height/2]
+    if (mobile) await page.touchscreen.tap(...xy)
+    else await page.mouse.click(...xy)
+    await old.waitForElementState('hidden')
+    await (i === 2 ? seal : answer).waitFor()
+  }
+  const {inputs,taps} = await page.evaluate(() => ({inputs:sent,taps:window.taps}))
+  console.log('Answer clicks', JSON.stringify(taps), 'missed headings', misses)
+  assert.equal(inputs.length, 4)
+  assert.ok(taps.length === 3 && taps.every(([trusted,y]) => trusted && y > 0))
+  const replies = inputs.slice(1).map(s => JSON.parse(s))
+  assert.deepEqual(replies.map(r => r.end), [false,true,true])
+  assert.ok(replies.every(r => !r.sealProposal && r.goldBack === 0))
+  assert.equal(replies[0].counter.clauses.length, terms.length)
+  assert.equal(replies[1].clauses.length, terms.length)
+  await page.close()
+  return {misses, evidence:JSON.stringify([play,inputs])}
+}
+
+try {
+  console.log('Chromium', browser.version())
+  const base = await run(390,false)
+  const trial = await run(390,true)
+  const desktop = await run(1280,false)
+  assert.ok(base.evidence === trial.evidence && base.evidence === desktop.evidence, 'Different play')
+  assert.equal(outside + faults, 0)
+  assert.equal(trial.misses.length, 0)
+  console.log('Same prompts, panel text and submissions. Trial passed.', {outside,faults})
+  if (base.misses.length || desktop.misses.length) process.exitCode = 1
+} catch (e) {
+  console.error('Incomplete', e.name, {outside,faults})
+  process.exitCode = 2
+} finally {
+  await browser.close()
+}
