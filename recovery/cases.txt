@@ -1,0 +1,55 @@
+One offline follow-up after isolation. Source predictions only. No service.
+Use the tiny state and simulated narrator in check-report.test.ts. Add
+the in-memory bridge from spy-report-exchange.test.ts. Do not play a game.
+
+1. In turn 2 use c1 named Karu, origin Nippur, no facts, met only Egypt.
+   As a free stranger to Hatti (at null, duty Travelling), use travellerArrives
+   with destination Hatti and unused allowed name Amenmose. Give Egypt and Hatti 10 gold each.
+   Call resolveCourt with check("c1",10) in Egypt then Hatti, then impostors.
+   Set the request counter to 8. In turn 3 add one spy report as in letters()
+   for c5 to Egypt, observed turn 1. Call arrivals(), then tasksDue(), then
+   the runner's fulfil as in #1108. Keep the king at home, with no lag.
+   Use the first nonnegative seed for which the Hatti task misses exposure
+   (Rng.for(seed,3,"check-name","q2").chance(10/150) is false). Assert
+   q2 is Hatti's task and the declaration still has exposed === null.
+   A positive control uses a seed that exposes it. Never count an exposed
+   name as a failure. Select seeds from the stream alone before the fixture.
+
+2. Require r9 spy, r10 Egypt, r11 Hatti. The three call keys should be
+   t3/spy/c5/r9/file/t1_spy_c5_1
+   t3/check/c1/r10/Egypt
+   t3/check/c1/r11/Hatti
+   Have the spy retry once in memory. For Egypt only, simulate a 529 once
+   as in calls-get-through.test.ts, then malformed JSON, then a valid report.
+   Use the same log for both responders. Give Hatti a distinct valid report. Expect one spy row, three Egypt rows
+   with attempts [1,1,2], one Hatti row. Never index by (key,attempt) alone.
+   Match each t3/mind/rN answer and author to its own reader and inbox across
+   toJsonl, full export, export without calls and strict replay of fresh
+   pre-fulfil state. With calls omitted expect zero call rows. With strict
+   replay use stand-ins that throw on any new invocation. Compare the
+   retained decisions, authors and notices, not a regenerated call list.
+
+3. Inspect Hatti's prompt even if it replies with neutral prose. Under the
+   invented name characterView shows Amenmose and a blank origin. The
+   narrator currently formats the raw subject as Karu of Nippur. Return
+   only the name parsed from the prompt, first as written and separately
+   in uppercase. Do not plant the real name in the response. The exact
+   spelling should be replaced in the notice, the uppercase spelling
+   survives by inspection. Require neither the prompt nor the delivered
+   body to contain the undisclosed real name, ignoring case. Compare
+   Egypt and the exposed control, where the real name is appropriate.
+   Distinguish origin from identity. Factory characters commonly have
+   a Public origin fact which an inquiry can independently return.
+
+Why this branch is reachable (paths under src/engine/src)
+   turn/life.ts 490–504 declares before setting location. turn/names.ts
+   94–124, 181–194 skips meeting under an alias. With no borrowed name,
+   earlier meeting or claimed employer there is no automatic recognition.
+   turn/resolve.ts 193–197 checks impostors after queuing the order.
+   turn/court.ts 523–545 separately rolls exposure before requesting prose.
+   rules/people-views.ts 109–118 and model/people.ts 977–1005 distinguish
+   the known identity. rules/factory.ts 603 supplies the usual origin fact.
+   turn/envoys-home.ts 224–225 uses model/state.ts 1008–1024, whose name
+   substitution is case-sensitive. See design note 18, “Declaring a name”.
+   who-they-are.test.ts exercises eventual exposure. The four #1108 cases
+   all use Egypt and identical valid reply text, with no alias.

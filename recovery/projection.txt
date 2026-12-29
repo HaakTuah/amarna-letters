@@ -1,0 +1,51 @@
+Git 2.56.1, merge-tree --write-tree. Each row below names a tree, never a commit.
+Start in a disposable clone with M, A, B, C and their history.
+No synthetic parent commits, index changes, conflict resolutions or product edits.
+
+M   a2a599fd13834691bad610c4e36e6b69e41f92aa   main
+A0  33abff34b71e1ddd86a46b60e4e9d9ac84cbc432   #1084 published
+B0  0746efcb86fcfc6fa40b32551e96a6dccd62dc61   #1104 published
+A   66d04ea29d0c2762e71bce38a596c5b907238e0e   A^ = A0
+B   c5f1a244c2de2e836a7458954e1ba5318665ce02   B^ = B0
+C   cc7f4096cc5f4371bb8e879e73f50f7bf735d7d6   #1108 published
+
+git merge-base --all <left> <right> returned exactly one base per pair.
+M,A = M.  M,B = A,B = B,C = 5045696775ff95a1dc061022d6cb8e504d299e9a.
+M,C = A,C = f605f933eb926bdc59234d1ab65054a401dab0a3.
+The B base is also the merge base of those two older bases.
+For the next input every pairwise base with a prior tip is an ancestor
+of its base with M, so that newest common ancestor remains the base.
+A tree has no parents. Supply that base explicitly after the first step.
+
+Order    tree                                      git merge-tree --write-tree followed by
+MA       7a65c40424598e9ebbff41973cb3bb09bdfe0263  a2a599fd 66d04ea2
+MB       635d8aed34fe8cef196d54bb4a464a6dc7d09c6a  a2a599fd c5f1a244
+MC       5f5652133b10d66eabf192ac5235dd282079ff5c  a2a599fd cc7f4096
+MAB      74dd687f394b0439fb1ffddc3440f1c7dd528e8e  66d04ea2 c5f1a244
+MBA      74dd687f394b0439fb1ffddc3440f1c7dd528e8e  --merge-base=main 635d8aed 66d04ea2
+MAC      80fb99b69e13273042de0140694f3daa3e906a6b  66d04ea2 cc7f4096
+MCA      80fb99b69e13273042de0140694f3daa3e906a6b  --merge-base=main 5f565213 66d04ea2
+MBC      3854a5e5da9bc3ec969ff2d96f5836a9dd1ebd74  --merge-base=f605f933 635d8aed cc7f4096
+MCB      3854a5e5da9bc3ec969ff2d96f5836a9dd1ebd74  --merge-base=50456967 5f565213 c5f1a244
+MAB+C    827d3a65918096708d466fbc0fc65370d6880f81  --merge-base=f605f933 74dd687f cc7f4096
+MAC+B    827d3a65918096708d466fbc0fc65370d6880f81  --merge-base=50456967 80fb99b6 c5f1a244
+MBC+A    827d3a65918096708d466fbc0fc65370d6880f81  --merge-base=main 3854a5e5 66d04ea2
+MA0B0    3fc72023e2a9c98a79d64f58d980f68ddef631f1  33abff34 0746efcb
+MA0B0+C  66ef6204b642eaac6eeed0f81199c0bc002e4bfc  --merge-base=f605f933 3fc72023 cc7f4096
+
+Use main pinned to M above. MA is A's tree. Every row returned zero.
+After equal intermediate trees, the identical final operation is shown once.
+
+git ls-tree <tree> src/game/src/contracts.ts src/game/src/runner.ts
+                 contracts.ts                              runner.ts
+M, MA            93420c8c5db27f9c7a1fcd3c5fa8f41171a5ec2f  b73efedcba4f8afbae6890c2ac829ff00edf19c9
+B, MB, MAB       330914b15a78222dc8a9034da7f612aa7aafee2c  b95608a34dba564ee217cd5a69514c5d6147a811
+C, MC, MAC       28d586c9050b327ccf1b5010f14e064a969491c9  aadfe068997aecc92ec91661ab8c1602b16f2fdb
+MBC, both trios  94ab90ba74b9258c4d4309c2d4538cc30018816e  ece347d56fff8ca111f895c96390577c8ccb5f51
+
+git diff --raw --no-abbrev <tree> 827d3a65
+From MAB the trio adds C's two other blobs unchanged. From MAC it adds B's eight others unchanged.
+Both combine the shared files above. From MBC the trio adds only A's who-decides test.
+All final modes 100644. Compared with 66ef6204 only these blobs moved.
+9ba83e98 -> 698aab31  +18 -3  docs/design/06-file-seats-and-the-agent-simulation.md
+03a2757b -> d7f3b677  +60 -2  src/game/test/who-decides.test.ts
