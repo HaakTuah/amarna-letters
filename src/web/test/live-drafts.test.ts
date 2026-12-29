@@ -840,3 +840,44 @@ test("A captive's letter defaults to a visible court other than his captor", () 
   write().click();
   expect(controls().draft.other).toEqual([writeLetter("Hatti", "Dawn")]);
 });
+
+const numberFields = (tree: ReactElement[]) => fields(tree, "input").filter((x) => x.props.type === "number");
+
+test.each([
+  { typed: ["12", "57", "13"], shown: [12, 57, 13] },
+  { typed: ["10", "5", "-3"], shown: [10, 10, 0] },
+  { typed: ["-8", "110", "0"], shown: [0, 100, 0] },
+  { typed: ["", "", ""], shown: [0, 10, 0] },
+])("Envoy amounts $typed agree with the dispatch after leaving the form", ({ typed, shown }) => {
+  unfinished();
+  controls().set({ envoy: "first", letter: "Dawn", seal: true });
+  const amounts = numberFields(envoyForm());
+  typed.forEach((value, i) => change(amounts[i], value));
+  const visible = numberFields(envoyForm()).map((x) => x.props.value);
+  expect.soft(visible).toEqual(shown);
+  const c = controls();
+  expect(c.draft.other).toEqual([]);
+  c.addDispatch();
+  expect(c.draft.other).toMatchObject([{ gold: visible[0], purityPercent: visible[1], authority: { maxGold: visible[2] } }]);
+});
+
+test.each([
+  { typed: ["23", "45"], shown: [23, 45] },
+  { typed: ["0", "110"], shown: [1, 100] },
+  { typed: ["-3", "-3"], shown: [1, 0] },
+  { typed: ["", ""], shown: [1, 0] },
+])("Standing answer amounts $typed agree with the added answer after leaving the form", ({ typed, shown }) => {
+  unfinished();
+  const standing = () => {
+    const c = controls();
+    return visit(() => StandingAnswersPanel(c));
+  };
+  change(fields(standing(), "select")[1], "Gold");
+  const amounts = numberFields(standing());
+  typed.forEach((value, i) => change(amounts[i], value));
+  const visible = numberFields(standing()).map((x) => x.props.value);
+  expect.soft(visible).toEqual(shown);
+  expect(controls().draft.answers).toEqual([]);
+  answer(standing());
+  expect(controls().draft.answers).toMatchObject([{ minGold: visible[0], goldBack: visible[1] }]);
+});

@@ -2,7 +2,7 @@ import { AllPowers, MaxAnswerSay, MaxAnswers, answerText, newStandingAnswerReque
 import { useDraftEdit } from "./use-draft-edit.ts";
 import type { OrderDraft } from "../ui/order-draft.ts";
 import { powerName } from "../ui/format.ts";
-import { num } from "./orders/form.ts";
+import { useAmount } from "./orders/use-amount.ts";
 
 
 /**
@@ -15,6 +15,8 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
   const v = draft.view;
   const { from, brings, minGold, seal, goldBack, say } = draft.fields.answer;
   const set = useDraftEdit(draft.fields.answer);
+  const minimum = useAmount(minGold, (minGold) => set({ minGold }), 1);
+  const percent = useAmount(goldBack, (goldBack) => set({ goldBack }), 0, 100);
   const kept = v.answers.length - draft.cancelAnswers.size + draft.answers.length;
   const add = (): void => {
     draft.answers.push(
@@ -89,7 +91,7 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
             </select>
             {brings === "Gold" && (
               <label>
-                at least <input type="number" min="1" value={minGold} onChange={(e) => set({ minGold: num(e.target.value) })} style={{ width: "5em" }} /> shekels
+                at least <input {...minimum} style={{ width: "5em" }} /> shekels
               </label>
             )}
           </div>
@@ -100,7 +102,7 @@ export function StandingAnswersPanel({ draft, structured, onChanged }: { draft: 
               </label>
             )}
             <label>
-              send back <input type="number" min="0" max="100" value={goldBack} onChange={(e) => set({ goldBack: num(e.target.value) })} style={{ width: "4em" }} /> % of his
+              send back <input {...percent} style={{ width: "4em" }} /> % of his
               gold
             </label>
           </div>

@@ -5,14 +5,21 @@ import {
 import { player } from "../../audio/player.ts";
 import { powerName, provinceName, shekels } from "../../ui/format.ts";
 import { ClauseEditor } from "../ClauseEditor.tsx";
-import { num } from "./form.ts";
+import { useAmount } from "./use-amount.ts";
 import type { OrdersContext } from "./use-orders.ts";
+
+function useEnvoyAmounts({ f, set }: OrdersContext) {
+  const gold = useAmount(f.gold, (gold) => set({ gold }));
+  const purity = useAmount(f.purity, (purity) => set({ purity }), 10, 100);
+  const sealGold = useAmount(f.sealGold, (sealGold) => set({ sealGold }));
+  return { gold, purity, sealGold };
+}
 
 /** The orders panel's Envoys. */
 export function EnvoysSection({ c }: { c: OrdersContext }) {
   const { state, v, f, set, structured, ready, reserved, others, mine, price, addDispatch, toggle, g, greetingText } = c;
+  const amounts = useEnvoyAmounts(c);
   return (
-    <>
     <div className="section">
       <h3>Envoys</h3>
       {ready.length === 0 ? (
@@ -96,10 +103,10 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               </div>
               <div className="row">
                 <label>
-                  Gold <input type="number" inputMode="numeric" min="0" value={f.gold} onChange={(e) => set({ gold: num(e.target.value) })} /> shekels
+                  Gold <input inputMode="numeric" {...amounts.gold} /> shekels
                 </label>
                 <label title="Below 100% the gold is debased: the receiver sees only its weight until they pay for an assay">
-                  of purity <input type="number" inputMode="numeric" min="10" max="100" value={f.purity} onChange={(e) => set({ purity: num(e.target.value) })} /> %
+                  of purity <input inputMode="numeric" {...amounts.purity} /> %
                 </label>
                 <label title={`An inventory costs the scribe ${shekels(price("inventoryFee"))}; without one nobody can check what arrived`}>
                   <input type="checkbox" checked={f.noInventory} disabled={f.gold <= 0} onChange={(e) => set({ noInventory: e.target.checked })} /> no inventory
@@ -116,7 +123,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                   </label>
                   {f.seal && (
                     <label>
-                      gold he may give <input type="number" inputMode="numeric" min="0" value={f.sealGold} onChange={(e) => set({ sealGold: num(e.target.value) })} style={{ width: "5em" }} />
+                      gold he may give <input inputMode="numeric" {...amounts.sealGold} style={{ width: "5em" }} />
                     </label>
                   )}
                 </div>
@@ -179,6 +186,5 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
         </>
       )}
     </div>
-    </>
   );
 }
