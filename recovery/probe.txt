@@ -1,0 +1,179 @@
+// #1071 §6. Can two saved games with one new ruler share a process?
+import assert from "node:assert/strict"
+import {registerHooks} from "node:module"
+registerHooks({resolve(id,ctx,next){
+  return /^@amarna\/(engine|game)$/.test(id)
+    ? {url:new URL("./src/"+id.slice(8)+"/src/index.ts",import.meta.url).href, shortCircuit:true}
+    : next(id,ctx)
+}})
+const {FixedPowers,AllPowers,Dict,GameStateSchema,TurnEngine,Views,hash,newGame,newTurnSubmission,crown,
+  risenOf,king,heirOf,kingFor,powerOrdinal,SeatViewSchema,serialize,
+  deserialize,claimName,vassalBonds,TurnSubmissionSchema}=await import('@amarna/engine')
+const {GameRunner,GameLog,ScriptLeader,ScriptMind,TemplateNarrator,ReplaySeat}=await import('@amarna/game')
+const {seasons,IdleSeat}=await import('./src/game/test/small-world.ts')
+
+const config=p=>seasons(8,{absent:FixedPowers.filter(x=>!p.includes(x)),catastropheChance:0,peopleDefence:0})
+const A=["Hatti","c3","samuha","Samuha","Haamashshi"]
+const B=["Babylonia","c48","nippur","Nippur","Enlil-kidinni"]
+const C=["Hatti","c4","sapinuwa","Sapinuwa","Ammistamru"]
+const D=["Hatti","c4","samuha","Samuha","Ammistamru"]
+function seats([p,id,province]){
+  const seats=new Dict(FixedPowers.map(x=>[x,new IdleSeat()]))
+  seats.get(p).decide=async v=>newTurnSubmission({orders:v.turn===1?[crown(id,[province],1)]:[]})
+  return seats
+}
+function live(x){
+  const s=newGame(1,config([x[0],"Mitanni"]))
+  return new GameRunner(s,seats(x),new ScriptMind(),new TemplateNarrator())
+}
+function runner(x,phase,logs){
+  if(phase==="live")return live(x)
+  const log=GameLog.fromJsonl(logs.get(x)[phase])
+  return phase==="replay"?GameRunner.forReplay(log):GameRunner.resume(log,seats(x),new ScriptMind(),new TemplateNarrator())
+}
+
+const mode=process.argv[2]??"pair"
+const cases={A:[A],B:[B],pair:[A,B]}[mode]
+assert(cases)
+const same=assert.deepEqual
+const stateHash=s=>hash(GameStateSchema,s)
+const viewHash=v=>hash(SeatViewSchema,v)
+const save=s=>serialize(GameStateSchema,s)
+const logs=new Map(), refs=new Map(), continued=new Map(), actual=new Map()
+const expected=new Map([
+  [A,["f7bdbffd29b3d9ed","8e5283445d9a8def",723,123]],
+  [B,["fa4708cd7a252363","0766bd737a9bc381",1664,277]]
+])
+function observe(r,x){
+  r.writeChronicles=false
+  const decide=r.standIn.decide.bind(r.standIn)
+  const seen=[]
+  actual.set(r,seen)
+  r.standIn.decide=(v,...args)=>{
+    assert.equal(v.power,x[3])
+    seen.push([v.turn,viewHash(v)])
+    return decide(v,...args)
+  }
+}
+
+function identity(s,[from,ruler,capital,p,name],v){
+  same(AllPowers.slice(FixedPowers.length),[p])
+  assert.equal(powerOrdinal(p),FixedPowers.length)
+  same(s.risen,[{power:p,land:p,king:name,ruler,capital,turn:3,from,how:"granted"}])
+  same(risenOf(p),s.risen[0])
+  same([v.power,v.king,v.claimedName,v.courtAt,v.seat],[p,name,p,capital,capital])
+  same([king(p),kingFor(p,p),heirOf(p),s.reigns.get(p).character,s.owner.get(capital)],[name,name,null,ruler,p])
+  same(s.characters.filter(c=>c.id===ruler).map(c=>[c.name,c.duty]),[[name,"Ruling"]])
+  const bond=vassalBonds(s.tablets).find(b=>b.vassal===p)
+  same([bond.overlord,bond.tribute],[from,1])
+}
+
+function switched(r,x,other){
+  const s=r.state,p=x[3],q=other.state.risen[0].power
+  new TurnEngine(s)
+  const normal=save(s),right=Views.for(s,p)
+  new TurnEngine(other.state)
+  const stale=JSON.parse(save(s)),off=stateHash(s)
+  const expectedRow=JSON.parse(normal)
+  expectedRow.alive=expectedRow.alive.map(z=>z===p?q:z)
+  same(stale,expectedRow)
+  // This call restores the powers but uses the previous map.
+  const direct=Views.for(s,p)
+  identity(s,x,direct)
+  same(direct.inbox,right.inbox)
+  assert.equal(save(s),normal)
+  new TurnEngine(s)
+  const reset=Views.for(s,p)
+  same(reset,right)
+  if(x[0]===other.state.risen[0].from){
+    same(direct,right)
+    return
+  }
+  same([right.strength,direct.strength,right.units.length,direct.units.length],[...expected.get(x).slice(2),4,0])
+  assert(right.travelTimes.includes(x[0]+": 1 season(s) each way"))
+  assert(direct.travelTimes.includes(other.state.risen[0].from+": 3 season(s) each way"))
+  if(x===B)assert(right.units.some(u=>u.province==="nippur"&&u.power==="Babylonia"&&u.men===1500))
+  console.log(p,"other active",off,"direct",viewHash(direct),"reset",viewHash(reset))
+}
+
+for(const phase of ["live","replay","resume","continued"]){
+  const pair=new Map()
+  for(const x of cases){
+    const r=phase==="continued"?GameRunner.forReplay(GameLog.fromJsonl(logs.get(x).continued)):runner(x,phase,logs)
+    observe(r,x)
+    pair.set(x,r)
+  }
+  for(let t=1;t<=4;t++)for(const [x,r] of pair){
+    const s=r.state,p=x[3]
+    assert(await r.playTurn())
+    same(r.errors,[])
+    assert.equal(r.seats.has(p),t>=3)
+    if(t===1)assert.equal(s.crowns[0].character,x[1])
+    if(t<3)continue
+    assert(r.seats.get(p) instanceof (r.isReplay?ReplaySeat:ScriptLeader))
+    const key="t"+t+"/orders/"+p
+    const orders=r.log.tryGet(key,TurnSubmissionSchema).orders.map(o=>o.type)
+    assert(orders.length)
+    if(x===B && t===3)assert(orders.includes("seekCandidates"))
+    const state=save(s),v=Views.for(s,p)
+    assert.equal(save(s),state)
+    identity(s,x,v)
+    const res=s.inbox.get(p).filter(i=>i.kind==="Resolution")
+    assert.equal(res.length,t===3?4:8)
+    assert.equal(v.inbox.filter(i=>i.kind==="Resolution").length,4)
+    const snapshot={state,orders,view:serialize(SeatViewSchema,v)}
+    const k=p+t
+    if(phase==="live"){
+      refs.set(k,snapshot)
+      if(t===3)logs.set(x,{resume:r.log.toJsonl()})
+      else logs.get(x).replay=r.log.toJsonl()
+    }else if(t===4 && phase==="resume"){
+      continued.set(x,snapshot)
+      logs.get(x).continued=r.log.toJsonl()
+      const old=refs.get(k)
+      if(x===B){
+        same(orders,[...old.orders,"seekCandidates"])
+        assert.equal(snapshot.view,old.view)
+        const prior=JSON.parse(old.state),after=JSON.parse(state)
+        const task=after.tasks.pop()
+        same([task.id,task.kind,task.requester,task.dueTurn,after.idCounters.q],["q2","Candidates",p,5,2])
+        after.idCounters.q--
+        same(after,prior)
+        assert.equal(stateHash(s),"80da5db6223d2d62")
+      }else same(snapshot,old)
+    }else same(snapshot,phase==="continued"&&t===4?continued.get(x):refs.get(k))
+    if(phase==="live"||t===4)console.log(phase,p,t,stateHash(s),viewHash(v))
+    if(t===4){
+      if(phase==="live"){
+        same([stateHash(s),viewHash(v)],expected.get(x).slice(0,2))
+        same(actual.get(r).map(([t])=>t),[3,4])
+        refs.set(x,actual.get(r)[1])
+      }else if(phase==="resume")same(actual.get(r),[refs.get(x)])
+      else same(actual.get(r),[])
+    }
+  }
+  if(mode!=="pair")continue
+  for(const [x,r] of pair){
+    switched(r,x,pair.get(x===A?B:A))
+  }
+  if(phase!=="live")continue
+  // C changes the city and ruler. D changes only the chosen ruler.
+  const a=pair.get(A)
+  for(const x of [C,D]){
+    const c=live(x)
+    c.writeChronicles=false
+    for(let i=0;i<4;i++)assert(await c.playTurn())
+    same(c.errors,[])
+    switched(c,x,a)
+    switched(a,A,c)
+  }
+  // Synthetic succession and claim in a separate copy only.
+  const copy=deserialize(GameStateSchema,save(a.state)),e=new TurnEngine(copy)
+  copy.characters.find(c=>c.id===A[1]).status="Dead"
+  e.heirReigns("Samuha","The ruler died.")
+  e.claimName("Samuha",claimName("Gubla"))
+  for(const s of [copy,a.state,copy,a.state]){
+    const v=Views.for(s,"Samuha")
+    same([v.king,v.claimedName,heirOf("Samuha")?.name],s===copy?["Pihha-ziti","Gubla","Pihha-ziti"]:["Haamashshi","Samuha",undefined])
+  }
+}
