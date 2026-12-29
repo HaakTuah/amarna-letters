@@ -1,0 +1,65 @@
+// From a disposable TR root, run with node --input-type=module on standard input.
+import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import check from "node:assert/strict";
+
+const dir = "src/game/test/";
+const src = readFileSync(dir + "runner.test.ts", "utf8");
+check.equal(createHash("sha256").update(src).digest("hex"),
+  "d5246821e1194c79e5af547042391533b853046958f80c90f5579374cb4d9866");
+const imports = src.slice(0, src.indexOf("\ndescribe("));
+const [, body, limit] = src.match(/test\("Script games finish and replay exactly", (async \(\) => \{[\s\S]*?\n  \}), (\d+)\);/);
+check.equal(limit, "600000");
+const marked = body.replace(/^      (?:\)\[0\]|Assert\..*);$/gm, line => line + "\n      mark();");
+check.equal(marked.match(/\n      mark\(\);/g).length, 4);
+check.equal(marked.replaceAll("\n      mark();", ""), body);
+
+const program = imports + `
+import { writeSync } from "node:fs";
+import check from "node:assert/strict";
+const limit = ${limit};
+const games = ${marked};
+let origin, times, overhead;
+function mark() {
+  const t = performance.now();
+  times.push(t - origin);
+  writeSync(1, times.length + " " + times.at(-1) + "\\n");
+  overhead += performance.now() - t;
+}
+async function observe(fn) {
+  times = [];
+  overhead = 0;
+  origin = performance.now();
+  let elapsed;
+  try {
+    await fn();
+  } finally {
+    elapsed = performance.now() - origin;
+    console.log(JSON.stringify({ elapsed, overhead, limit, before: times.filter(t => t < limit).length }));
+  }
+  check.equal(times.length, 20);
+  return elapsed;
+}
+if (process.argv[2] === "--control") {
+  let thrown;
+  await check.rejects(observe(async () => {
+    Assert.true(true);
+    mark();
+    try {
+      Assert.notEmpty([]);
+    } catch (error) {
+      thrown = error;
+      throw error;
+    }
+    mark();
+  }), error => error === thrown && error.name === "AssertionError");
+  check.equal(times.length, 1);
+  console.log("Assertion propagated. Measuring 20 marks without games.");
+  await observe(async () => { for (let i = 0; i < 20; ++i) mark(); });
+} else if (process.argv[2] === "--observe") {
+  if (await observe(games) >= limit) process.exitCode = 2;
+} else throw Error("Choose --control or --observe");
+`;
+check.ok(program.startsWith(imports));
+check.ok(program.includes("const games = " + marked + ";"));
+writeFileSync(dir + "deadline.mjs", program, { flag: "wx" });
