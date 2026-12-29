@@ -1,0 +1,269 @@
+// #1079: when a start fails, can a failed or cancelled turn still advance or consume orders?
+import assert from "node:assert/strict"
+import {registerHooks} from "node:module"
+import {readFileSync} from "node:fs"
+import {setImmediate as drain} from "node:timers/promises"
+import {GameStateSchema, TurnSubmissionSchema, serialize, dispatch, newTurnSubmission, Views} from "@amarna/engine"
+import {GameRunner,GameLog,ReplayExhaustedError} from "@amarna/game"
+import {newSettings,usesModels} from "./src/web/src/session/settings.ts"
+
+assert.equal(process.version,"v24.22.3")
+globalThis.fetch=()=>{throw Error("offline")}
+const trial=globalThis.control1079={detach:false}
+// Both runs use the earlier retry experiment's read-only guard. The second adds two switches in memory.
+registerHooks({load(url,ctx,next){
+  if(!url.endsWith("/web/src/session/core.ts"))return next(url,ctx)
+  let source=readFileSync(new URL(url),"utf8")
+  function change(at,after){
+    assert.equal(source.split(at).length,2,at)
+    source=source.replace(at,()=>after)
+  }
+  change("if (!signal.aborted) {",`if (!signal.aborted && this.runner === r) {
+    this.readOnly = true;
+    if (control1079.detach) for (const seat of this.humans.values()) {
+      seat.orders = null;
+      seat.audience = null;
+    }`)
+  change("if (this.auto === on) return;","if (this.auto === on || (on && this.readOnly)) return;")
+  change("    this.stop();",`    this.stop();
+    if (control1079.detach) {
+      this.runner = null;
+      this.humans.clear();
+      this.gameId = "";
+      this.busy = false;
+    }`)
+  return {source,format:"module-typescript",shortCircuit:true}
+}})
+const {SessionCore}=await import("./src/web/src/session/core.ts")
+
+// Exercise saveLog and its completion callback, counting writes in a fresh memory store for each case.
+let writes
+globalThis.indexedDB={open(){
+  const q={result:{transaction(){
+    const transaction={objectStore:()=>({put:({text},id)=>writes.push({text,id})})}
+    queueMicrotask(()=>transaction.oncomplete())
+    return transaction
+  }}}
+  queueMicrotask(()=>q.onsuccess())
+  return q
+}}
+const settings=seed=>{
+  const s={...newSettings(),seed}
+  s.leaders.Egypt="Human"
+  assert(!usesModels(s))
+  return s
+}
+const key="t1/orders/Egypt"
+const state=r=>serialize(GameStateSchema,r.state)
+const gold=r=>Views.for(r.state,"Egypt").gold
+const same=(a,b,why)=>assert(a===b,why)
+const start=seed=>({type:"start",settings:settings(seed),keys:{}})
+const clear={type:"clear"}
+const auto={type:"auto",on:true}
+const order=to=>({type:"orders",power:"Egypt",json:serialize(TurnSubmissionSchema,
+  newTurnSubmission({orders:[dispatch("c1",to,"Greetings",{gold:17})],stayAwake:true}))})
+const valid=order("Hatti"), absent=order("Babylonia")
+const prompt=m=>m.pending.some(p=>p.power==="Egypt"&&p.orders)
+const interrupted=m=>!m.busy&&!!m.error
+
+async function open(sibling=false){
+  writes=[]
+  let live,receive,failSibling=sibling,frameInfo
+  const c=new SessionCore(m=>{
+    if(!m.live)return
+    if(failSibling&&c.runner){
+      failSibling=false
+      // Fail one of the parallel decisions without aborting the worker. Ordinary errors fall back to scripts.
+      c.runner.seatOf("Hatti").decide=async()=>{throw new DOMException("parallel interruption","AbortError")}
+    }
+    frameInfo=[m.reset,m.frames.length]
+    live=m.live
+    receive?.(live)
+  })
+  const wait=pred=>new Promise(resolve=>{
+    assert(!receive)
+    const timer=setTimeout(()=>{throw Error("missing update")},30000)
+    receive=m=>{if(pred(m)){receive=null;clearTimeout(timer);resolve(m)}}
+  })
+  const send=m=>c.handle(m)
+  const first=wait(sibling?interrupted:prompt)
+  await send(start(1))
+  const m=await first
+  assert.equal(writes.length,1)
+  const r=c.runner
+  assert.equal(r.log.header.version,96)
+  assert.equal(gold(r),914)
+  assert(!r.log.has(key))
+  if(!sibling)assert(m.busy&&m.auto)
+  return {c,r,wait,send,live:()=>live,frames:()=>frameInfo,opening:writes[0],signal:c.abort.signal}
+}
+
+async function failStart(a){
+  const {c,send,signal,r,live}=a, build=c.build
+  const generation=c.generation
+  c.build=()=>{throw Error("replacement build failed")}
+  try{await send(start(2))}finally{c.build=build}
+  const m=live()
+  assert.equal(m.error,"replacement build failed")
+  assert.equal(m.generation,generation+1)
+  assert.deepEqual(a.frames(),[true,0])
+  assert.equal(m.settings.seed,2)
+  assert.equal(m.savedTurn,-1)
+  assert(signal.aborted&&!m.auto)
+  assert.equal(writes.length,1)
+  assert.equal(m.hasRunner,!trial.detach)
+  assert.equal(prompt(m),!trial.detach&&c.busy)
+  if(trial.detach){
+    assert(!m.busy&&c.runner===null&&!c.gameId&&!c.humans.size)
+  } else {
+    assert(c.runner===r&&c.gameId===a.opening.id&&!c.readOnly)
+    assert.equal(r.state.seed,1)
+  }
+  await send(clear)
+}
+
+async function resume(a){
+  const {wait,send,c,opening}=a
+  const pending=wait(prompt)
+  await send({type:"load",text:opening.text,continuePlay:true,table:null,keys:{}})
+  const m=await pending
+  assert(!m.readOnly&&m.busy&&m.auto&&!m.error&&m.gameId!==opening.id)
+  const r=c.runner
+  assert.equal(gold(r),914)
+  assert(!r.log.has(key))
+  const saved=wait(m=>!m.busy&&m.savedTurn===2)
+  await send(valid)
+  await saved
+  assert.equal(writes.length,2)
+  assert.equal(writes[1].id,m.gameId)
+  const copy=GameLog.fromJsonl(writes[1].text)
+  assert.equal(copy.header.version,96)
+  assert.equal(copy.decisions.filter(d=>d.key===key).length,1)
+  same(copy.decisions.find(d=>d.key===key).json,valid.json,"continued choice")
+  const replay=GameRunner.forReplay(copy)
+  assert(await replay.playTurn())
+  same(state(replay),state(r),"strict replay")
+  await send({type:"stop"})
+  return writes[1].text
+}
+
+async function alreadyFailed(){
+  const a=await open(), {c,r,wait,send}=a
+  const failed=wait(interrupted)
+  await send(absent)
+  const m=await failed
+  assert.match(m.error,/No road from akhetaten to babylon/)
+  assert(m.readOnly&&!m.auto&&!prompt(m))
+  const before=state(r),log=r.log.toJsonl()
+  await send(clear)
+  await send({type:"step"})
+  await send(auto)
+  same(state(r),before,"retry guard")
+  assert.equal(gold(r),877)
+  await failStart(a)
+  assert.equal(c.canPlay,!trial.detach)
+  await send({type:"step"})
+  console.log("already failed, failed start then step",gold(r),c.error,writes.length)
+  if(!trial.detach){
+    assert.equal(gold(r),892)
+    assert.match(c.error,/No road from babylon to akhetaten/)
+    assert(c.readOnly)
+  }else{
+    await send(auto)
+    same(state(r),before,"detached runner changed")
+    same(r.log.toJsonl(),log,"detached log changed")
+    assert(!c.auto&&!c.busy)
+  }
+  assert.equal(writes.length,1)
+}
+
+async function pendingStart(message){
+  const a=await open(), {r,c,send,wait}=a
+  const before=state(r),log=r.log.toJsonl()
+  await failStart(a)
+  const done=trial.detach?null:wait(m=>!m.busy&&(message===absent||m.savedTurn===2))
+  await send(message)
+  if(done)await done
+  await drain()
+  console.log("pending then failed start",message===valid?"valid":"route",r.state.turn,gold(r),c.error,writes.length)
+  if(trial.detach){
+    same(state(r),before,"cancelled turn changed")
+    same(r.log.toJsonl(),log,"cancelled decision logged")
+    assert.equal(writes.length,1)
+  }else{
+    assert(!c.readOnly&&c.canPlay&&!c.error)
+    assert(r.log.has(key))
+    assert.equal(gold(r),877)
+    if(message===valid){
+      assert.equal(r.state.turn,2)
+      assert.equal(writes.length,2)
+      assert.equal(writes[1].id,a.opening.id)
+      assert.notEqual(writes[1].text,a.opening.text)
+      const recorded=GameLog.fromJsonl(writes[1].text)
+      same(recorded.decisions.find(d=>d.key===key).json,valid.json,"cancelled order saved")
+      const replay=GameRunner.forReplay(recorded)
+      assert(await replay.playTurn())
+      same(state(replay),state(r),"cancelled completed turn replay")
+    }else{
+      assert.equal(r.state.turn,1)
+      assert.equal(writes.length,1)
+      const failed=wait(interrupted)
+      await send(auto)
+      assert.match((await failed).error,/No road from babylon to akhetaten/)
+      assert.equal(gold(r),892)
+      console.log("automatic retry after silent failure",gold(r))
+    }
+  }
+}
+
+async function siblingFailure(){
+  const a=await open(true),{c,r,send,live}=a
+  assert.equal(c.error,"parallel interruption")
+  assert(!c.busy&&c.readOnly&&!c.auto)
+  assert.equal(prompt(live()),!trial.detach)
+  const before=state(r)
+  await send(clear)
+  await send(valid)
+  await drain()
+  assert.equal(r.log.has(key),!trial.detach)
+  same(state(r),before,"late answer ran resolution")
+  await c.save()
+  assert.equal(writes.length,1)
+  console.log("parallel interruption, late order recorded",r.log.has(key))
+  if(!trial.detach){
+    await failStart(a)
+    await c.save()
+    assert.equal(writes.length,2)
+    assert.equal(writes[1].id,a.opening.id)
+    assert(GameLog.fromJsonl(writes[1].text).has(key))
+    const partial=GameLog.fromJsonl(writes[1].text)
+    same(partial.decisions.find(d=>d.key===key).json,valid.json,"saved late order")
+    assert(!partial.has("t1/orders/Hatti"))
+    await assert.rejects(()=>GameRunner.forReplay(partial).playTurn(),e=>
+      e instanceof ReplayExhaustedError && e.key==="t1/orders/Hatti")
+    console.log("direct save persisted late choice, strict replay lacks Hatti")
+    // A cold Continue replays existing choices and asks for missing ones. Inspect its completed snapshot.
+    const next=new SessionCore(()=>{})
+    await next.load(writes[1].text,true,{})
+    assert(!next.error)
+    const rr=next.runner
+    assert.equal(rr.snapshots.length,2)
+    assert(rr.log.has("t1/orders/Hatti"))
+    same(rr.log.decisions.find(d=>d.key===key).json,valid.json,"continued late order")
+    const done=rr.stateAt(1)
+    assert(done.trails.some(t=>t.from==="Egypt"&&t.to==="Hatti"))
+    assert.equal(gold({state:done}),877)
+    console.log("Continue executed late dispatch",done.turn,gold({state:done}))
+    await next.handle({type:"stop"})
+  }else return resume(a)
+}
+
+for(const detach of [false,true]){
+  trial.detach=detach
+  console.log(detach?"detach":"earlier guard")
+  await alreadyFailed()
+  await pendingStart(valid)
+  await pendingStart(absent)
+  await siblingFailure()
+}
+console.log("replacement cases passed")
