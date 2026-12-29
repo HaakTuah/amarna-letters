@@ -1,0 +1,108 @@
+Reproducing inventory.tsv (Git 2.56.1, Node 24.22.3)
+
+Use the histories named in 882821d483c58ac373ca958d9f0e15a7d05661e4
+recovery/projection.txt and cf5ba74dd91440e7fcfce590b5311d23b8584082
+recovery/trees.txt. Use main M = a2a599fd13834691bad610c4e36e6b69e41f92aa.
+In a disposable clone with those objects, reproduce the four tree IDs.
+
+git rev-parse 66d04ea2^{tree}
+git merge-tree --write-tree 66d04ea2 c5f1a244
+git merge-tree --write-tree --merge-base=f605f933 74dd687f cc7f4096
+git merge-tree --write-tree --merge-base=50456967 827d3a65 24f9f421
+
+At each step take git diff --no-renames --name-only PREVIOUS TREE.
+Only src/ and Markdown occur. Count src/ for code and remove src/*/test/
+for web. No core trigger. Comparing M to the raw tips instead yields
+1, 24, 11, 26 paths. The last three would include deletions of court-hiring
+and pages-workflow tests absent from those older branches. Comparing only
+c5f1a244^ to c5f1a244 sees just a note and misses the web changes. A missing,
+zero or unusable BASE forces both code and web even for the first step.
+
+From M list the positive pathspecs in checks/shape.json tests with git
+ls-files, removing core/ afterward as shape-files.mjs does. All changes
+to that set here are the added test files. Beyond Vitest it includes
+4 engine, 10 game and 2 web helpers and both files in tests/fixtures/model-games/.
+For each projection set tree to its ID. Count and hash as in 8c27d3f5.
+
+git ls-tree -r "$tree" | awk '$4 ~ /^src\/[^/]+\/test\/.*\.test\.ts$/ {print $4,$1,$3}' | LC_ALL=C sort | awk '{print $2,$3,$1}' | sha256sum
+
+Only simple ASCII test paths occur. The four counts by batch/engine/game/web
+are 1/86/97/47, 1/86/99/47, 1/86/100/47 and 1/86/100/48. No llm test directory
+contributes. Game tests import llm.
+
+For each step ID and H use recovery/inputs.tsv and changes.tsv at
+8c27d3f59f6d1769d2d0411998a757e47c88a617. From each foundation's recursive
+ls-tree check the prior blob or absence and apply only that ID's mode and
+after blob per path in memory. Verify both fingerprints as above (for all
+paths sort by the entire path and keep spaces). Compare the resulting full
+maps by path, mode and blob for prior_changed_paths. Intersect test maps on
+all three fields. Join the prior ID and path to recovery/files.tsv at
+3213af33de7e78f97fc84c99093c9843452b6480. Each of the five IDs has exactly
+one row per planned file and agrees with totals.tsv. Sum only matching rows
+from the numbered ID, never add H to it. H_matching_files counts the separate
+intersection with H. These counts describe earlier observations only.
+
+Why an ordinary test can reach so many files
+
+Use the two pure helpers from M. Read only the four named files per tree.
+The names list follows shape-readers.mjs (only package.json manifests here).
+Trim comment lines as select-reach.mjs does before matching. This isolates
+one kind of link, without parsing imports, computing closure or running code
+from the proposed changes.
+
+for tree in 7a65c404 74dd687f 827d3a65 54972f21
+do
+  {
+    git ls-tree -r --name-only "$tree"
+    for f in sim/setup.js src/game/test/local-play.test.ts src/llm/src/bridge.ts src/batch/test/repeat.test.ts
+    do
+      printf '\0'
+      git show "$tree:$f"
+    done
+  } | node --input-type=module -e '
+import {readFileSync} from "node:fs"
+import {nameTrie,mentioned,WORDS} from "./core/scripts/name-trie.mjs"
+import {folders,listed} from "./core/scripts/select-folders.mjs"
+const [names,...text]=readFileSync(0,"utf8").split("\0")
+const paths=names.split("\n").filter(p=>!p.startsWith("core/") &&
+  /\.(?:[cm]?[jt]s|[jt]sx|py|cs)$|(?:^|\/)package\.json$/.test(p))
+const dirs=folders(paths,()=>{})
+const trie=nameTrie(paths.map(p=>[p.split("/").at(-1),p]))
+const [setup,local,bridge,batch]=text.map(t=>t.split("\n")
+  .filter(l=>!/^\s*(\/\/|\/\*|\*(\s|\/|$))/.test(l)).join("\n"))
+const named=t=>mentioned(trie,t,WORDS.name)
+const src=t=>[...listed("sim/setup.js",t,dirs)].filter(p=>p.startsWith("src/")).length
+console.log([local,bridge].map(t=>named(t).has("sim/setup.js")),
+  paths.filter(p=>p.startsWith("src/")).length,src(setup),
+  src(setup.replace("readdirSync","absent")),src(setup.replaceAll("\"src\"","\"absent\"")),
+  named(batch).size,listed("src/batch/test/repeat.test.ts",batch,dirs).size)
+'
+done
+
+Each pair is true, true. The test at local-play.test.ts:284 and the diagnostic
+in bridge.ts:82 mention sim/setup.js by name. The following two numbers are
+equal, 707, 709, 710 and 712 respectively. Each source path the reader knows
+is reached by the folder rule in this one script. Its readdirSync at line 73
+lists agents while "src" appears in a separate path at line 60. Substituting
+only in memory, removing the listing name drops the count to zero and removing
+the two "src" strings leaves eight. No actual listing of all src is implied.
+
+The final two zeros are file mentions and folder links from repeat.test.ts.
+Yet line 18 calls scripts/sim.sh, which starts batch main.ts and playOne
+constructs GameRunner in src/batch/src/play.ts:412. The script extension is
+outside isCode. This is a real dependency, without proof that a particular
+three-turn game exercises either new report branch.
+
+Future comparison after clearance
+
+Use clean, fully provisioned checkouts of actual commits. Tree IDs above
+cannot be SELECT_BASE (select.mjs:97-102). Compare consecutive base and
+head, then the cumulative diff from M. The latter includes the design note
+from the second step onward, masking any narrowing on #1108. Preserve
+default limits and the stated reason for a fallback. Record changed tests,
+exact paths, prior failures provided, proof settings and differences against
+the complete include. Specifically check local-play for #1084 and repeat
+for #1108, alongside pages-workflow, runner, canary and the changed tests.
+Compare to the earlier single-path controls at 570e26238135e14eaab7ca54b083d663d4996510
+recovery/reproduce.md, which include time limits. Do not infer their exact
+selection for these trees. Keep missing files and whole-run fallbacks visible.
