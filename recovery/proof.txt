@@ -1,0 +1,210 @@
+// #1079. Isolate what one audience judgment changes for the returning envoy's king.
+import assert from "node:assert/strict";
+import {
+  serialize, HostReplySchema, AudienceViewSchema, SeatViewSchema, repudiate, grantStands, WorldMap,
+  newGame, newGameConfig, newTurnSubmission, TurnEngine, clause, dispatch, newAuthority, newTabletProposal
+} from "@amarna/engine";
+import { GameRunner, GameLog, ScriptLeader, ScriptMind, TemplateNarrator } from "@amarna/game";
+import { smallSeats, IdleSeat } from "./src/game/test/small-world.ts";
+import { LlmLeaderSeat } from "./src/llm/src/leader-seat.ts";
+import { ModelClient } from "./src/llm/src/client.ts";
+import { ModelIds, PriceTable } from "./src/llm/src/models.ts";
+import { jsonSchema } from "./src/llm/src/schema-tools.ts";
+
+const from = "Egypt", to = "Alashiya";
+
+const lands = ["enkomi", "kalavasos"];
+assert.deepEqual(lands.map(id => WorldMap.default.get(id).name), ["Enkomi", "Tamassos"]);
+const words = "I refuse your word that your troops will not enter my land.";
+const noEntry = "My troops will not enter your land.";
+const leave = " Let your troops pass through my land until the third season of year 2: my men will not stop them, and the land stays mine.";
+
+function answer(envoy, passage) {
+  const term = (kind, season = 0, answers = "") => ({ kind, king: "", province: "", into: "", season, gold: 0, answers });
+  const offer = [term("noAttack")];
+  if (passage) offer.push(term("passage", 6));
+  return JSON.stringify({
+    answers: [{
+      envoy, clauses: [term("refuse", 0, "noAttack")], gift_to_envoy: 0, gift_news: [],
+      offer_service_wage: 0, seal_tablet: false, your_tablet_clauses: offer,
+      detain_envoy: false, send_gold_back: 0, gold_back_purity: 100, end_audience: true
+    }],
+    standing_answers: [], cancel_answers: [], ledger: []
+  });
+}
+
+async function play(runner) {
+  runner.writeChronicles = runner.tellThreads = false;
+  await runner.prepare();
+  for (let i = 0; i < 3; i++) await runner.playTurn();
+}
+
+async function run(mode) {
+  const scripted = mode === "script", passage = mode === "passage", invalid = mode === "invalid";
+  const state = newGame(31, newGameConfig({ pressMode: "structured", sleepingSeats: false, catastropheChance: 0, endMedian: 10000 }));
+  const envoy = state.characters.find(c => c.employer === from && c.at === from && c.contract);
+  const order = dispatch(envoy.id, to, "", {
+    authority: newAuthority({ seal: true, show: true }),
+    proposal: newTabletProposal({ clauses: [clause("noAttack"), clause("askGold", { amount: 50 })] })
+  });
+  const log = new GameLog();
+  let elapsed = 0, active = 0, peak = 0, logical = 0, sends = 0, request;
+  const clock = { now: () => elapsed, async sleep() { throw Error("unexpected wait"); } };
+  const tokens = s => Math.ceil(s.length / 4);
+  const stub = {
+    id: "anthropic",
+    async send(spec, model, user) {
+      if (++sends > 2) throw Error("send cap");
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      elapsed += 2000;
+      active--;
+      const schema = JSON.stringify(jsonSchema(spec.schema));
+      if (sends === 1) request = JSON.stringify([spec.sharedSystem, spec.seatSystem, user, schema]);
+      const text = invalid ? "[]" : answer(envoy.id, passage);
+      const input = tokens(spec.sharedSystem + spec.seatSystem + user + schema);
+      return { model, text, input, output: tokens(text), cacheRead: 0, cacheWrite: 0, category: null, stopReason: "end_turn" };
+    }
+  };
+  const meter = new ModelClient(stub, call => log.addCall(call), new PriceTable(), clock);
+  const client = { askJson(spec, signal) { logical++; return meter.askJson(spec, signal); } };
+  const king = new LlmLeaderSeat(to, client, ModelIds.Sonnet, "medium", state.config.customsPrimer, state.config);
+  const script = new ScriptLeader(31);
+  const sender = new IdleSeat(), host = new IdleSeat();
+  const inputs = [], seen = [];
+  // The same orders in every case. Read each side through the view used for its orders.
+  let home;
+  sender.decide = async v => {
+    if (v.turn === 2) {
+      assert.equal(v.grants.length, 0);
+      assert.ok(!v.tablets.some(t => t.byHandOf === from && t.proposedBy === to));
+      assert.ok(!v.inbox.some(i => i.body.includes(words)));
+    }
+    if (v.turn === 3) home = v;
+    seen[v.turn] = serialize(SeatViewSchema, v);
+    return newTurnSubmission({ orders: v.turn === 1 ? [order] : [] });
+  };
+  host.decide = async v => {
+    if (v.turn === 2) {
+      assert.ok(v.tablets.some(t => t.byHandOf === from && t.proposedBy === to));
+      assert.equal(v.grants.length, +passage);
+    }
+    return newTurnSubmission();
+  };
+  // This lets the runner's fallback script observe the same history. Sleep itself is off.
+  host.canSleep = true;
+  host.observe = v => script.observe(v);
+  host.holdCourt = async (views, court, signal) => {
+    inputs.push([views.map(v => serialize(AudienceViewSchema, v)), serialize(SeatViewSchema, court)]);
+    if (scripted) return [await script.hostAudience(views[0], court)];
+    return king.holdCourt(views, court, signal);
+  };
+  const seats = smallSeats(p => p === from ? sender : host, [from, to]);
+  const runner = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator(), { log });
+  await play(runner);
+
+  const decisions = log.decisions.filter(d => d.key.includes("/host/"));
+  assert.deepEqual(decisions.map(d => d.key), ["t2/aud/a1/host/1"]);
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0][0].length, 1);
+  const reply = log.tryGet(decisions[0].key, HostReplySchema);
+  const trail = state.trails.find(t => t.envoyId === envoy.id);
+  assert.equal(reply.fromFallback, invalid);
+  assert.equal(log.decisions.filter(d => d.by?.kind === "fallback").length, +invalid);
+  assert.equal(runner.errors.length, +invalid);
+  assert.equal(reply.sealProposal, false);
+  assert.equal(reply.end, true);
+  assert.deepEqual(reply.clauses, [clause("refuse", { answers: "noAttack" })]);
+  const terms = [clause("noAttack")];
+  if (passage) terms.push(clause("passage", { turn: 6 }));
+  assert.deepEqual(reply.counter.clauses, terms);
+  assert.deepEqual(trail.exchanges.map(e => e.host), [words]);
+  const report = home.inbox.find(i => i.body.includes(words))?.body;
+  assert.ok(report && !report.includes("pass through"));
+  const original = state.tablets.find(t => t.proposedBy === from && t.partner === to && t.createdTurn === 1);
+  assert.deepEqual(original.seals, [from]);
+  assert.equal(original.sealedTurn, null);
+  assert.deepEqual(original.clauses, order.proposal.clauses);
+  const copy = home.tablets.find(t => t.byHandOf === from && t.proposedBy === to);
+  assert.deepEqual(copy.seals, [to, from]);
+  assert.equal(copy.sealedTurn, 2);
+  assert.equal(copy.byHand, envoy.name);
+  assert.equal(copy.within, true);
+  assert.equal(copy.repudiatedTurn, null);
+  assert.deepEqual(copy.clauses, terms);
+  assert.equal(copy.text, noEntry + (passage ? leave : ""));
+  assert.equal(home.grants.length, +passage);
+  if (passage) {
+    const g = home.grants[0];
+    assert.deepEqual([g.kind, g.grantor, g.grantee, g.sinceTurn, g.untilTurn, g.tablet], ["passage", to, from, 2, 6, copy.name]);
+  }
+  const engine = new TurnEngine(state);
+  for (const land of lands) {
+    const grant = engine.grantCovers(to, from, land);
+    assert.equal(grant?.tabletId ?? null, passage ? copy.tabletId : null);
+    assert.equal(engine.grantCovers(from, to, land), null);
+    if (passage) {
+      assert.deepEqual([...grant.lands].sort(), lands);
+      assert.ok(grantStands(grant, 6) && !grantStands(grant, 7));
+    }
+  }
+
+  // A single court call can have two attempts, both metered.
+  const calls = log.calls;
+  const expectedCalls = scripted ? 0 : 1;
+  assert.deepEqual([logical, peak, active, sends, elapsed], [expectedCalls, expectedCalls, 0, invalid ? 2 : expectedCalls, 2000 * sends]);
+  assert.equal(calls.length, sends);
+  assert.deepEqual(calls.map(c => c.attempt), scripted ? [] : invalid ? [1, 2] : [1]);
+  assert.equal(log.costUnknown, false);
+  for (const c of calls) {
+    assert.equal(c.key, "t2/court/Alashiya/1");
+    assert.equal(c.role, "host:Alashiya");
+    assert.equal(c.model, ModelIds.Sonnet);
+    assert.equal(c.usedFallback, false);
+    assert.equal(c.cacheReadTokens + c.cacheWriteTokens, 0);
+    assert.ok(invalid ? c.error?.startsWith("did not fit") : c.error === null);
+    assert.ok(Math.abs(c.costUsd - (2*c.inputTokens + 10*c.outputTokens)/1e6) < 1e-12);
+  }
+  if (invalid) assert.ok(calls[1].prompt.startsWith(calls[0].prompt + "\n\n(Your previous reply"));
+  const replay = GameRunner.forReplay(GameLog.fromJsonl(log.toJsonl()));
+  await play(replay);
+  assert.equal(replay.log.calls.length, 0);
+  assert.equal(replay.errors.length, 0);
+  assert.equal(runner.snapshots.length, 4);
+  assert.equal(replay.snapshots.length, 4);
+  const snapshots = Array.from({length:4}, (_,i) => runner.snapshots.get(i));
+  snapshots.forEach((s,i) => assert.ok(s && s === replay.snapshots.get(i), "replay season " + i));
+
+  // Separate check after the measured run. Exercise the court's repudiation order.
+  assert.equal(state.turn, 4);
+  engine.repudiate(from, repudiate(copy.copyId));
+  assert.equal(state.tablets.find(t => t.id === copy.tabletId).repudiatedTurn, state.turn);
+  for (const land of lands) assert.equal(engine.grantCovers(to, from, land), null);
+  console.log(mode, decisions.length, logical, sends, peak, elapsed, calls.map(c => [c.inputTokens, c.outputTokens]), log.totalCost.toFixed(6));
+  return { inputs, request, seen, snapshots, report, reply };
+}
+
+const cpuStart = process.cpuUsage();
+console.log("mode judgments logical sends peak virtual_ms [in,out] simulated_USD");
+const script = await run("script");
+let firstRequest;
+for (const mode of ["same", "passage", "invalid"]) {
+  const sample = await run(mode);
+  firstRequest ??= sample.request;
+  assert.ok(firstRequest && firstRequest === sample.request, "same first request");
+  assert.ok(JSON.stringify(script.inputs) === JSON.stringify(sample.inputs), "same audience and court");
+  assert.equal(script.report, sample.report);
+  // Before structured rendering the script supplies prose, while the double is asked only for clauses.
+  // Apart from that, the fallback marker and the extra tablet clause, compare the entire reply.
+  const expected = structuredClone(script.reply);
+  expected.speech = "";
+  expected.fromFallback = mode === "invalid";
+  if (mode === "passage") expected.counter.clauses.push(clause("passage", { turn: 6 }));
+  assert.deepEqual({ ...sample.reply, speech: "" }, expected);
+  for (let i = 0; i <= 3; i++) {
+    assert.equal(script.snapshots[i] === sample.snapshots[i], mode !== "passage" || i < 2, "snapshot " + i);
+    if (i) assert.equal(script.seen[i] === sample.seen[i], mode !== "passage" || i < 3, "Egypt view " + i);
+  }
+}
+const cpu = process.cpuUsage(cpuStart);
+console.log("Process CPU ms including replay", Math.round((cpu.user + cpu.system) / 1000));
