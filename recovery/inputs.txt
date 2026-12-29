@@ -1,0 +1,108 @@
+Amarna Letters #1079, single offline session on main a2a599fd13834691bad610c4e36e6b69e41f92aa
+Supplied index SHA256 ea9b1a0a32057a7b59b9e97cb53598f4e5c729d48e4c7f9bf5979d3f08bc68bf
+Chromium 158.0.8127.18, desktop 1366 by 768, device scale 1, fresh context.
+Leave The first game and Free selected. Customize the table showed seed 308442
+(004), unchanged here. For a repeat, enter that seed if different. Choose Play as
+Carchemish (a small kingdom) in Your seat. Leave all other choices at default.
+
+001-010  Setup and Begin the age. Initial seat Watch the kings. Arrow down five
+         from spectator chose Carchemish. No change seen after c and Enter.
+011-023  Orders, Inbox, Orders. Read the Mitanni tablet near the bottom.
+024-031  Envoys, Amenemope to Hatti. Clear claim Great King yourself and call
+         them brother. Add may it be well with you once (first attempt 025
+         showed no added clause). Add a greeting-gift of gold, 10 shekels.
+         Also set Gold to 10. Tick shows his credentials. Send this envoy.
+032-040  Seal season 1. For Aleppo add peace to Your answer. Leave Seal the
+         tablet clear and End the audience checked. Answer. Read Inbox.
+041-047  Seal season 2. Read Inbox and look at map, no new orders.
+048-063  Seal season 3. Click Amenemope alert, Inbox, Earlier seasons, People,
+         History. Under Your orders choose Settle the loose men in Karkamish,
+         Add. Arrow keys also visited two alternatives without adding either.
+064-073  Seal season 4. In Zida's audience check Inbox, Earlier seasons for
+         turn 4 report. Back at Audience add peace to a tablet of your own
+         and to Your answer. Leave Seal the tablet clear, uncheck End the
+         audience after this, Answer. Round 2 Answer without further clauses.
+         Read both seals in Your archive.
+074-076  Seal season 5. Read turn 6 warning and Inbox. Stop before new orders.
+
+Each number is the still AFTER its inputs. Top left origin, CSS pixels.
+wheel positive down, key is a single key or chord, look adds no input.
+settle was an extra capture delay in ms, not a measurement. The snapshots
+were prompted manually. Use the visible stage and labels for a repeat.
+The later coordinates can shift with scroll position and transitions.
+001.png look
+002.png move 1122 647,wheel 618
+003.png click 225 434
+004.png move 1074 480,wheel 590
+005.png wheel -590,settle 200,click 594 392,key c,key Enter
+006.png key ArrowDown,key ArrowDown,key ArrowDown
+007.png key ArrowDown,key ArrowDown,click 236 434
+008.png click 222 480,click 210 517,settle 900
+009.png look
+010.png look
+011.png move 1130 503,wheel 554
+012.png wheel 558
+013.png wheel 530
+014.png wheel 592
+015.png wheel 600
+016.png click 1126 64
+017.png click 966 58
+018.png move 1255 511,wheel 3900
+019.png wheel 712
+020.png wheel 570
+021.png wheel 553
+022.png wheel 587
+023.png wheel -2340
+024.png click 1344 525,key ArrowDown,key Enter,wheel 300
+025.png click 942 378,click 939 348,click 972 681,wheel 326
+026.png click 966 318
+027.png click 1275 337,key ArrowDown,key Enter
+028.png click 1011 380,key Control+a,key 1,key 0,click 1102 380
+029.png click 1025 521,key Control+a,key 1,key 0,click 1089 608,wheel 350
+030.png click 982 530
+031.png wheel 4900
+032.png click 1067 695,settle 1300
+033.png look
+034.png move 1167 593,wheel 508
+035.png click 1279 392,key p,key Enter
+036.png click 974 430,wheel 356
+037.png click 955 647
+038.png look
+039.png click 1127 61
+040.png click 954 58,move 1250 455,wheel 9500
+041.png click 1025 694,settle 2100
+042.png look
+043.png click 1127 60
+044.png click 1330 57
+045.png click 456 386
+046.png look
+047.png click 970 56,move 1264 551,wheel 8400
+048.png click 1032 693,settle 2200
+049.png look
+050.png click 1051 158
+051.png move 1184 460,wheel 451
+052.png click 1232 202,move 1225 493,wheel 480
+053.png wheel 490
+054.png wheel 320
+055.png click 1193 61
+056.png move 1093 411,wheel -734
+057.png click 1258 244
+058.png click 964 61,move 1098 564,wheel 2650
+059.png click 1216 496,key w,key Enter
+060.png key ArrowDown
+061.png key ArrowDown
+062.png key ArrowUp,key ArrowUp,click 1333 538,key ArrowDown,key Enter
+063.png click 954 575,wheel 7600
+064.png click 1030 694,settle 1650
+065.png look
+066.png move 1157 451,wheel -920
+067.png click 1115 59
+068.png click 1231 104,move 1118 491,wheel 611
+069.png click 954 62,move 1101 460,wheel 740
+070.png click 1277 282,key p,key Enter,click 963 317,click 1277 165,key p,key Enter,click 965 205
+071.png click 1094 650,click 960 755,settle 550
+072.png move 1209 432,wheel 642
+073.png click 959 645,settle 1800,move 1234 456,wheel 9100
+074.png click 1003 696,settle 1400
+075.png look
+076.png click 1133 62
