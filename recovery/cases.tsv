@@ -1,0 +1,15 @@
+id	attempt	path	case_title	outcome	elapsed_ms	limit_ms
+1085	remaining-01.1	src/game/test/king-shadows.test.ts	Beside every model king's orders and every envoy it answers, the script's decision is logged; the game replays exactly	passed	52378	120000
+1085	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	62228	120000
+1085	remaining-03.1	src/game/test/leader-memory.test.ts	The summary and ledger are logged with the orders and a replay reads them	passed	47327	120000
+1085	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	85915	120000
+1085	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	78424	120000
+1085	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	48745	120000
+1085	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	79383	120000
+1095	remaining-01.1	src/game/test/notice-shapes.test.ts	The notices a court reads carry none of the audit's tells, and the season's works notice varies	passed	44168	120000
+1095	remaining-02.1	src/game/test/script-court.test.ts	Script games with jobs done and offered again replay exactly	passed	56575	120000
+1095	remaining-03.1	src/game/test/leader-memory.test.ts	The summary and ledger are logged with the orders and a replay reads them	passed	46830	120000
+1095	remaining-04.1	src/game/test/siege-bot.test.ts	Script kings take cities by siege in play and the games replay exactly	passed	83864	120000
+1095	remaining-04.1	src/game/test/who-wrote-it.test.ts	A replayed or continued game keeps its authors	passed	69541	120000
+1095	remaining-05.1	src/game/test/file-character.test.ts	The script shadow changes nothing in the game	passed	43415	120000
+1095	remaining-06.1	src/game/test/bot.test.ts	A king never marches on a sworn friend unless he has decided to betray him	passed	73979	120000
