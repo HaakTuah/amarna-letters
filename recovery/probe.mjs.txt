@@ -1,0 +1,272 @@
+// Run from a built repo with the locked Playwright install and Chromium:
+// node --input-type=module - src/web/dist < recovery/probe.mjs.txt
+// All actions are UI actions on a fresh, offline Free table. The observer forwards every message unchanged, then records selected answer fields.
+import { chromium } from 'playwright'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
+import { isDeepStrictEqual as same } from 'node:util'
+import assert from 'node:assert/strict'
+
+const root = realpathSync(process.argv[2] || 'src/web/dist')
+const origin = 'https://consult.invalid'
+const browser = await chromium.launch({args: [
+  '--mute-audio', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'
+]})
+let stage = 'setup', failures = 0, outside = 0, errors = 0
+function check(label, got, expected) {
+  const ok = same(got, expected)
+  if (!ok) failures++
+  console.log(ok ? 'PASS' : 'FAIL', label, JSON.stringify(got))
+}
+
+// Only observe the synthetic table's outgoing answers. No worker inputs are created here.
+function observe() {
+  const post = Worker.prototype.postMessage
+  const answers = []
+  window.observedReplies = () => answers
+  Worker.prototype.postMessage = function (...args) {
+    const result = Reflect.apply(post, this, args)
+    const m = args[0]
+    if (m?.type === 'answer') {
+      const a = JSON.parse(m.json)
+      answers.push({
+        power: m.power, gift: a.bribe, news: a.bribeClauses.length, job: a.jobOffer,
+        gold: a.goldBack, purity: a.goldBackPurity, detain: a.detain, end: a.end
+      })
+    }
+    return result
+  }
+}
+
+async function run(detained) {
+  const power = 'Arwad', seed = 76291
+  stage = power + ' setup'
+  const ctx = await browser.newContext({offline:true, viewport:{width:1280,height:820},
+    serviceWorkers:'block', acceptDownloads:false})
+  await ctx.routeWebSocket('**/*', ws => { outside++; return ws.close() })
+  await ctx.route('**/*', r => {
+    const req = r.request(), u = new URL(req.url())
+    if (u.origin !== origin || req.method() !== 'GET') { outside++; return r.abort() }
+    if (req.resourceType() === 'media' || /\/audio\/|\.(m4a|mp3|ogg|opus|wav|aac)$/i.test(u.pathname)) return r.abort()
+    const f = resolve(root, '.' + (u.pathname === '/' ? '/index.html' : decodeURIComponent(u.pathname)))
+    if (!f.startsWith(root + sep) || !existsSync(f) || !realpathSync(f).startsWith(root + sep) ||
+      !statSync(f).isFile()) return r.abort()
+    return r.fulfill({path:f})
+  })
+  const p = await ctx.newPage()
+  p.on('pageerror', () => errors++)
+  p.setDefaultTimeout(75000)
+  await p.addInitScript(observe)
+  await p.goto(origin)
+  const replies = () => p.evaluate(() => window.observedReplies())
+  const btn = name => p.getByRole('button', {name,exact:true})
+  const click = name => btn(name).click()
+  const more = p.locator('summary[aria-label=More]')
+  const submit = async name => {
+    const old = await btn(name).elementHandle()
+    await click(name)
+    await old.waitForElementState('hidden')
+  }
+  const about = async () => {
+    await more.click()
+    await p.getByRole('link',{name:'How it works',exact:true}).click()
+    await p.getByRole('heading',{name:'How it works',exact:true}).waitFor()
+    await p.getByRole('link',{name:'Play & watch',exact:true}).click()
+  }
+  await p.getByRole('radio',{name:/^The first game/i}).click()
+  await p.getByRole('radio',{name:/^Free/}).click()
+  const seat = p.getByLabel('Your seat')
+  const option = await seat.locator('option').filter({hasText:'Play as ' + power}).first().getAttribute('value')
+  await seat.selectOption(option)
+  await p.getByText('Customize the table', {exact:true}).click()
+  await p.getByLabel('Seed', {exact:true}).fill(String(seed))
+  await click('Begin the age')
+  const seal = 'Seal the orders for this season'
+  const next = () => btn('Answer').or(btn(seal)).first().waitFor()
+  await next()
+
+  console.log('Reached',power,'orders')
+  stage = 'troop destinations'
+  const unit = p.locator('.orders .unitrow').first()
+  let sawTroops = false
+  if (!detained && await unit.count()) {
+    const option = i => unit.locator('select').nth(i)
+    const arrows = p.locator('.draft-way')
+    const blankMove = async () => {
+      await option(0).selectOption('move')
+      await option(1).selectOption({index:1})
+      await arrows.first().waitFor({state:'attached'})
+      await option(1).selectOption('')
+      await arrows.first().waitFor({state:'detached'})
+      await about()
+      await btn(seal).waitFor()
+      check('Move after Help', [await option(0).inputValue(), await option(1).inputValue(), await arrows.count()], ['move','',0])
+    }
+    await blankMove()
+    await option(0).selectOption('support')
+    if (await option(1).locator('option').count() > 1) {
+      await option(1).selectOption({index:1})
+      if (await option(2).locator('option').count() > 1) {
+        await option(2).selectOption({index:1})
+        await option(2).selectOption('')
+        await about()
+        await btn(seal).waitFor()
+        await arrows.first().waitFor({state:'attached'})
+        check('Support to hold after Help', [await option(2).inputValue(),await arrows.count()], ['',1])
+        await option(1).selectOption('')
+        await arrows.first().waitFor({state:'detached'})
+        await about()
+        await btn(seal).waitFor()
+        check('Support cleared after Help', [await option(1).inputValue(),await option(2).count(),await arrows.count()], ['',0,0])
+        sawTroops = true
+      }
+    }
+    if (!sawTroops) await option(0).selectOption('hold')
+  }
+  if (!detained) check('Move and support exercised',sawTroops,true)
+  stage = 'first audience'
+  await submit(seal)
+  await p.getByText('An envoy of Egypt before your throne').waitFor()
+  const answer = btn('Answer')
+  await answer.waitFor()
+  p.setDefaultTimeout(30000)
+  console.log('Reached audience')
+  const gift = p.getByLabel(/Gift to the envoy/)
+  const job = p.getByLabel(/Offer them service at/)
+  const gold = p.getByLabel(/Send gold back/)
+  const purity = p.getByLabel(/of purity/)
+  const detain = p.getByLabel(/Detain the envoy/)
+  const end = p.getByLabel(/End the audience after/)
+  const endState = async () => [await detain.isChecked(), await end.isChecked(), await end.isDisabled()]
+  const amounts = () => Promise.all([gift,job,gold,purity].map(x=>x.inputValue()))
+  const back = async () => { await about(); await answer.waitFor() }
+  if (detained) {
+    stage = 'detained submission'
+    await end.uncheck()
+    await detain.check()
+    for (const field of [gift,job,gold]) await field.fill('-3')
+    await purity.fill('5')
+    await back()
+    check('Detained before Answer', [await amounts(),await endState()], [['0','0','0','10'],[true,true,true]])
+    await submit('Answer')
+    check('Detained transmission', await replies(), [
+      {power:'Arwad',gift:0,news:0,job:0,gold:0,purity:10,detain:true,end:true}
+    ])
+    await ctx.close()
+    return
+  }
+  stage = 'amounts'
+  for (const field of [gift,job,gold,purity]) await field.fill('-1')
+  await purity.press('Tab')
+  check('Negative amounts', await amounts(), ['0','0','0','10'])
+  await purity.fill('')
+  await purity.press('5')
+  check('Leading 5', await purity.inputValue(), '5')
+  await purity.press('4')
+  check('Then 4', await purity.inputValue(), '54')
+  await back()
+  check('54 after Help', await purity.inputValue(), '54')
+  await purity.fill('5')
+  await purity.press('Tab')
+  check('Blur 5', await purity.inputValue(), '10')
+  await purity.fill('101')
+  await purity.press('Tab')
+  check('Above 100', await purity.inputValue(), '100')
+  await gold.fill('10')
+  await purity.fill('5')
+  await back()
+  check('Clamped amounts after Help', await amounts(), ['0','0','10','10'])
+  stage='detention'
+  await end.uncheck()
+  await detain.check()
+  check('Detain forces End',await endState(),[true,true,true])
+  await back()
+  check('Detain after Help',await endState(),[true,true,true])
+  await detain.uncheck()
+  check('Release restores End choice',await endState(),[false,false,false])
+  stage='news'
+  const boxes = p.locator('.clauses')
+  const n = await boxes.count()
+  await gift.fill('7')
+  const news = boxes.nth(n)
+  await news.locator('select').first().selectOption('newsStrength')
+  await news.locator('select').nth(1).selectOption('Egypt')
+  await news.locator('input').fill('1')
+  await news.getByText('Add clause',{exact:true}).click()
+  const newsText = await news.locator('.clause').innerText()
+  assert.match(newsText,/many/)
+  await gift.fill('0')
+  await back()
+  check('Gift zero hides news after Help',await boxes.count(),n)
+  await gift.fill('4')
+  check('Restoring gift restores news',(await news.locator('.clause').innerText()) === newsText,true)
+  await gift.fill('0')
+  stage='clause filters'
+  const box = boxes.first()
+  const field = i => box.locator('select').nth(i)
+  const ids = i => field(i).locator('option').evaluateAll(options=>options.map(o=>o.value).filter(Boolean))
+  const clause = box.locator('.clause')
+  const add = () => box.getByText('Add clause',{exact:true}).click()
+  const remove = () => box.getByTitle('Remove this clause').click()
+  await field(0).selectOption('cede')
+  const land = new Set(await ids(1))
+  await field(0).selectOption('support')
+  const places = await ids(1)
+  const sea = places.find(id=>!land.has(id))
+  assert.ok(sea)
+  const starts = ['ugarit', 'tyre', 'byblos', 'arwad', ...land].filter(x=>land.has(x))
+  let dest, start, distant
+  for (const x of new Set(starts)) {
+    await field(1).selectOption(x)
+    dest = (await ids(2))[0]
+    if (dest) { start=x; break }
+  }
+  assert.ok(dest)
+  await field(2).selectOption(dest)
+  await field(1).selectOption(dest)
+  const neighbours = await ids(2)
+  distant = places.find(id=>id!==start && id!==dest && !neighbours.includes(id))
+  assert.ok(distant)
+  await field(1).selectOption(start)
+  await field(2).selectOption(dest)
+  await field(1).selectOption(distant)
+  assert.ok(!(await ids(2)).includes(dest))
+  console.log('Support source, destination, replacement and sea', start, dest, distant, sea)
+  await back()
+  check('Distant source clears destination',await field(2).inputValue(),'')
+  await add()
+  check('Added support has no hidden destination',/into a land of mine/.test(await clause.innerText()),true)
+  await remove()
+  await field(1).selectOption(sea)
+  await field(0).selectOption('cede')
+  await back()
+  check('Land-only clause clears sea',await field(1).inputValue(),'')
+  await add()
+  check('Added land clause has no hidden sea',/of a land of mine/.test(await clause.innerText()),true)
+  await remove()
+  stage='second round'
+  await purity.fill('')
+  await purity.press('5')
+  await purity.press('4')
+  await back()
+  check('Before Answer', [await amounts(),await boxes.count(),await endState()], [['0','0','10','54'],n,[false,false,false]])
+  await submit('Answer')
+  check('Transmission after withdrawing news',await replies(),[
+    {power:'Arwad',gift:0,news:0,job:0,gold:10,purity:54,detain:false,end:false}
+  ])
+  await p.getByText(/Round 2 of 2/).waitFor({timeout:75000})
+  check('Fresh last round', [await amounts(),await end.count(),await detain.isChecked(),await field(0).inputValue()], [['0','0','0','100'],0,false,'wellWishes'])
+  await ctx.close()
+ }
+try {
+  console.log('Chromium',browser.version())
+  await run(false)
+  await run(true)
+  check('Outside requests and page errors',[outside,errors],[0,0])
+  process.exitCode = failures ? 1 : 0
+} catch (e) {
+  console.log('Incomplete', stage, e.name, [outside,errors])
+  process.exitCode = 2
+} finally {
+  await browser.close()
+}
