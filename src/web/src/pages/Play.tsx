@@ -423,7 +423,7 @@ export function Play() {
   const content = panel();
 
   return (
-    <div className={`game${sheet ? " sheet" : ""} tab-${tab}`}>
+    <div className={`game${sheet ? " sheet" : ""} tab-${tab}`} data-orders={draft !== null}>
       <header className="ghead">
         <a
           className="brand"

@@ -29,6 +29,7 @@ import {
   raise,
   sally,
   raze,
+  type Order,
   type Power,
   type SeatView,
   type UnitKind,
@@ -57,9 +58,19 @@ function peopleOrder(v: SeatView, peopleAction: string, previous: string) {
   return { peopleAction, peopleAt, peopleTo: "" };
 }
 
+function tradeOrder({ draft, f }: OrdersContext): Order | null {
+  if (f.tradeFrom === "" || f.tradeTo === "") return null;
+  const grain = Math.max(0, Math.floor(Number(f.tradeGrain) || 0));
+  const gold = f.tradeAction === "shipDeliver" ? 0 : Math.max(0, Math.floor(Number(f.tradeGold) || 0));
+  if (f.tradeAction === "trade" || f.tradeAction === "smuggle") return trade(f.tradeFrom, f.tradeTo, grain, gold, f.tradeAction === "smuggle");
+  const fleet = draft.fleetFor(f.tradeFrom);
+  return fleet === null ? null : ship(fleet, f.tradeFrom, f.tradeTo, grain, gold, f.tradeAction === "shipTrade");
+}
+
 /** The orders panel's Treasury and land. */
 export function TreasurySection({ c }: { c: OrdersContext }) {
   const { draft, v, me, f, set, others, add, price, sallying } = c;
+  const cargo = tradeOrder(c);
   // What an army of yours in another's land could raze there, as your eyes see it standing (item 15).
   const razing = v.units
     .filter((u) => {
@@ -315,7 +326,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           <option value="">from…</option>
           {v.provinces
             .map((x) => x.province)
-            .filter((id) => !f.tradeAction.startsWith("ship") || (harbourOf(map().get(id)) > 0 && v.units.some((u) => u.power === me && u.kind === "Fleet" && (u.province === id || u.province === map().get(id).waters))))
+            .filter((id) => !f.tradeAction.startsWith("ship") || draft.fleetFor(id) !== null)
             .sort(byName)
             .map((id) => (
               <option key={id} value={id}>
@@ -343,17 +354,8 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
         {f.tradeAction !== "shipDeliver" && <input type="number" min={0} placeholder="gold to buy with" value={f.tradeGold} onChange={(e) => set({ tradeGold: e.target.value })} style={{ width: "7rem" }} />}
         <button
           className="small"
-          disabled={f.tradeFrom === "" || f.tradeTo === "" || !(Math.max(0, Number(f.tradeGrain) || 0) + (f.tradeAction === "shipDeliver" ? 0 : Math.max(0, Number(f.tradeGold) || 0)) > 0)}
-          onClick={() => {
-            const grain = Math.max(0, Math.floor(Number(f.tradeGrain) || 0));
-            const gold = f.tradeAction === "shipDeliver" ? 0 : Math.max(0, Math.floor(Number(f.tradeGold) || 0));
-            const fleet = v.units.find((u) => u.power === me && u.kind === "Fleet" && u.province === f.tradeFrom)?.province ?? map().get(f.tradeFrom).waters ?? f.tradeFrom;
-            add(
-              f.tradeAction === "trade" || f.tradeAction === "smuggle"
-                ? trade(f.tradeFrom, f.tradeTo, grain, gold, f.tradeAction === "smuggle")
-                : ship(fleet, f.tradeFrom, f.tradeTo, grain, gold, f.tradeAction === "shipTrade"),
-            );
-          }}
+          disabled={cargo === null || !(Math.max(0, Number(f.tradeGrain) || 0) + (f.tradeAction === "shipDeliver" ? 0 : Math.max(0, Number(f.tradeGold) || 0)) > 0)}
+          onClick={() => cargo !== null && add(cargo)}
         >
           Add
         </button>

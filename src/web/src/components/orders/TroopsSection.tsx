@@ -14,6 +14,16 @@ import type { OrdersContext } from "./use-orders.ts";
 // A select uses the empty string for its placeholder. Only actual provinces can be arrow endpoints.
 const provinceChoice = (value: string): string | null => value === "" ? null : value;
 
+function HoldOptions({ draft, at }: { draft: OrderDraft; at: string }) {
+  const shipping = draft.otherFor(at).some((o) => o.type === "ship");
+  return (
+    <>
+      {draft.unitAt(at)?.kind === "Fleet" && <option value="default">{shipping ? "Ship cargo" : "Hold unless assigned"}</option>}
+      <option value="hold">Hold</option>
+    </>
+  );
+}
+
 /** The orders panel's Troops, standing answers and standing orders. */
 export function TroopsSection({ c }: { c: OrdersContext }) {
   const { draft, onChanged, v, me, f, set, structured, visibleUnits, others, addStandingOrder, addStanding, add } = c;
@@ -42,7 +52,7 @@ export function TroopsSection({ c }: { c: OrdersContext }) {
                 {unit.march !== null && <span className="muted"> · on the road to {provinceName(unit.march)}, about {unit.marchDays} days left</span>}
               </span>
               <select value={d.kind} onChange={(e) => change({ kind: e.target.value, target: null, to: null })}>
-                <option value="hold">Hold</option>
+                <HoldOptions draft={draft} at={at} />
                 <option value="move">Move</option>
                 <option value="force">Move by forced march</option>
                 <option value="support">Support</option>

@@ -7,6 +7,7 @@ import {
   disband,
   fold,
   entersText,
+  harbourOf,
   hold,
   move,
   newTurnSubmission,
@@ -30,7 +31,7 @@ export interface UnitDraft {
   to: string | null;
 }
 
-const newUnitDraft = (): UnitDraft => ({ kind: "hold", target: null, to: null });
+const newUnitDraft = (kind = "hold"): UnitDraft => ({ kind, target: null, to: null });
 
 /** Names in the order a reader looks for them. */
 export const byName = (a: string, b: string): number => provinceName(a).localeCompare(provinceName(b));
@@ -56,11 +57,34 @@ export class OrderDraft {
   constructor(view: SeatView) {
     this.view = view;
     this.fields = orderFields(view);
-    for (const u of view.units.filter((u) => u.power === view.power)) this.units.set(u.province, newUnitDraft());
+    // A map tap, council order or selection of Hold is deliberate. Only an untouched fleet yields to a voyage.
+    for (const u of view.units.filter((u) => u.power === view.power)) this.units.set(u.province, newUnitDraft(u.kind === "Fleet" ? "default" : "hold"));
   }
 
   unitAt(province: string): UnitView | null {
     return this.view.units.find((u) => u.province === province) ?? null;
+  }
+
+  /** Like shipFleet, but only from the court's reports. Naming the harbour allows a fleet in its waters. */
+  fleetFor(from: string, named = from): string | null {
+    const map = WorldMap.default;
+    if (!map.exists(from)) return null;
+    const port = map.get(from);
+    if (!harbourOf(port) || (named !== from && named !== port.waters)) return null;
+    const ours = (at: string) => this.view.units.some((u) => u.power === this.view.power && u.kind === "Fleet" && u.province === at);
+    if (ours(named)) return named;
+    return named === from && port.waters !== null && ours(port.waters) ? port.waters : null;
+  }
+
+  /** Shipping uses the fleet for the season without being a troop order carried by courier. */
+  otherFor(at: string): Order[] {
+    return this.other.filter((o) => (o.type === "ship" ? this.fleetFor(o.from, o.fleet) : unitOf(o)) === at);
+  }
+
+  private shouldHold(at: string, d: UnitDraft): boolean {
+    // Removing a shipment must not turn an explicit Hold into a gift of the fleet.
+    if (d.kind !== "default" && this.unitAt(at)?.kind === "Fleet") return true;
+    return this.otherFor(at).length === 0;
   }
 
   movesFor(province: string): string[] {
@@ -118,8 +142,7 @@ export class OrderDraft {
       else if (d.kind === "settle") orders.push(disband(at, true));
       else if (d.kind === "fold" && d.target !== null) orders.push(fold(at, d.target));
       else if (d.kind === "besiege") orders.push(besiege(at));
-      // Held by default, unless another order already names the unit (razing where it stands, or giving it away).
-      else if (!this.other.some((o) => unitOf(o) === at)) orders.push(hold(at));
+      else if (this.shouldHold(at, d)) orders.push(hold(at));
     }
     orders.push(...this.other);
     return newTurnSubmission({

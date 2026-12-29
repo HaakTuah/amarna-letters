@@ -351,6 +351,8 @@ td .sub { display: block; font-size: .8em; white-space: nowrap; }
         grid-template-rows: auto minmax(0, 1fr) auto;
         grid-template-areas: "map head" "map side" "map time";
     }
+    /* Leave room for long troop destinations throughout a draft, even when changing tabs. */
+    .game[data-orders="true"] { grid-template-columns: minmax(0, 1.3fr) minmax(min(58%, 22rem), 1fr); }
     .mapcol { aspect-ratio: auto; max-height: none; height: 100%; padding-left: env(safe-area-inset-left); }
     .side { border-top: none; border-left: 1px solid var(--line); }
     .ghead { padding-top: .3rem; }
