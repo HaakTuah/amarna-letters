@@ -1,0 +1,180 @@
+// #1071 §6. Compare a fresh script's next choice with the same king's uninterrupted play.
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {registerHooks} from "node:module"
+import {spawnSync} from "node:child_process"
+
+const p = "Babylonia", q = "Mitanni"
+const levy = {type:"raise", province:"dilmun", kind:"Army", share:100}
+const seek = {type:"seekCandidates"}
+const same = assert.deepEqual
+const read = JSON.parse
+
+// Only children load the game. Each gets one log or a new start, then exits.
+async function play(mode) {
+  registerHooks({resolve(id, ctx, next) {
+    return /^@amarna\/(game|engine)$/.test(id)
+      ? {url:new URL("./src/"+id.slice(8)+"/src/index.ts", import.meta.url).href, shortCircuit:true}
+      : next(id, ctx)
+  }})
+  const {FixedPowers, GameStateSchema, SeatViewSchema, TurnSubmissionSchema, OrderValidator,
+    newTurnSubmission, newGame, serialize, hash} = await import("@amarna/engine")
+  const {GameRunner, GameLog, ScriptMind, TemplateNarrator} = await import("@amarna/game")
+  const {seasons, scriptSeats} = await import("./src/game/test/small-world.ts")
+  const {Statecraft} = await import("./src/game/src/bots/statecraft.ts")
+  const {atHand} = await import("./src/game/src/bots/errands.ts")
+  const runner = mode === "start"
+    ? new GameRunner(newGame(1,seasons(6,{absent:FixedPowers.filter(x=>x!==p && x!==q)})),
+        scriptSeats(1,[p]), new ScriptMind(), new TemplateNarrator())
+    : mode === "strict"
+      ? GameRunner.forReplay(GameLog.fromJsonl(readFileSync(0,"utf8")))
+      : GameRunner.resume(GameLog.fromJsonl(readFileSync(0,"utf8")),
+          scriptSeats(1,[p]), new ScriptMind(), new TemplateNarrator())
+  const state = runner.state, seat = runner.seats.get(p)
+  runner.writeChronicles = false
+  const snapshot = () => serialize(GameStateSchema,state)
+  let seen
+  if (!runner.isReplay) {
+    const decide = seat.decideNow.bind(seat)
+    seat.decideNow = (view,...rest) => {
+      assert.equal(view.king,"Burna-Buriash")
+      const check = (...orders) => new OrderValidator(state).validate(p,newTurnSubmission({orders}))
+      seen = {input:serialize(SeatViewSchema,view), view:hash(SeatViewSchema,view), before:snapshot(),
+        memory:seat.brainOf(p)?.lastSeek ?? null, landing:seat.brainOf(p)?.landing ?? null}
+      if (view.turn === 3 || view.turn === 4) {
+        same(check(seek).accepted,[seek])
+        same(check(seek,seek).rejected.map(x=>x.reason),["you had already asked for candidates that season"])
+        if (view.turn === 3) same(check(levy,seek).accepted,[levy,seek])
+        assert.equal(snapshot(),seen.before)
+      }
+      const answer = decide(view,...rest)
+      if (view.turn === 3 || view.turn === 4) {
+        const choice = view.turn === 3 ? levy : seek
+        const other = answer.orders.filter(o=>o.type!==choice.type)
+        const withChoice = check(...other,choice)
+        same(withChoice.accepted.at(-1),choice)
+        same(withChoice.rejected,check(...other).rejected)
+      }
+      return answer
+    }
+    // Record the actual inputs at both decisions. Forward all arguments unchanged.
+    const {economy,court} = Statecraft
+    Statecraft.economy = (b,brain,plan,...rest) => {
+      seen.chosen = brain.landing
+      seen.need = plan.shortfalls.map(([from,,kind])=>[from,kind])
+      return economy(b,brain,plan,...rest)
+    }
+    Statecraft.court = (b,brain,...rest) => {
+      seen.gate = [brain.lastSeek,atHand(b,brain).length,brain.spareGold]
+      return court(b,brain,...rest)
+    }
+  }
+  await runner.prepare()
+  const turns = {}
+  for (let t=1; t<=6; t++) {
+    seen = null
+    await runner.playTurn()
+    same(runner.errors,[])
+    same(state.risen,[])
+    assert.equal(state.ended,t===6)
+    const orders = runner.log.tryGet("t"+t+"/orders/"+p,TurnSubmissionSchema).orders
+    turns[t] = {state:snapshot(), hash:hash(GameStateSchema,state), log:runner.log.toJsonl(), orders, seen}
+  }
+  process.stdout.write(JSON.stringify(turns))
+}
+
+function compare() {
+  const source = readFileSync("recovery/probe.txt","utf8")
+  function run(mode,input="") {
+    const result = spawnSync(process.execPath,["--input-type=module","-e",source,mode],
+      {input,encoding:"utf8",maxBuffer:16*1024*1024})
+    if (result.error) throw result.error
+    assert.equal(result.status,0,result.stderr.slice(-1000))
+    return read(result.stdout)
+  }
+  function replay(rows) {
+    const strict = run("strict",rows[6].log)
+    for (let t=1;t<=6;t++) {
+      assert.equal(strict[t].seen,null)
+      assert(strict[t].state === rows[t].state,"strict state "+t)
+      assert(strict[t].log === rows[t].log,"strict log "+t)
+    }
+  }
+  const all = run("start")
+  replay(all)
+  function resume(t) {
+    const rows = run("resume",all[t].log)
+    for (let i=1;i<=t;i++) same(rows[i],{...all[i],seen:null})
+    const first = rows[t+1].seen, expected = all[t+1].seen
+    assert(first.before === expected.before && first.input === expected.input)
+    assert.equal(first.memory,null)
+    if (rows[6].log !== all[6].log) {
+      replay(rows)
+      const lines = row => row.log.trim().split("\n")
+      const a = lines(all[t+1]), b = lines(rows[t+1])
+      assert.equal(a.length,b.length)
+      same(a.filter((line,i)=>line!==b[i]).map(line=>read(line).key),["t"+(t+1)+"/orders/"+p])
+    }
+    console.log("save",t,rows[t].hash,"next view",first.view,"after",rows[t+1].hash,"end",rows[6].hash)
+    return rows
+  }
+  const reports = (row,kind) => read(row.seen.input).inbox.filter(i=>i.kind===kind)
+  const plan = (from,since) => ({from,target:"susa",chain:["gulf"],since})
+  const early = resume(2)
+  same(all[3].seen.landing,plan("dilmun",1))
+  same(all[3].seen.chosen,plan("dilmun",1))
+  same(all[3].seen.need,[["dilmun","Army"]])
+  same(early[3].seen.landing,null)
+  same(early[3].seen.chosen,plan("ur",3))
+  same(early[3].seen.need,[])
+  const orders = all[3].orders.slice()
+  same(orders.splice(18,1),[levy])
+  same(orders,early[3].orders)
+  for (const rows of [all,early]) {
+    const s = read(rows[3].state)
+    const raised = s.units.filter(u=>u.home==="dilmun" && u.since===3).map(u=>u.men)
+    const news = reports(rows[4],"Resolution").filter(i=>i.title==="Levy raised" && i.body.includes("Dilmun"))
+    same([raised,s.treasuries[p].gold,news.length],rows===all ? [[1914],1428,1] : [[],1467,0])
+    assert(reports(rows[4],"Rejected").some(i=>i.body.includes("Urim cannot reach Shushan")))
+  }
+  assert(early[6].state !== all[6].state)
+  const army = rows => read(rows[6].state).units.filter(u=>u.home==="dilmun" && u.kind==="Army").map(u=>[u.since,u.men])
+  same([army(all),army(early)],[[[3,1914]],[]])
+  same([all,early].map(rows=>read(rows[6].state).treasuries[p].gold),[2249,2344])
+
+  const cold = resume(3)
+  assert.equal(all[4].orders.length,23)
+  same(all[4].seen.gate,[3,1,984.679])
+  same(cold[4].seen.gate,[-10,1,984.679])
+  same(cold[4].orders,[...all[4].orders,seek])
+  const last = read(cold[6].state).tasks
+  same(last.map(x=>[x.id,x.kind,x.dueTurn]),[["q3","Candidates",7]])
+  const before = read(all[4].state), after = read(cold[4].state)
+  const task = after.tasks.pop()
+  same([task.id,task.kind,task.requester,task.dueTurn,task.spend,after.idCounters.q],["q2","Candidates",p,5,0,2])
+  after.idCounters.q--
+  same(after,before)
+  for (const rows of [all,cold]) {
+    const turns = [1,2,3,4,5,6]
+    same(turns.filter(t=>rows[t].orders.some(o=>o.type===seek.type)),rows===all ? [3,5] : [3,4,6])
+    same(turns.slice(3).flatMap(t=>reports(rows[t],"Candidates").map(i=>[t,i.title])),
+      [[4,"No candidates"],[rows===all ? 6 : 5,"No candidates"]])
+    same(turns.slice(3).map(t=>read(rows[t].state).hiring[p]),rows===all ? [4,4,6] : [4,5,5])
+  }
+  for (const t of [5,6]) {
+    const live = read(all[t].state), resumed = read(cold[t].state)
+    const changed = Object.keys(live).filter(k=>JSON.stringify(live[k])!==JSON.stringify(resumed[k]))
+    same(changed.sort(),t===5 ? ["hiring","inbox","tasks"] : ["hiring","idCounters","inbox","tasks"])
+    const omit = row => row.orders.filter(o=>o.type!==seek.type)
+    same(omit(all[t]),omit(cold[t]))
+    same(live.inbox[q],resumed.inbox[q])
+  }
+  const later = resume(4)
+  for (const t of [5,6]) {
+    assert(later[t].state===all[t].state && later[t].log===all[t].log)
+    assert(later[t].seen.input===all[t].seen.input)
+  }
+  console.log("Three distinct logs replayed through six turns. Uninterrupted end",all[6].hash)
+}
+if (process.argv[1]==="-") compare()
+else await play(process.argv[1])
