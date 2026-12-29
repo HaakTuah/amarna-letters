@@ -1,0 +1,207 @@
+// #1079. Check the court's advice, the orders sealed and the reason a march stopped.
+import assert from 'node:assert/strict'
+import {
+  Adjudicator, Dict, WorldMap, newGame, TurnEngine, inboxOf, authenticate, serialize,
+  deserialize, SeatViewSchema, TurnSubmissionSchema, GameStateSchema
+} from '@amarna/engine'
+import { Board } from './src/game/src/bots/board.ts'
+import { Search } from './src/game/src/bots/search.ts'
+import { GameRunner, Council, counsel } from '@amarna/game'
+import { Presets, buildSeats } from '@amarna/llm'
+import { choicesOf, withChoices, newSettings, toConfig } from './src/web/src/session/settings.ts'
+import { OrderDraft } from './src/web/src/ui/order-draft.ts'
+import { frameFrom } from './src/web/src/session/frames.ts'
+import { buildScene } from './src/web/src/map/scene.ts'
+import { dated } from './src/web/src/ui/format.ts'
+
+const me = 'Egypt'
+const round = (schema, obj) => deserialize(schema, serialize(schema, obj))
+const seal = d => round(TurnSubmissionSchema, { ...d.build(), stayAwake: true })
+const drafts = (v, kind, ...clicks) => {
+  const d = new OrderDraft(v)
+  if (kind) take(d, kind)
+  for (const p of clicks) d.click(p)
+  return d
+}
+function take(d, kind) {
+  const { agreed, advisors } = d.view.council
+  const extra = kind === 'all' ? [] : advisors.find(a => a.advisor === kind).lines
+  d.take([...agreed, ...extra].map(l => l.order))
+}
+for (const seed of [10103, 514394]) {
+  const setup = { ...newSettings(), seed }
+  const c = choicesOf(setup)
+  Presets.Free.applyTo(c)
+  c.leaders.set(me, 'Human')
+  assert(!c.usesModels && !c.usesLocalAgents && setup.game === 'first')
+  const s = newGame(seed, toConfig(withChoices(setup, c)))
+  const { seats, minds, narrator } = buildSeats(c, s, null, () => runner.log)
+  const human = seats.get(me)
+  human.canSleep = true // Match PageSeat for this waking turn
+  const runner = new GameRunner(s, seats, minds, narrator, { jobs: c.jobs })
+  await runner.prepare()
+  const f0 = frameFrom(s, 0, null)
+  let v, pre
+  human.changed.push(() => {
+    if (!human.pendingOrders) return
+    v = round(SeatViewSchema, human.pendingOrders)
+    pre = serialize(GameStateSchema, s)
+    const d = seed === 10103
+      ? drafts(v, 'all', 'thebes', 'akhetaten')
+      : drafts(v, 'Steward', 'akhetaten', 'akhetaten')
+    human.submitOrders(seal(d))
+  })
+  await runner.playTurn()
+  assert.deepEqual(runner.errors, [])
+  const f1 = frameFrom(s, 1, f0)
+  const scene = buildScene([f0, f1], 1, me)
+  const subs = runner.log.decisions.filter(x => x.key.startsWith('t1/orders/'))
+    .map(({ key, json }) => [key.split('/')[2], json])
+  const w = 'thebes', a = 'akhetaten', m = 'memphis', h = 'gaza', x = 'sinai'
+  const plan = (...args) => drafts(v, ...args)
+  const byUnit = (d, unit) => seal(d).orders.find(o => o.unit === unit)
+  const news = game => dated(inboxOf(game, me).find(i => i.title === 'Movements last season').body, me)
+  function resolve(label, d, sub = seal(d), refusal = '') {
+    const game = deserialize(GameStateSchema, pre)
+    const engine = new TurnEngine(game)
+    const orders = new Dict(subs.map(([p, json]) => [p, deserialize(TurnSubmissionSchema, json)]))
+    orders.set(me, sub)
+    const check = engine.resolve(orders).get(me)
+    assert.deepEqual(check.rejected.map(o => o.reason), refusal ? [refusal] : [])
+    if (!refusal) assert.deepEqual(check.accepted, sub.orders)
+    const lines = engine._battle.lines.filter(l => l.power === me)
+    const stop = unit => lines.find(l => l.province === unit)?.failure?.stop
+    const arrived = (from, to) => engine._battle.moves.some(l => l.from === from && l.to === to && l.succeeded)
+    const report = lines.filter(l => !l.text.endsWith(' held')).map(l => l.failure?.stop
+      ? l.province + ' ' + l.failure.stop : l.void ?? l.text)
+    console.log(label, report.join(' | ') || 'holds', refusal)
+    return { game, stop, arrived, lines }
+  }
+
+  console.log(seed, scene.moves.filter(l => l.power === me).map(l => l.text))
+  console.log(news(s).split('\n')[0])
+  const untouched = plan(), all = plan('all'), army = plan('General'), treasury = plan('Steward')
+  const route = seed === 10103 ? plan('all', w, a) : plan('Steward', a, a)
+  assert.deepEqual(v.council.agreed.map(l => l.order), [{ type: 'hold', unit: 'sumur' }])
+  assert(seal(untouched).orders.every(o => o.type === 'hold'))
+  assert.equal(serialize(TurnSubmissionSchema, seal(all)), serialize(TurnSubmissionSchema, seal(untouched)))
+  for (const d of [untouched, all, army, treasury, route]) {
+    assert.equal(d.other.length, 0)
+    assert.equal(seal(d).orders.length, 7)
+  }
+  assert.equal(serialize(TurnSubmissionSchema, seal(route)), new Map(subs).get(me))
+  const matched = resolve('Walkthrough', route)
+  assert(serialize(GameStateSchema, matched.game) === serialize(GameStateSchema, s))
+  resolve('Untouched', untouched)
+  const general = resolve('Army', army)
+  const steward = resolve('Treasury', treasury)
+  assert.equal(steward.stop(a), 'OwnUnit')
+  assert.match(v.council.advisors[1].lines.find(l => l.order.unit === a).text, /0 of 8/)
+  assert(steward.arrived(h, x) && general.arrived(m, x))
+  assert(steward.lines.some(l => l.province === m && l.ok && l.void === null))
+  for (const d of [army, treasury, route]) {
+    console.log('Sealed changes from Hold', seal(d).orders.filter(o => o.type !== 'hold'))
+  }
+
+  // The original adviser input comes from the court, before the council was attached.
+  const view = { ...v, council: null }
+  const council = new Council(seed)
+  const ps = council.proposals(view)
+  assert.deepEqual(round(SeatViewSchema, { ...view, council: counsel(me, ps) }).council, v.council)
+  const unlisted = ps[0].orders.filter(o => o.type === 'hold' && o.unit !== 'sumur'
+    && ps.every(p => p.orders.some(t => t.type === 'hold' && t.unit === o.unit)))
+  console.log('Omitted holds', unlisted.map(o => o.unit))
+  const prior = plan(null, w, a, 'sumur', 'tunip')
+  assert.equal(byUnit(prior, 'sumur').type, 'move')
+  take(prior, 'all')
+  assert.equal(byUnit(prior, 'sumur').type, 'hold')
+  assert.equal(byUnit(prior, w).to, a)
+  take(prior, 'General')
+  take(prior, 'Steward')
+  assert.equal(byUnit(prior, w).to, a)
+  assert.deepEqual(seal(prior).orders.filter(o => o.unit !== w), seal(treasury).orders.filter(o => o.unit !== w))
+  assert.equal(resolve('Earlier Waset move plus treasury', prior).stop(w), 'OwnUnit')
+  const extra = authenticate(v.tablets[0].copyId, 40)
+  prior.other.push(extra)
+  prior.notes = 'test'
+  prior.council = 'off'
+  take(prior, 'General')
+  assert.deepEqual(seal(prior).orders.at(-1), extra)
+  assert.equal(seal(prior).notes, 'test')
+  assert.equal(seal(prior).council, 'off')
+
+  if (seed === 10103) {
+    assert.equal(matched.stop(w), 'OwnUnit')
+    assert.match(news(s), /your own army in Akhetaten did not leave/)
+    assert.equal(scene.moves.find(l => l.from === w).style, 'Bounce')
+    const blocked = plan('all', w, a, a, m)
+    const chain = resolve('Second stationary army', blocked)
+    assert.equal(chain.stop(a), 'OwnUnit')
+    assert.equal(chain.stop(w), 'OwnUnit')
+    const vacate = resolve('Both leave', plan('all', w, a, a, m, m, x))
+    assert(vacate.arrived(w, a) && vacate.arrived(a, m) && vacate.arrived(m, x))
+    const other = resolve('Same origin', plan('all', w, x))
+    assert.equal(other.stop(w), 'NoConvoy')
+    assert.equal(buildScene([f0, frameFrom(other.game, 1, f0)], 1, me).moves.find(l => l.from === w).style, 'Bounce')
+    assert.match(news(other.game), /no convoy/)
+    // Two Egyptian units only. Remove the northern occupant and everyone else in BOTH cases.
+    const pair = deserialize(GameStateSchema, pre).units.filter(u => [w, a].includes(u.province))
+    assert.equal(pair.length, 2)
+    for (const d of [route, blocked]) {
+      const orders = new Dict(pair.map(u => [u.province, byUnit(d, u.province)]))
+      const r = new Adjudicator(WorldMap.default, true).run(pair, orders, v.owner, v.walls)
+      assert.equal(r.moves.find(o => o.from === w).succeeded, d === blocked)
+    }
+    // Join is a different selector entry. Keep its direction fixed and reverse just two orders.
+    const join = plan('all')
+    assert.equal(join.unitAt(w).commander, null)
+    assert(WorldMap.default.canMove('Army', w, a))
+    Object.assign(join.units.get(w), { kind: 'fold', target: a })
+    const sub = seal(join)
+    assert.deepEqual(sub.orders.slice(1, 3).map(o => o.unit), [a, w])
+    resolve('Join as built', join, sub, 'the troops in Akhetaten already have an order')
+    const flipped = seal(join)
+    flipped.orders.splice(1, 2, sub.orders[2], sub.orders[1])
+    const joined = resolve('Join first (engine only)', join, flipped)
+    assert.equal(joined.game.units.find(u => u.province === a).men, 6200)
+  } else {
+    assert(matched.arrived(h, x))
+    assert.deepEqual(seal(route).orders.filter(o => o.unit !== a), seal(treasury).orders.filter(o => o.unit !== a))
+    assert.equal(byUnit(route, a).type, 'hold')
+    assert.deepEqual(route.arrows().map(o => [o.from, o.to, o.support]), [[m, x, true], [h, x, false]])
+    assert(general.arrived(a, m))
+    const stand = plan('General', m, m)
+    assert.deepEqual(seal(stand).orders.filter(o => o.unit !== m), seal(army).orders.filter(o => o.unit !== m))
+    assert.equal(resolve('Army, Men-nefer stays', stand).stop(a), 'OwnUnit')
+    const noMarch = plan('Steward', h, h)
+    assert(noMarch.arrows().some(o => o.support && o.from === m && o.to === x))
+    const cancel = resolve('Treasury, Hazzatu stays', noMarch)
+    const cancelled = buildScene([f0, frameFrom(cancel.game, 1, f0)], 1, me)
+    assert(!cancelled.moves.some(l => l.from === m))
+    assert.match(news(cancel.game), /no unit moved from Hazzatu/)
+    // Diagnostic replay of the General's picture stream. No panel code recalculates this.
+    const brain = council.brain(me, 'General')
+    const b = new Board(view, brain.remembered(view), brain.treasury)
+    const picture = d => Search.pictured(b, brain, seal(d).orders, brain.r(view.turn, 'council-picture'))
+    const before = picture(army), after = picture(stand)
+    assert.equal(before.seasons, 8)
+    assert.equal(after.seasons, 8)
+    assert.equal(before.arrives.get(a), 8)
+    assert.equal(after.arrives.getOrDefault(a, 0), 0)
+    assert.equal(ps[1].pictured.arrives.getOrDefault(a, 0), 0)
+    const line = stand.view.council.advisors[0].lines.find(l => l.order.unit === a)
+    assert.match(line.text, /8 of 8/)
+    console.log('Army original and edited arrivals', before.arrives.get(a), after.arrives.getOrDefault(a, 0), line.text)
+    const sea = 'deltawaters'
+    assert(WorldMap.default.get(sea).isSea && !v.walls.has(sea))
+    assert.equal(before.arrives.get('delta'), 8)
+    assert.equal(before.takes.getOrDefault('delta', 0), 0)
+    assert(general.arrived('delta', sea) && !general.game.walls.has(sea))
+    assert(!general.game.sieges.some(o => o.province === sea))
+    const fleet = v.council.advisors[0].lines.find(l => l.order.unit === 'delta')
+    assert.match(fleet.text, /siege/)
+    console.log(fleet.text)
+  }
+}
+console.log('Both openings reproduced')
+// _Generated by [Codex](https://openai.com/codex/)_
