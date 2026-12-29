@@ -1,0 +1,176 @@
+// #1079. Check separate commissions and repeated wording across dates.
+import assert from 'node:assert/strict';
+import {registerHooks, createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const pkg = pathToFileURL((process.argv[2] ?? '.')+'/package.json');
+const require = createRequire(pkg);
+const ts = require('typescript');
+const React = require('react');
+const {renderToStaticMarkup} = require('react-dom/server');
+registerHooks({
+  resolve(id, ctx, next) {
+    if (id.startsWith('@amarna/')) return next(pathToFileURL('src/'+id.slice(8)+'/src/index.ts').href,ctx);
+    if (/^[a-z@]/.test(id) && /\.tsx?$/.test(ctx.parentURL)) return next(id,{...ctx,parentURL:pkg.href});
+    return next(id,ctx);
+  },
+  load(url,ctx,next) {
+    if (!url.endsWith('.tsx')) return next(url,ctx);
+    const compilerOptions={jsx:ts.JsxEmit.ReactJSX, target:ts.ScriptTarget.ESNext, module:ts.ModuleKind.ESNext};
+    const source=ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions}).outputText;
+    return {format:'module',source,shortCircuit:true};
+  }
+});
+const {newGame,firstGameConfig,newHostReply,clause,inboxOf} = await import('@amarna/engine');
+const {pressFor,GameRunner,ScriptMind,TemplateNarrator} = await import('@amarna/game');
+const {smallSeats,IdleSeat} = await import('./src/game/test/small-world.ts');
+const {OrderDraft} = await import('./src/web/src/ui/order-draft.ts');
+const {briefRows} = await import('./src/web/src/ui/brief.ts');
+const {SeasonBrief} = await import('./src/web/src/components/SeasonBrief.tsx');
+const {OrdersPanel} = await import('./src/web/src/components/OrdersPanel.tsx');
+const {InboxPanel} = await import('./src/web/src/components/InboxPanel.tsx');
+const {newSettings,toConfig,choicesOf} = await import('./src/web/src/session/settings.ts');
+const {buildSeats} = await import('@amarna/llm');
+const power='Egypt', maya='Word from Maya', ready='A tablet is ready', failed='Nothing to forge';
+const commissions=[[],[['Tehip-tilla','Peace'],['Pirissi','Alliance']],[['Tehip-tilla','Alliance']],[],[]];
+const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
+const plain=x=>Array.isArray(x)?x.map(plain).join(''):React.isValidElement(x)?plain(x.props.children):String(x??'');
+const render=f=>renderToStaticMarkup(React.createElement(f));
+const hits=(html,text)=>html.split(text).length-1;
+
+// Let React re-render after changes to the actual form and Earlier seasons checkbox.
+function seal(state,v,control) {
+  const draft=new OrderDraft(v);
+  let step=0, submission;
+  const orders=commissions[v.turn];
+  function Driver(){
+    const [,refresh]=React.useReducer(n=>n+1,0);
+    const panel=OrdersPanel({draft,state,onChanged:refresh,onSubmit:sleep=>{ submission={...draft.build(),stayAwake:!sleep}; }});
+    const form=nodes(panel).find(x=>x.type==='details' && plain(x).includes('Commission a forgery'));
+    const index=Math.floor(step/2), choose=step++%2===0;
+    if(index<orders.length){
+      const [name,text]=orders[index];
+      const fields=nodes(form);
+      if(choose){
+        const option=fields.find(x=>x.type==='option' && plain(x)===name);
+        fields.find(x=>x.type==='select').props.onChange({target:{value:option.props.value}});
+        fields.find(x=>x.type==='textarea').props.onChange({target:{value:text}});
+        for(const p of ['Hatti','Mitanni']){
+          const label=fields.find(x=>x.type==='label' && plain(x).trim()===p);
+          const box=nodes(label).find(x=>x.type==='input');
+          if(!box.props.checked) { box.props.onChange({target:{checked:true}}); step--; return panel; }
+        }
+      } else {
+        const add=fields.find(x=>x.type==='button');
+        assert(!add.props.disabled);
+        add.props.onClick();
+      }
+    } else nodes(panel).find(x=>x.type==='button' && plain(x)==='Seal the orders for this season').props.onClick();
+    return panel;
+  }
+  const html=render(Driver);
+  const list=submission.orders.filter(o=>o.type==='forge');
+  assert.equal(list.length,orders.length);
+  for(const [i,o] of list.entries()){
+    const [name,text]=orders[i];
+    assert.equal(o.text,text);
+    assert.deepEqual(o.seals,['Hatti','Mitanni']);
+    assert(!o.clauses?.length);
+    assert(html.includes('have '+name+' forge a tablet sealed by Hatti, Mitanni'));
+    if(control)o.clauses=[clause(text.toLowerCase())]; // injected AFTER sealing
+  }
+  const archive=html.split('Your archive')[1].split('Commission a forgery')[0];
+  assert.equal(hits(archive,'made by '),control?[0,0,2,3][v.turn]:0);
+  return submission;
+}
+
+function inbox(state,earlier){
+  return render(()=>{
+    const panel=InboxPanel({state,power});
+    const box=nodes(panel).find(x=>x.type==='input');
+    if(earlier&&!box.props.checked)box.props.onChange({target:{checked:true}});
+    return panel;
+  });
+}
+
+const free=process.argv[3]==='free';
+for(const control of free?[false]:[false,true]){
+  let r;
+  const opts={...newSettings(),seed:1}; opts.leaders.Egypt='Human';
+  const s=newGame(1,free?toConfig(opts):firstGameConfig());
+  const {seats,minds,narrator,client}=free?buildSeats(choicesOf(opts),s,null,()=>r.log):
+    {seats:smallSeats(()=>new IdleSeat(),[power]),minds:new ScriptMind(),narrator:new TemplateNarrator(),client:null};
+  assert.equal(client,null);
+  assert.equal(pressFor(s,minds).config.pressMode,'structured');
+  const seat=seats.get(power);
+  seat.hostAudience=async()=>newHostReply();
+  const due=free?4:3, title=control?ready:failed;
+  const sent=[], reports=[];
+  seat.decide=async v=>{
+    const t=v.turn, state=r.stateAt(t-1);
+    const submission=seal(state,v,control);
+    const rows=briefRows(v);
+    const brief=SeasonBrief({view:v,onLine:row=>sent.push(row)});
+    const buttons=nodes(brief).filter(x=>x.type==='button');
+    assert.equal(buttons.length,rows.length);
+    const now=v.inbox.filter(x=>x.title===title);
+    const html=inbox(state,false),all=inbox(state,true);
+    if(t===2 || t===3){
+      const names=commissions[t-1].map(([name])=>v.court.find(c=>c.name===name).id);
+      assert.deepEqual(now.map(x=>x.subject),names);
+      assert.equal(new Set(now.map(x=>x.body)).size,control?names.length:1);
+      assert.equal(hits(html,title),names.length);
+      if(!control){
+        assert.equal(hits(html.replaceAll('&#x27;',"'"),now[0].body),names.length);
+        assert.equal(hits(html,'Nothing to forge <span class="pill">rejected</span>'),names.length);
+        assert.equal(hits(all.replaceAll('&#x27;',"'"),now[0].body),t===2?2:3);
+      }
+      assert.equal(hits(all,title),t===2?2:3);
+      assert.equal(rows.some(x=>x.text.includes('forge')),false);
+      if(control){
+        const message='A tablet you ordered is ready'+(t===2?' (twice).':'.');
+        buttons.find(x=>plain(x).includes(message)).props.onClick();
+        assert(now.every(x=>html.includes(x.body)));
+      }
+      console.log('orders',t,title,'prompt / newest / all',now.length,hits(html,title),hits(all,title));
+    }
+    if(t===due){
+      const line='Your spy Maya in Gazru sent word (twice).';
+      buttons.find(x=>plain(x).includes(line)).props.onClick();
+      assert.deepEqual(sent.at(-1),rows.find(x=>x.text===line));
+      reports.push(...v.inbox.filter(x=>x.title===maya));
+      assert.deepEqual(reports.map(x=>x.turn),[t,t]);
+      assert.equal(reports[0].subject,reports[1].subject);
+      assert.deepEqual(reports.map(x=>x.body.match(/season of turn (\d+)/)[1]),free?['2','3']:['1','2']);
+      // Synthetic false pair: one report twice, at the same two positions.
+      const twin={...v,inbox:v.inbox.map(x=>x===reports[1]?{...reports[0]}:x)};
+      assert.deepEqual(briefRows(twin),rows);
+      assert.equal(hits(html,maya),0);
+      assert.equal(hits(all,maya),free?1:0);
+      const old=inboxOf(state,power).filter(x=>x.title===maya);
+      assert.deepEqual(old.map(x=>x.turn),free?[2]:[]);
+      if(free)assert(all.includes('From Gazru, Akhet, 1346 BCE (turn 1)'));
+      console.log(line,'newest / all',hits(html,maya),hits(all,maya));
+    }
+    return submission;
+  };
+  r=new GameRunner(s,seats,minds,narrator);
+  await r.prepare();
+  for(let t=1;t<=due;t++){
+    await r.playTurn();
+    assert.deepEqual(r.errors,[]);
+  }
+  assert(sent.length===(control?3:1) && sent.every(x=>x.tab==='inbox' && x.section===null));
+  const last=r.stateAt(due);
+  const history=inbox(last,true);
+  const group=history.split('(turn '+due+')</h4>')[1].split('<h4 class="muted"')[0];
+  const cards=inboxOf(last,power).filter(x=>x.title===maya && x.turn===due);
+  assert.deepEqual(cards,reports);
+  assert.equal(hits(group,maya),2);
+  const excerpts=group.match(/From Gazru,[^<]+/g);
+  assert.equal(excerpts.length,2);
+  assert(excerpts[0].includes(free?'Peret, 1346 BCE (turn 2)':'Akhet, 1346 BCE (turn 1)'));
+  assert(excerpts[1].includes(free?'Shemu, 1346 BCE (turn 3)':'Peret, 1346 BCE (turn 2)'));
+  assert.equal(hits(history,maya),free?3:2);
+  console.log('After',due,excerpts);
+}
