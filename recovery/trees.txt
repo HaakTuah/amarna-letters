@@ -1,0 +1,79 @@
+29 December 2026 | Git 2.56.1 | Node 24.22.3 | installed core c8f22cea
+
+Input commits
+M  a2a599fd13834691bad610c4e36e6b69e41f92aa  main
+A  66d04ea29d0c2762e71bce38a596c5b907238e0e  #1084 proposed
+B  c5f1a244c2de2e836a7458954e1ba5318665ce02  #1104 proposed
+C  cc7f4096cc5f4371bb8e879e73f50f7bf735d7d6  #1108
+P  14a10f6bdea3f59a3dcdc181ed657855a17cea48  #1110 published
+R  24f9f42147ee6e0962727edcca11bc8d03b48141  #1110 correction, parent P
+X  5045696775ff95a1dc061022d6cb8e504d299e9a  R's common base with each of M,A,B,C
+Y  f605f933eb926bdc59234d1ab65054a401dab0a3  common base of A and C
+
+git merge-tree --write-tree with the following arguments, giving trees
+M P                          bf6fca973330855a4e8ff7c529722d08d9b950a4   MP
+M R                          5d0de8612833c7730e533aa58692ae61b15010c8   MR
+A B                          74dd687f394b0439fb1ffddc3440f1c7dd528e8e   AB (A includes M)
+--merge-base=Y AB C          827d3a65918096708d466fbc0fc65370d6880f81   T
+--merge-base=X T P           ff7fa4f00852f0bd0c6dc2e60d66ba0d316f8a69   TP
+--merge-base=X T R           54972f21b9c1346f19787c8e0e571097be7c3c26   TR
+--merge-base=M MP T          same TP
+--merge-base=M MR T          same TR
+--merge-base=M T MR          same TR
+
+Each check used the full M commit as POINTERS_BASE, the pinned marked
+reader and node core/scripts/pointers.mjs. For each input the clone's index
+was loaded with git read-tree -m -u, verified by git write-tree and compared
+with the working files using git diff --quiet. No lychee here. These are
+local checks, without the workflow's fragment reader or host statuses.
+
+Input    pointers     names    unreadable forms   exit
+M             129       866                  12      0
+P, R          131       866                   9      0   older rule files, two redirects in SECURITY.md
+MP, MR        131       866                  12      0
+T             129       867                  12      0
+TP, TR        131       867                  12      0
+The notes on MP, MR, T, TP and TR match M. The T documentation names
+src/llm/src/node/file-exchange.ts, a tracked source. Its example filenames
+are runtime outputs. The count cannot verify the example.
+
+Negative control on TR. In this clone only, omit src/web/src/pages/Home.tsx
+from the index while retaining the disk file. The same check exited 1 at
+SECURITY.md:25, naming Home.tsx as untracked. Restore that single index entry
+from TR. git write-tree returned TR and the check passed again (131/867).
+The check correctly rejected the deliberately incomplete input.
+
+The sorted union of git diff --raw --no-abbrev M MR and M T is identical to
+the raw M TR diff, including all modes and blob IDs. git diff --check passed
+from M to each projection and from P to R. Only panels.css differs from MP
+to MR and from TP to TR.
+
+T to TR, also M to MR
+M	README.md
+M	SECURITY.md
+M	docs/design/04-models.md
+M	docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md
+M	docs/design/62-the-players-screen.md
+M	docs/threat-model.md
+A	docs/users-data.md
+M	src/web/src/components/ModelSettings.tsx
+M	src/web/src/pages/Home.tsx
+A	src/web/src/session/setup-keys.ts
+M	src/web/src/session/storage.ts
+M	src/web/src/styles/panels.css
+A	src/web/test/api-key.test.ts
+
+MR to TR, also M to T
+M	docs/design/06-file-seats-and-the-agent-simulation.md
+M	src/game/src/contracts.ts
+M	src/game/src/runner.ts
+A	src/game/test/check-report.test.ts
+A	src/game/test/spy-report-exchange.test.ts
+A	src/game/test/spy-report-keys.test.ts
+M	src/game/test/who-decides.test.ts
+M	src/llm/src/bridge.ts
+M	src/llm/src/character-mind.ts
+M	src/llm/src/client.ts
+M	src/llm/src/exchange.ts
+M	src/llm/src/narrator.ts
+M	src/llm/src/node/file-exchange.ts
