@@ -1,0 +1,145 @@
+// #1071 §6 / #1013. Three isolated realms: fixture writer, UI client, game worker.
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {readFileSync} from 'node:fs'
+import {registerHooks} from 'node:module'
+import {pathToFileURL} from 'node:url'
+import {Worker, parentPort, workerData} from 'node:worker_threads'
+const here=path=>pathToFileURL(path).href
+const deps=workerData?.deps??here((process.argv[2]??'.')+'/package.json')
+const web=file=>import(here('src/web/src/'+file))
+const hook=url=>({url,shortCircuit:true})
+registerHooks({resolve(id,ctx,next){
+  if(id==='./worker.ts?worker&url')return hook('data:text/javascript,export default "./worker.ts"')
+  if(/^@amarna\/(engine|game|llm)$/.test(id))return hook(here('src/'+id.slice(8)+'/src/index.ts'))
+  if(/^(react|react-dom|typescript|@anthropic-ai\/sdk|zod)(\/|$)/.test(id))return next(id,{...ctx,parentURL:deps})
+  return next(id,ctx)
+}})
+globalThis.fetch=()=>assert.fail('offline')
+const E=await import('@amarna/engine')
+const {AllPowers,FixedPowers,GameStateSchema,serialize}=E
+const same=assert.deepEqual
+if(workerData?.role==='fixtures'){
+  // A and B from recovery/probe.txt at 6c18dba83a2febbfc4cb40cd0baf39f1a5c5000b.
+  const {GameRunner,ScriptMind,TemplateNarrator}=await import('@amarna/game')
+  const {seasons,IdleSeat}=await import(here('src/game/test/small-world.ts'))
+  const logs={}
+  for(const [tag,p,id,province] of [['A','Hatti','c3','samuha'],['B','Babylonia','c48','nippur'],['P','Hatti','c3','samuha'],['Q','Hatti','c4','sapinuwa']]){
+    const absent=FixedPowers.filter(x=>![p,'Mitanni'].includes(x))
+    const s=E.newGame(1,/[PQ]/.test(tag)?E.firstGameConfig():seasons(8,{absent,catastropheChance:0,peopleDefence:0}))
+    const seats=new E.Dict(FixedPowers.map(x=>[x,new IdleSeat()]))
+    seats.get(p).decide=async v=>E.newTurnSubmission({orders:v.turn===1?[E.crown(id,[province],1)]:[]})
+    const r=new GameRunner(s,seats,new ScriptMind(),new TemplateNarrator())
+    r.writeChronicles=false
+    for(let t=1;t<=4;t++)assert(await r.playTurn())
+    same(r.errors,[])
+    if(tag==='A'||tag==='B')same(E.hash(GameStateSchema,s),tag==='A'?'f7bdbffd29b3d9ed':'fa4708cd7a252363')
+    logs[tag]=r.log.toJsonl()
+  }
+  parentPort.postMessage(logs)
+}else if(workerData?.role==='engine'){
+  globalThis.postMessage=m=>parentPort.postMessage(m)
+  globalThis.addEventListener=(type,fn)=>parentPort.on(type,data=>fn({data}))
+  await web('session/worker.ts')
+}else{
+  const script=new URL('data:text/javascript;base64,'+readFileSync('recovery/probe.txt').toString('base64'))
+  const spawn=role=>new Worker(script,{workerData:{role,deps},execArgv:[]})
+  const [logs]=await once(spawn('fixtures'),'message')
+  const worker=spawn('engine')
+  const extra=()=>AllPowers.slice(FixedPowers.length)
+  const rises=l=>l.risen.map(x=>x.power)
+  const wire=[]
+  let first
+  globalThis.window=globalThis
+  globalThis.Worker=class {
+    postMessage(m){worker.postMessage(m)}
+    constructor(){
+      worker.on('message',data=>{
+        if(data.type==='update'){
+          if(data.reset){
+            same(data.frames.length,0)
+            first=[data.live.hasRunner,...rises(data.live)]
+            wire.length=0
+          }
+          for(const f of data.frames){
+            const p=rises(data.live)[0]
+            wire[f.index]={sent:f.sight.get(p)?.size,reuse:f.same.sight.includes(p),others:f.same.sight.length}
+          }
+        }
+        this.onmessage({data})
+      })
+    }
+  }
+  try {
+    const {session:s}=await web('session/client.ts')
+    const {newSettings}=await web('session/settings.ts')
+    // Read the actual TSX components in memory with the locked TypeScript and React.
+    const ts=(await import('typescript')).default
+    registerHooks({load(url,ctx,next){
+      if(!url.endsWith('.tsx'))return next(url,ctx)
+      const compilerOptions={jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext}
+      return {format:'module',source:ts.transpileModule(readFileSync(new URL(url),'utf8'),{compilerOptions,fileName:url}).outputText,shortCircuit:true}
+    }})
+    const {createElement}=await import('react')
+    const {renderToStaticMarkup}=await import('react-dom/server')
+    const {CourtStrip}=await web('components/CourtStrip.tsx')
+    const {StandingsPanel}=await web('components/StandingsPanel.tsx')
+    const courts=()=>renderToStaticMarkup(createElement(CourtStrip,{scene:s.scene(s.shownIndex,null)})).match(/title="(?:Samuha|Nippur|Sapinuwa)[^"]*"/g)
+    function waitFor(act,condition){
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>{off();reject(Error('no redraw'))},8000)
+        const off=s.subscribe(()=>{
+          assert(!s.live.error,s.live.error)
+          if(!condition())return
+          clearTimeout(timer);off();resolve()
+        })
+        act()
+      })
+    }
+    const run=(act,n,gen=s.live.generation+1)=>waitFor(act,()=>s.live.generation===gen && !s.live.busy && s.frames.length===n && !s.reading && s.state!==null)
+    const A='Samuha', B='Nippur', Q='Sapinuwa'
+    const load=async(tag,previous,play=false)=>{
+      await run(()=>s.load(logs[tag],play,{}),5)
+      same(first,previous)
+      same(s.live.readOnly,!play)
+      same(s.live.settings.game,['P','Q'].includes(tag)?'first':'full')
+      same(s.live.errorCount,0)
+    }
+    function inspect(p,offered,sight,units){
+      const i=s.shownIndex, f=s.frames[i], state=s.displayed
+      same(rises(s.live),[p])
+      same(rises(state),[p])
+      same(extra(),[offered])
+      same(f.owner.get(p.toLowerCase()),p)
+      same(JSON.parse(s.history.json(i)).alive.at(-1),p)
+      same(JSON.parse(serialize(GameStateSchema,state)).alive.at(-1),offered)
+      same(courts(),['title="'+offered+': '+(p===offered?1:0)+' provinces"'])
+      same(f.sight.get(p)?.size,sight)
+      same([f.knownOwner.has(p),f.knownWalls.has(p)],[!!sight,!!sight])
+      assert(wire[3].sent>0 && wire[3].others>0 && wire[4].reuse)
+      assert(s.canSeeAll)
+      s.setViewAs(offered)
+      const visible=s.scene(i,s.viewer).units.filter(u=>!u.ghost)
+      same(visible.length,units)
+      if(p===B && units)assert(visible.some(u=>u.province==='nippur' && u.power==='Babylonia' && u.men===1500))
+      s.setViewAs(null)
+      console.log(s.live.generation,i,p,'strip',offered,'sight sent at 3',wire[3].sent,'here',sight??'missing','visible',units)
+    }
+    await load('B',[false]); inspect(B,B,5,4)
+    await load('A',[true,B]); inspect(A,B,undefined,0)
+    await load('B',[true,A],true); inspect(B,A,undefined,0)
+    s.stepBack(); same(s.shownIndex,3); inspect(B,A,undefined,0)
+    s.stepForward(); same(s.shownIndex,4); inspect(B,A,undefined,0)
+    renderToStaticMarkup(createElement(StandingsPanel,{state:s.displayed,viewer:s.viewer,seats:s.live.seats}))
+    inspect(B,B,undefined,0)
+    await load('B',[true,B]); inspect(B,B,5,4)
+    await run(()=>s.start({...newSettings(),seed:1},{}),1)
+    same(first,[true]); same(extra(),[]); same(s.live.settings.game,'first')
+    assert(E.WorldMap.default.isAbsent('Babylonia'))
+    await load('P',[true]); inspect(A,A,6,6)
+    await load('Q',[true,A],true); inspect(Q,A,undefined,0)
+    await run(()=>s.stepForward(),6,s.live.generation)
+    same(s.shownIndex,5); inspect(Q,A,undefined,0)
+    await load('Q',[true,Q]); inspect(Q,Q,3,3)
+  }finally{await worker.terminate()}
+}
