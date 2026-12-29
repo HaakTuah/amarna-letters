@@ -1,0 +1,71 @@
+import { registerHooks, createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import assert from 'node:assert/strict'
+assert.equal(process.version,'v24.22.3')
+const game = new URL('./src/game/src/index.ts', import.meta.url).href
+const engine = new URL('./src/engine/src/index.ts', import.meta.url).href
+const react = pathToFileURL(createRequire(import.meta.url).resolve('react',{paths:[process.argv[2]??'.']})).href
+registerHooks({
+  resolve(id,c,next) { return next(id==='@amarna/game' ? game : id==='@amarna/engine' ? engine : id==='react' ? react : id,c) },
+  load(url,c,next) {
+    if (url.endsWith('/map/relief.jpg')) return {format:'module',source:'export default import.meta.url',shortCircuit:true}
+    const r = next(url,c)
+    if (url.endsWith('/src/engine/test/support.ts')) {
+      // Select only the engine import, OldWalls, unruled and smallWorld from the pinned fixture.
+      const src = r.source.toString().split('\n')
+      r.source = [src[5],...src.slice(267,306),...src.slice(360,371)].join('\n')
+    }
+    return r
+  }
+})
+const { WorldMap, Views, newGame, support, move, newTurnSubmission } = await import(engine)
+const { smallWorld } = await import('./src/engine/test/support.ts')
+const { framesSince, toWire, fromWire } = await import('./src/web/src/session/frames.ts')
+const { buildScene } = await import('./src/web/src/map/scene.ts')
+const map = WorldMap.default
+const { GameRunner, ScriptMind, TemplateNarrator } = await import(game)
+const { smallSeats, IdleSeat } = await import('./src/game/test/small-world.ts')
+const M='Mitanni', A='Assyria', id='terqa'
+const s = smallWorld(newGame(1),M,A)
+const seats = smallSeats(p=>Object.assign(new IdleSeat(),{
+  label:p,
+  async decide({turn}) {
+    const orders = p===M && turn===1 ? [move('washukanni',id),support('harran','washukanni',id),support('taidu','washukanni',id)]
+      : p===A && turn===4 ? [move('ashur','suhu')] : p===A && turn===5 ? [move('suhu','ashur')] : []
+    return newTurnSubmission({orders})
+  }
+}),[M,A])
+const r = new GameRunner(s,seats,new ScriptMind(),new TemplateNarrator())
+const { cities } = await import('./src/web/src/map/land-layers.ts')
+const { knownRuins, sackedCity } = await import('./src/web/src/map/known.ts')
+const { bedAt } = await import('./src/web/src/audio/situation.ts')
+const { city } = await import('./src/web/src/map/art.ts')
+const fs=[], live=[]
+function view(i) {
+  const scene=buildScene(fs,i,A)
+  const flag=p=>Number(buildScene(fs,i,p).memory.ruins.has(id))
+  const badge=cities(scene).split('data-province="terqa"')[1].split('data-province=')[0]
+  const audio=bedAt(fs[i],city(id),5,A,city,knownRuins(fs,i,A))
+  assert.equal(badge.includes('class="ruin"'),scene.memory.ruins.has(id))
+  return [flag(A),flag(M),flag(null),audio,scene.fogAge.get(id)]
+}
+await r.prepare()
+for(let i=0;i<=5;i++) {
+  if(i) await r.playTurn()
+  const prev=fs.at(-1)??null
+  const [raw]=framesSince(i,prev,r)
+  const f=fromWire(structuredClone(toWire(raw,prev)),prev)
+  fs.push(f)
+  const k=Views.knownHolders(s,map,A).get(id)
+  assert.deepEqual(f.knownOwner.get(A).get(id),{owner:k.owner,turn:k.turn})
+  assert.equal(f.sight.get(A).has(id),Views.sight(s,map,A).has(id))
+  const army=f.units.find(u=>u.power===A && ['ashur','suhu'].includes(u.province))
+  live.push(view(i))
+  console.log(i,f.turn,army?.province,k.owner,k.turn,k.source,f.sight.get(A).has(id),
+    f.owner.get(id),f.unrest.get(id)??0,...live[i])
+}
+const sacks=fs.flatMap(f=>f.events.filter(e=>e.kind==='sack' && sackedCity(e.text)===id).map(e=>[f.index,e.visibleTo]))
+assert.deepEqual(sacks,[[2,[M]]])
+assert.deepEqual(live.map(row=>row.slice(0,3).join('')),['000','000','011','111','000','100'])
+for(const i of [4,3,2,5]) assert.deepEqual(view(i),live[i])
+console.log('One Terqa sack at 2, shown to Mitanni. Rewind and return matched.')
