@@ -1,0 +1,233 @@
+// #1079. Distinguish posted tolls, projected fees and cash available for the next payday.
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { AllPowers, Dict, clause, dispatch, newAuthority, newGame, newGameConfig, newHostReply,
+  newTabletProposal, newTurnSubmission, serialize, GameStateSchema, ledger, inboxOf,
+  TurnEngine, Views, disband, hold, sell, toll } from "@amarna/engine"
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { OrderDraft } from "./src/web/src/ui/order-draft.ts"
+
+import { registerHooks } from "node:module"
+import { readFileSync } from "node:fs"
+import ts from "typescript"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { shekels } from "./src/web/src/ui/format.ts"
+import { briefRows } from "./src/web/src/ui/brief.ts"
+
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!/\/src\/web\/src\/components\/.*\.tsx$/.test(url)) return next(url, context)
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName:url, compilerOptions:{
+        module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX
+      }
+    }).outputText
+    return {format:"module",shortCircuit:true,source}
+  }
+})
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx")
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx")
+const { SeasonBrief } = await import("./src/web/src/components/SeasonBrief.tsx")
+hooks.deregister()
+const render = (panel, props) => renderToStaticMarkup(createElement(panel, props))
+  .replaceAll("&#x27;", "'").replace(/<[^>]+>/g," ").replace(/\s+/g," ")
+
+const host = "Hatti", sender = "Carchemish", powers = [host, sender, "Mitanni"]
+const peace = [clause("peace")], absent = AllPowers.filter(p => !powers.includes(p))
+const sha = s => createHash("sha256").update(s).digest("hex")
+const treasury = s => s.treasuries.get(host)
+const money = s => ledger(treasury(s))
+const mine = s => s.units.filter(u => u.power === host)
+const one = xs => { assert.equal(xs.length, 1); return xs[0] }
+
+const seal = "58866b7f44d8d6ec69fd59eaf13a1c2d24c4983b03ea6b078f5a03fd511a1bba"
+let frozen
+const paths = {
+  hold:   [[144,92,40,0],   [105,76,63,47]],
+  settle: [[144,96,48,0],   [105,76,61,45]],
+  toll:   [[144,92,40,0],   [105,76,63,47]],
+  sale:   [[144,172,120,68],[105,83,78,52]]
+}
+const replies = {
+  hold:   [],
+  settle: [["Disbanded","Your army in Sapinuwa was disbanded: its men settled in Sapinuwa as colonists, 1,000 of them; they spend their savings, 3 shekels, in Sapinuwa."]],
+  toll:   [["Tolls","Everyone's goods entering your land now pay 5%."]],
+  sale:   [["Markets and caravans","Sold grain: 30 measures at Hattusa for 1 mina 20 shekels."]]
+}
+const rain = "The rains have failed over the western coasts and Cyprus. For three seasons Kizzuwatna will reap only 50% of a full harvest."
+const read = (items, title, t) => one(items.filter(i=>i.title===title && i.turn===t)).body
+const market = (s, at) => [s.stores.get(at), s.markets.get(at).stock, s.markets.get(at).purse]
+const local = s => [s.people.get("sapinuwa").settled, s.people.get("sapinuwa").men,
+  s.markets.get("sapinuwa").purse]
+const tariff = [{holder:host, partner:null, province:null, percent:5}]
+
+function inspect(plan, s, v, runner) {
+  const t = v.turn, i = t-3, [cash, stored] = paths[plan]
+  if (t===3) {
+    const bytes = serialize(GameStateSchema,s)
+    assert.equal(sha(bytes),seal)
+    frozen ??= bytes
+    assert.ok(bytes===frozen)
+    assert.ok(v.tablets.some(x=>x.byHand==="Yashdata" && x.sealedTurn===2 &&
+      x.seals.includes(sender) && x.seals.includes(host) && x.clauses.length===1))
+    const x = one(v.provinces.filter(x=>x.province==="hattusa"))
+    assert.deepEqual([x.stores,x.capacity,x.stock,x.price,x.purse],[135,162,0,400,944])
+    assert.deepEqual(market(s,"hattusa"),[135,0,944])
+    assert.deepEqual(local(s),[147910,28773,400])
+    assert.equal(one(mine(s).filter(u=>u.province==="sapinuwa")).men,1000)
+    assert.equal(s.reaped.get("kizzuwatna"),313)
+  }
+  const settled = plan==="settle" && t>3, sold = plan==="sale" && t===4
+  const posted = plan==="toll" && t>3
+  const missed = t===6 && ["hold","toll"].includes(plan)
+  const rate = settled ? 58 : 62, paid = missed ? 50 : rate, due = rate+49
+  const gold = cash[i], income = sold ? 90 : 10
+  const snapshot = runner.stateAt(t-1)
+  const before = [196,plan==="sale"?224:144,cash[1],cash[2]][i]
+  assert.deepEqual([money(snapshot), money(s), treasury(s).gold, treasury(s).lots],[before,gold,gold,[]])
+  assert.equal(gold,before+10-paid)
+  assert.deepEqual([v.gold,v.income,v.upkeep,v.worksUpkeep,v.fees,v.feesDue,v.feesOwed],
+    [gold,income,rate,0,49,238,0])
+  assert.deepEqual([v.far,v.payTroops,v.payHeld,v.debts],[[],true,[],[]])
+  const contracts = s.characters.filter(c=>c.employer===host && c.contract).map(c=>c.contract)
+  assert.deepEqual(contracts.map(j=>[j.startTurn,j.untilTurn,j.fee,j.advance]),
+    [[1,12,132,66],[1,11,120,60],[1,8,91,45],[1,12,132,66]])
+  assert.equal(contracts.reduce((a,j)=>a+Math.trunc(j.fee/(j.untilTurn-j.startTurn)),0),49)
+  assert.equal(contracts.reduce((a,j)=>a+j.fee-j.advance,0),238)
+  assert.equal(mine(s).length,settled?6:7)
+  for (const units of [mine(s),mine(v)]) {
+    assert.deepEqual(units.filter(u=>u.unpaid).map(u=>[u.province,u.unpaid]),missed?[["kizzuwatna",1]]:[])
+    assert.ok(units.every(u=>!u.hungry))
+  }
+
+  const held = [135,143,143,143], saleStores = [135,122,138,143]
+  assert.equal(s.stores.get("hattusa"), (plan==="sale" ? saleStores : held)[i])
+  assert.equal(s.markets.get("hattusa").stock,0)
+  assert.ok(!inboxOf(snapshot,host).some(x=>x.turn===t && x.title==="The treasury"))
+  const notice = read(v.inbox,"The treasury",t)
+  const lost = [139,136,135,105][i]-stored[i]
+  assert.ok(notice.includes(`The grain tax brought ${stored[i]} measures into your stores; they had no room for ${lost} measures more, and it was lost.`))
+  assert.ok(notice.includes(sold?"1 mina 30 shekels came into the treasury, 10 shekels of it from your mines.":"Your mines yielded 10 shekels for the treasury."))
+  assert.ok(notice.includes(`Your troops were paid ${shekels(paid)}.`))
+  assert.equal(notice.includes("Not paid this season: army in Kizzuwatna."),missed)
+  assert.ok(!v.inbox.some(x=>x.kind==="Rejected"))
+  assert.deepEqual(v.tolls.filter(r=>r.holder===host),posted?tariff:[])
+  assert.equal(s.caravans.length,0)
+  assert.equal(s.events.filter(e=>e.signal==="toll-paid").length,0)
+  assert.equal(inboxOf(s,host).filter(x=>x.title==="Tolls").length,posted?1:0)
+  assert.equal(new TurnEngine(s).climatePercent("kizzuwatna"), t===3 ? 100 : 50)
+  if(t===6) {
+    assert.equal(s.reaped.get("kizzuwatna"),156)
+    const weather = s.climate.find(c=>c.provinces.includes("kizzuwatna"))
+    assert.deepEqual([weather.kind,weather.startTurn,weather.endTurn,weather.percent],["Drought",4,6,50])
+    assert.ok(notice.includes("156 measures at Kizzuwatna"))
+  }
+  const short = briefRows(v).filter(r=>r.kind==="Short")
+  const warnings = gold<due ? [[`Your treasury holds ${shekels(gold)}, less than a season's pay of your troops, works and servants (${shekels(due)}).`,"orders-treasury"]] : []
+  if(missed) warnings.push(["Your army in Kizzuwatna went unpaid last season.","orders-troops"])
+  assert.deepEqual(short.map(r=>[r.text,r.section]), warnings)
+  if (t===6) return
+  const panel = render(OrdersPanel,{state:snapshot,draft:new OrderDraft(v)})
+  const inbox = render(InboxPanel,{state:snapshot,power:host})
+  const brief = render(SeasonBrief,{view:v})
+  for(const row of short) assert.ok(brief.includes(row.text))
+  assert.ok(panel.includes(`Treasury ${shekels(gold)} · gold in since your last orders ${shekels(income)} · troops' pay ${shekels(rate)} · your servants' fees about 49 shekels a season, 3 minas 58 shekels more to fall due`))
+  assert.ok(inbox.includes(`Treasury (by your ledger): ${shekels(before)}.`))
+  assert.ok(!inbox.includes(notice))
+  assert.equal(panel.includes("Known: Hatti 5%"),posted)
+  if (t===3) {
+    assert.ok(panel.includes("Hattusa (stores about 140 of 162; 0 in its market at 40 shekels for ten measures; its people's purse 15 minas 44 shekels)"))
+    for (const name of ["Sell grain","Disband and settle its men here","on everyone","in all your land"]) assert.ok(panel.includes(name))
+    assert.ok(!inbox.includes(rain))
+  }
+  if (t===4) {
+    assert.ok(inbox.includes(rain))
+    for(const [title,body] of replies[plan]) {
+      assert.equal(read(v.inbox,title,4),body)
+      assert.ok(inbox.includes(body))
+    }
+  }
+}
+
+function resolution(plan,s,runner) {
+  const settled = plan==="settle", sale = plan==="sale", posted = plan==="toll"
+  assert.equal(money(s),sale?224:144)
+  assert.deepEqual(s.tolls.filter(r=>r.holder===host),posted?tariff:[])
+  assert.equal(s.events.filter(e=>e.signal==="toll-set" && e.turn===3).length,posted?1:0)
+  assert.deepEqual(market(s,"hattusa"),sale?[105,30,864]:[135,0,944])
+  assert.deepEqual(local(s),settled?[148910,29773,403]:[147910,28773,400])
+  assert.equal(mine(s).some(u=>u.province==="sapinuwa"),!settled)
+  const mail = inboxOf(s,host)
+  assert.equal(read(mail,"Catastrophe: drought",4),rain)
+  assert.ok(!mail.some(x=>x.title==="The treasury" && x.turn===4))
+  for (const [title,body] of replies[plan]) assert.equal(read(mail,title,4),body)
+
+  // Inspect the meal separately on a detached copy of the end of T3.
+  const engine = new TurnEngine(runner.stateAt(3))
+  assert.equal(engine.s.turn,4)
+  assert.equal(engine.townNeed("hattusa"),44)
+  engine.harvestSeason()
+  assert.equal(engine.s.markets.get("hattusa").stock,sale?29:0)
+  engine.townsEat()
+  assert.equal(engine.s.markets.get("hattusa").stock,0)
+}
+
+async function trial(plan, empty=false) {
+  const s = newGame(1, newGameConfig({pressMode:"structured", absent}))
+  const seats = new Dict(powers.map(p => [p, new HumanSeat(p)]))
+  const runner = new GameRunner(s, seats, new ScriptMind(), new TemplateNarrator())
+  const rounds = [], orders = [], seen = []
+  for (const [p, seat] of seats) seat.changed.push(() => {
+    const a = seat.pendingAudience, v = seat.pendingOrders
+    if (a) {
+      assert.deepEqual([a.turn, p, a.from, a.envoy.name], [2, host, sender, "Yashdata"])
+      rounds.push(a.round)
+      seat.answer(newHostReply(a.round === 1
+        ? {end:false, counter:newTabletProposal({clauses:peace})} : {end:true}))
+    }
+    if (!v) return
+    orders.push([v.turn,p])
+    if (p === sender && v.turn === 1) {
+      const envoy = one(v.court.filter(c => c.ready && c.name === "Yashdata"))
+      return seat.submitOrders(newTurnSubmission({orders:[dispatch(envoy.id, host, "", {
+        clauses: peace, proposal: newTabletProposal({clauses:[...peace, clause("fugitives")]}),
+        authority:newAuthority({seal:true, show:false})
+      })]}))
+    }
+    if (p !== host || v.turn < 2 || (v.turn === 2 && empty)) return seat.submitOrders(newTurnSubmission())
+    const draft = new OrderDraft(v)
+    if (v.turn === 3) {
+      if (plan === "settle") draft.units.get("sapinuwa").kind = "settle"
+      if (plan === "toll") draft.other.push(toll(5, null, null))
+      if (plan === "sale") draft.other.push(sell("hattusa", 30))
+    }
+    const sub = {...draft.build(), stayAwake:true}
+    if (v.turn>=3) {
+      inspect(plan,s,v,runner)
+      seen.push(sha(serialize(GameStateSchema,s)))
+      const expected = mine(v).map(u => v.turn===3 && plan==="settle" && u.province==="sapinuwa"
+        ? disband("sapinuwa",true) : hold(u.province))
+      if (v.turn===3 && plan==="toll") expected.push(toll(5,null,null))
+      if (v.turn===3 && plan==="sale") expected.push(sell("hattusa",30))
+      assert.deepEqual(sub.orders,expected)
+    }
+    seat.submitOrders(sub)
+  })
+  for (let t=1; t<=5; t++) {
+    await runner.playTurn()
+    assert.deepEqual(runner.errors, [])
+    if (t>=3) assert.equal(s.caravans.length,0)
+    if (t===3) resolution(plan,s,runner)
+  }
+  assert.deepEqual(rounds,[1,2])
+  assert.deepEqual(orders,Array.from({length:5},(_,k)=>[host,"Mitanni",sender].map(p=>[k+1,p])).flat())
+  new TurnEngine(s).beginTurn()
+  inspect(plan,s,Views.for(s,host),runner)
+  return [...seen,sha(serialize(GameStateSchema,s))]
+}
+
+const held = await trial("hold")
+assert.deepEqual(await trial("hold",true),held)
+for(const plan of ["settle","toll","sale"]) await trial(plan)
+console.log("PASS",seal,"T3 to T6 payday: holds twice, settlement, toll, sale")
