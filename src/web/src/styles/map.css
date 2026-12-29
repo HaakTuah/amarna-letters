@@ -265,7 +265,7 @@ svg.map text { font-family: var(--serif); text-rendering: geometricPrecision; }
     left: .5rem; bottom: 2.8rem; width: min(30rem, calc(100% - 4.4rem)); max-height: calc(100% - 6rem); overflow: auto; z-index: 8;
     background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .75rem; box-shadow: var(--shadow); font-size: .82rem;
 }
-.legend-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .3rem .6rem; }
+.legend-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10.5rem, 100%), 1fr)); gap: .3rem .6rem; }
 .legend-grid > span, .legend-powers > span { display: inline-flex; align-items: center; gap: .35rem; }
 .legend svg { width: 1.6rem; height: 1.1rem; flex: none; overflow: visible; }
 .legend .lg { fill: var(--hatti); stroke: var(--bitumen); stroke-width: 1.4; }

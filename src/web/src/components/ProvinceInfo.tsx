@@ -106,6 +106,10 @@ export function ProvinceInfo({
           <h3>
             {provinceName(p.id)} {p.capital && <small className="muted">· capital of {p.home !== null ? powerName(p.home) : ""}</small>}
           </h3>
+        </>
+      }
+      details={
+        <div className="mapcard-details">
           {/* "Places by their own names", for the human player only: what the name alone does not say, then the modern name. */}
           {(describedAs(p.id) !== null || modernOf(p.id) !== null || provinceName(p.id) !== p.name) && (
             <small className="muted">
@@ -119,7 +123,7 @@ export function ProvinceInfo({
             History
           </button>
           <LearnMore state={state} kind="province" id={p.id} />
-        </>
+        </div>
       }
     >
       {p.isSea ? (

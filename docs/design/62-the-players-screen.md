@@ -84,6 +84,10 @@ names whose orders the seal will send, using the active seat's display name. On 
 leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
 table the player switches to the seat whose answer is wanted before seeing its list.
 
+On short upright phones, a [map card](32-the-map-at-a-glance.md) can use the full height left to the map.
+On a phone the name and Close stay pinned while the other names, History and Learn more scroll with the facts.
+A swipe or wheel over the card scrolls it independently of the map and orders.
+
 The separate **queued orders** button shows this season's complete unit orders beyond Hold and each entry in
 “This season's other orders”, including repeated entries. It opens that list for removal, or goes straight to a
 unit when only unit orders are queued. It disappears when the last one goes. A queued envoy still awaits the
