@@ -1,0 +1,92 @@
+"""Read the local stack evidence in this directory. Python 3.11+, standard library."""
+from collections import Counter
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+import csv, re, subprocess, sys
+
+def rows(name):
+    with open(name + ".tsv", encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream, delimiter="\t"))
+
+def digest(text):
+    return sha256(text.encode("ascii")).hexdigest()
+
+def counts(row):
+    return [int(row[key]) for key in ("passed", "failed", "skipped")]
+
+assert __debug__ and len(sys.argv) <= 2
+tree = "54972f21b9c1346f19787c8e0e571097be7c3c26"
+files, batches, cases = rows("files"), rows("batches"), rows("cases")
+plan = "".join(f"{r['batch']} {r['path']}\n" for r in files)
+assert digest(plan) == "dc28268ad8ce7f696c7e2f041aa7e382621c70e9e50d544afacfbfa2e8f42797"
+index = {r["path"]: r for r in files}
+assert len(index) == len(files) == 235
+assert Counter(p.split("/")[1] for p in index) == dict(batch=1, engine=86, game=100, web=48)
+manifest = "".join(f"{index[p]['mode']} {index[p]['blob']} {p}\n" for p in sorted(index))
+assert digest(manifest) == "32840acf41360d28b28ae1356c6d92a1411d57125a2f48f2d96580f6633a1b03"
+if len(sys.argv) == 2:
+    listing = subprocess.check_output(["git", "-C", sys.argv[1], "ls-tree", "-r", "-z", tree]).decode()
+    selected = []
+    for line in listing.split("\0")[:-1]:
+        entry, path = line.split("\t")
+        if re.fullmatch(r"src/[^/]+/test/.+[.]test[.]ts", path):
+            mode, kind, blob = entry.split()
+            assert kind == "blob"
+            selected.append((path, mode, blob))
+    assert manifest == "".join(f"{m} {b} {p}\n" for p, m, b in sorted(selected))
+
+checks = rows("static")
+assert [r["check"] for r in checks] == "typecheck lint copies pointers reading-size versions".split()
+assert all(r["exit"] == "0" and re.fullmatch("[0-9a-f]{64}", r["log_sha256"]) for r in checks)
+order = list(dict.fromkeys(r["batch"] for r in files))
+assert [r["batch"] for r in batches] == order[:len(batches)]
+end, observed, totals = None, 0, [0, 0, 0]
+for batch in batches:
+    tag = batch["batch"]
+    start, finish = map(datetime.fromisoformat, (batch["start_utc"], batch["end_utc"]))
+    assert (end is None or end <= start) and start < finish
+    end = finish
+    allowed = ["0-1"] if tag.startswith("short-") else ["0-2", "0-3"] if tag in order[3:6] else ["0-3"]
+    assert batch["cpus"] in allowed
+    assert all(re.fullmatch("[0-9a-f]{64}", batch[k]) for k in ("report_sha256", "cases_sha256", "modules_sha256"))
+    group = [f for f in files if f["batch"] == tag]
+    assert len(group) == int(batch["files"]) and any(c["batch"] == tag for c in cases)
+    assert counts(batch) == list(map(sum, zip(*(counts(f) for f in group))))
+    assert int(batch["exit"]) == int(int(batch["failed"]) > 0)
+    totals = list(map(sum, zip(totals, counts(batch))))
+    observed += len(group)
+for f in files:
+    details = [c for c in cases if c["path"] == f["path"]]
+    if f["batch"] in order[len(batches):]:
+        assert not details and all(f[k] == "-" for k in ("passed","failed","skipped","module_ms"))
+        continue
+    passed, failed, skipped = counts(f)
+    assert min(counts(f)) >= 0 and sum(counts(f)) > 0 and int(f["module_ms"]) >= 0
+    outcomes = Counter(c["outcome"] for c in details)
+    assert set(outcomes) <= {"passed", "failed", "timeout", "skipped"}
+    assert outcomes["timeout"] + outcomes["failed"] == failed and outcomes["skipped"] == skipped
+    assert outcomes["passed"] <= passed
+    if failed or f["batch"] == "runner":
+        assert outcomes["passed"] == passed
+    for c in details:
+        assert c["batch"] == f["batch"]
+        if c["outcome"] != "skipped":
+            assert int(c["elapsed_ms"]) >= 0 and int(c["limit_ms"]) > 0
+assert all(c["path"] in index for c in cases)
+if observed == 235:
+    assert totals == [1920, 6, 1]
+    assert len({r["report_sha256"] for r in batches}) == 20
+    assert Counter(c["path"] for c in cases if c["outcome"] == "timeout") == {"src/game/test/runner.test.ts": 1}
+    assert [r["path"] for r in files if int(r["skipped"])] == ["src/web/test/probe.test.ts"]
+control = rows("control")
+initial = [c for c in cases if c["path"] == "src/web/test/pages-workflow.test.ts"]
+assert len(initial) == len(control) == 7
+assert Counter(c["initial"] for c in control) == dict(passed=2, failed=5)
+for first, extra in zip(initial, control):
+    assert first["full_name"] == extra["full_name"] and first["outcome"] == extra["initial"]
+    assert first["limit_ms"] == extra["limit_ms"] == "120000"
+    assert extra["outcome"] == "passed" and int(extra["control_ms"]) >= 0
+print("Separate workflow control, 7 passed and excluded from totals")
+print(f"{len(batches)}/{len(order)} batches, {observed}/235 files, {235-observed} unknown")
+print(dict(zip(("passed", "failed", "skipped"), totals)))

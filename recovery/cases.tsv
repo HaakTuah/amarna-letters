@@ -1,0 +1,39 @@
+batch	path	full_name	outcome	elapsed_ms	limit_ms
+short-engine	src/engine/test/held-king.test.ts	HeldKingTests > His captor's watchmen guard him: well guarded, the best of kings does not get away	passed	13495	120000
+short-game	src/game/test/human-sleep.test.ts	HumanSleepTests > A seat that stays awake is asked every season	passed	7718	120000
+short-web	src/web/test/hold.test.ts	A season held still > Pausing holds the season, playing again goes on from where it stood, and its end is told only then	passed	2716	120000
+short-web	src/web/test/pages-workflow.test.ts	starts fresh verification at readiness and later pushes, keeping previews and close apart from main	passed	61	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'docs/notes.md', …(1) ]	failed	74	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'core/scripts/parse-yaml.mjs' ]	failed	38	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ 'core/.packages/package-lock.json' ]	failed	31	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ …(3) ]	failed	30	120000
+short-web	src/web/test/pages-workflow.test.ts	selects the required checks for [ …(2) ]	failed	31	120000
+short-web	src/web/test/pages-workflow.test.ts	requires exactly the selected work, including the actual browser step for app changes	passed	60	120000
+short-web	src/web/test/probe.test.ts	Probe > a Free game, measured as it goes	skipped	-	1000000
+long-01	src/game/test/notice-shapes.test.ts	NoticeShapeTests > The notices a court reads carry none of the audit's tells, and the season's works notice varies	passed	24811	120000
+long-02	src/game/test/script-court.test.ts	ScriptCourtTests > Script games with jobs done and offered again replay exactly	passed	42764	120000
+long-03	src/engine/test/engine.test.ts	EngineTests > Game ends at its drawn last season, and always by the cap	passed	49647	120000
+long-04	src/game/test/siege-bot.test.ts	SiegeBotTests > Script kings take cities by siege in play and the games replay exactly	passed	56174	120000
+long-05	src/game/test/file-character.test.ts	FileCharacterTests > The script shadow changes nothing in the game	passed	36702	120000
+long-06	src/game/test/bot.test.ts	BotTests > A king never marches on a sworn friend unless he has decided to betray him	passed	51662	120000
+long-07	src/game/test/save-version.test.ts	SaveVersionTests > Seeds replay exactly within the current version with sleep on and off	passed	74970	120000
+long-07	src/game/test/standing-for-every-seat.test.ts	StandingForEverySeatTests > Script kings give standing orders and one meets its blow	passed	81162	120000
+long-08	src/game/test/preset.test.ts	PresetTests > Haiku kings play through the simulated api	passed	98813	120000
+long-09	src/batch/test/repeat.test.ts	the batch summary of the same seeds (#552) > is the same for two runs side by side, each with its own log	passed	127465	180000
+long-10	src/game/test/id-counter.test.ts	IdCounterTests > A new kind of object made during play leaves the game unchanged 1	passed	42139	300000
+long-11	src/game/test/file-seat.test.ts	FileSeatTests > A file seat sleeps by default and replays exactly	passed	64131	120000
+long-12	src/web/test/map-scene.test.ts	MapSceneTests > A court sees only its own people and foreign envoys at its court 3	passed	37067	120000
+model-layer	src/game/test/model-layer.test.ts	ModelLayerTests > Requests carry the key the browser header caching schema and fallbacks	passed	103405	120000
+model-layer	src/game/test/model-layer.test.ts	ModelLayerTests > Calls are logged with cost and the game replays without the api	passed	91960	120000
+sleep-reading	src/game/test/sleep-reading.test.ts	SleepTests > Games replay exactly with sleeping seats on and off	passed	101016	120000
+who-decides	src/game/test/who-decides.test.ts	Who decides (item 6c) > Light alerts: the small rung reads a sleeping king's news, notes it in his record, and wakes him when it judges so	passed	46993	120000
+who-decides	src/game/test/who-decides.test.ts	Who decides (item 6c) > News that goes straight to the king's own mind wakes him with no reader's call	passed	48380	120000
+who-decides	src/game/test/who-decides.test.ts	Who decides (item 6c) > A game with the ladder replays exactly, rungs and audits in its log	passed	13771	120000
+canary	src/web/test/canary.test.ts	CanaryTests > No seat, model, script king or page is handed a secret, live, in past seasons or on replay	passed	43120	60000
+runner	src/game/test/runner.test.ts	RunnerTests > Script games finish and replay exactly	timeout	654879	600000
+runner	src/game/test/runner.test.ts	RunnerTests > A character that belongs to no court summarizes its memory as any other	passed	2777	120000
+runner	src/game/test/runner.test.ts	RunnerTests > Script characters summarize their memories and replays still match	passed	60859	120000
+runner	src/game/test/runner.test.ts	RunnerTests > Snapshots allow rewinding to any turn	passed	8103	120000
+runner	src/game/test/runner.test.ts	RunnerTests > A saved game resumes with live seats	passed	9236	120000
+runner	src/game/test/runner.test.ts	RunnerTests > A human seat waits for orders and answers	passed	14618	120000
+runner	src/game/test/runner.test.ts	RunnerTests > Signals are detected in script games	passed	25931	120000
