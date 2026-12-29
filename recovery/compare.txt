@@ -1,0 +1,154 @@
+// Read from the root with the candidate JSON on fd 3. Resolve IDs only.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import ts from 'typescript'
+import { createVitest } from 'vitest/node'
+import { parseConfig, standing, survey } from './core/scripts/shape.mjs'
+import { index, linked, reading } from './core/scripts/shape-readers.mjs'
+
+const input = readFileSync(3, 'utf8')
+assert.equal(createHash('sha256').update(input).digest('hex'), '41aad6ac3f722165657d5218e04a710e892186bf01c1ce26b7a0ca813e711bd2')
+const config = parseConfig(input)
+const { texts, tests, missing } = standing(config)
+assert.equal(missing, null)
+assert.equal(Object.keys(JSON.parse(readFileSync(config.baseline)).listed).length, 532)
+const graph = survey(texts, config, tests)
+assert.deepEqual([graph.read.nowhere, tests.size], [16, 249])
+
+const files = new Set(Object.keys(texts))
+const python = [...files].filter(f => f.endsWith('.py')).map(f => [f, reading(f, texts[f])])
+const idx = index(python, texts), outside = []
+for (const [file, r] of python) for (const imp of r.imports) {
+  const l = linked(file, imp, r, idx, files, config.platform)
+  if (!l.to && !l.known) outside.push(l.outside)
+}
+assert.equal(outside.length, 13)
+console.log('Python outside the JS comparison', outside.length, [...new Set(outside)].sort())
+
+function project(file) {
+  const parsed = ts.getParsedCommandLineOfConfigFile(file, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: assert.fail })
+  assert.equal(parsed.errors.length, 0)
+  assert.equal(parsed.options.moduleResolution, ts.ModuleResolutionKind.Bundler)
+  return parsed
+}
+const root = project('tsconfig.json'), web = project('src/web/tsconfig.json')
+const opts = from => (from.startsWith('src/web/') ? web : root).options
+const compiler = (from, spec) => ts.resolveModuleName(spec, resolve(from), opts(from), ts.sys).resolvedModule?.resolvedFileName
+const rel = id => id && relative('.', id)
+const support = 'src/engine/test/support.ts', small = 'src/game/test/small-world.ts'
+const frames = 'src/web/src/session/frames.ts', game = 'src/game/src/index.ts'
+const batch = 'src/batch/src/main.ts', adapter = 'src/llm/src/node/index.ts'
+const people = 'src/game/test/people-play.test.ts', press = 'src/engine/test/press.test.ts'
+const canary = 'src/web/test/canary.test.ts', contracts = 'src/game/src/contracts.ts'
+const worker = 'src/web/src/session/worker.ts?worker&url', license = 'core/scripts/licences.mjs'
+const physical = id => id.split('?')[0]
+const pkg = f => f.split('/')[1]
+const cross = (f, t) => t.startsWith('src/') && t.split('/')[2] === 'test' && pkg(f) !== pkg(t)
+const observations = [], pairs = new Set(), callers = new Set(), counts = {}
+for (const from of files) {
+  if (!/\.[cm]?[jt]sx?$/.test(from)) continue
+  for (const { fileName: spec } of ts.preProcessFile(texts[from], true, true).importedFiles) {
+    if (!spec.startsWith('.') && !spec.startsWith('@amarna/')) continue
+    const target = spec.startsWith('.') ? rel(resolve(dirname(from), spec)) : rel(compiler(from, spec))
+    if (!target) continue
+    let label
+    if ([support, small].includes(target)) {
+      label = pkg(from) + '→' + pkg(target)
+      if (cross(from, target)) {
+        callers.add(from)
+        pairs.add(from + ' -> ' + target)
+      }
+    } else if ([license, worker, adapter].includes(target)) label = target
+    else if (from === frames && target === game || from === press && target.endsWith('/script-mind.ts') ||
+             from === people && target.endsWith('/prompt-economy.ts')) label = from
+    else continue
+    counts[label] = (counts[label] ?? 0) + 1
+    if (target === worker || target === license) {
+      assert(!graph.reach.get(from)?.has(physical(target)) && graph.unsure.has(from))
+    } else assert(graph.reach.get(from)?.has(target), from + ' -> ' + target)
+    observations.push([from, spec, target])
+  }
+}
+const seen = new Set()
+for (const [from, targets] of graph.reach) for (const to of targets) if (cross(from, to)) seen.add(from + ' -> ' + to)
+assert.deepEqual(pairs, seen)
+assert.deepEqual([pairs.size, callers.size], [138, 134])
+assert.deepEqual(counts, {
+  'engine→engine': 87, 'game→engine': 96, 'web→engine': 39, 'game→game': 27, 'web→game': 4,
+  [adapter]: 5, [license]: 2, [worker]: 1, [frames]: 1, [press]: 1, [people]: 1
+})
+const denied = [...graph.entries.keys()].filter(id => /^(crossing|inside):/.test(id))
+for (const [from, , to] of observations) {
+  const blocked = denied.filter(id => id.endsWith(': ' + from + ' -> ' + to))
+  if (to.endsWith('/script-mind.ts') || to.endsWith('/prompt-economy.ts')) {
+    assert.equal(blocked.length, 1)
+    assert(blocked[0].startsWith('crossing:'))
+  } else assert.equal(blocked.length, 0)
+}
+const viteClient = ts.resolveTypeReferenceDirective('vite/client', resolve('src/web/src/session/client.ts'), web.options, ts.sys)
+assert.match(readFileSync(viteClient.resolvedTypeReferenceDirective.resolvedFileName, 'utf8'), /declare module ['"]\*\?worker&url['"]\s*\{\s*const src: string/)
+const vite = await import(createRequire(resolve('src/web/package.json')).resolve('vite'))
+const builder = await vite.createBuilder({ root: resolve('src/web') })
+assert.equal(rel(builder.config.configFile), 'src/web/vite.config.ts')
+const build = vite.createIdResolver(builder.config)
+const ctx = await createVitest({ watch: false }, { server: { watch: null, middlewareMode: true } })
+try {
+  const project = ctx.getRootProject()
+  assert.equal(rel(project.vite.config.configFile), 'vitest.config.ts')
+  assert.equal(project.config.environment, 'node')
+  assert.notEqual(project.config.experimental.viteModuleRunner, false)
+  const ssr = project.vite.environments.ssr.pluginContainer
+  async function check(from, spec, target) {
+    const file = resolve(from), id = from + ' ' + spec
+    const node = () => import.meta.resolve(spec, pathToFileURL(file))
+    const webId = () => build(builder.environments.client, spec, file)
+    const testId = async () => (await ssr.resolveId(spec, file))?.id
+    const types = rel(compiler(from, spec))
+    if (!target) {
+      assert.equal(types, undefined, id)
+      if (spec === '@amarna/web') {
+        assert.throws(node, { code: 'ERR_MODULE_NOT_FOUND' })
+        assert.equal(await webId(), undefined)
+        await assert.rejects(testId, { code: 'ERR_RESOLVE_PACKAGE_ENTRY_FAIL' })
+      } else {
+        assert.throws(node, { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
+        await assert.rejects(webId, /is not exported/)
+        await assert.rejects(testId, /Missing .* specifier/)
+      }
+      return
+    }
+    assert(statSync(physical(target)).isFile())
+    assert.equal(types, target === license ? 'core/scripts/licences.d.mts' : target === worker ? undefined : target, id)
+    assert.equal(node(), pathToFileURL(resolve(physical(target))).href + (target === worker ? '?worker&url' : ''), id)
+    assert.equal(rel(await webId()), target, id)
+    assert.equal(rel(await testId()), target, id)
+  }
+  for (const row of observations) await check(...row)
+  console.log('Observed', counts, { pairs: pairs.size, callers: callers.size })
+  // Independent single-import cases, using the real manifests and no application bodies.
+  const manifests = Object.fromEntries(Object.entries(texts).filter(([f]) => f.endsWith('/package.json')))
+  const controls = [
+    [contracts, '../../web/src/session/frames.ts', frames, 'crossing'],
+    [frames, '@amarna/llm/node', adapter, 'crossing'],
+    [batch, '../../llm/src/node/file-exchange.ts', 'src/llm/src/node/file-exchange.ts', 'inside'],
+    [people, '../../engine/test/press.test.ts', press, 'inside'],
+    [canary, '../../game/test/people-play.test.ts', people, 'inside'],
+    [contracts, '@amarna/web'], [contracts, '@amarna/llm/node-extra'], [frames, '@amarna/game/src/index.ts', null, null, game],
+    [people, '@amarna/engine/test/support.ts', null, null, support], [canary, '@amarna/game/test/small-world.ts', null, null, small]
+  ]
+  for (const [from, spec, target, kind, reached = target] of controls) {
+    assert(!texts[from].includes(spec))
+    const input = { ...manifests, [from]: 'import "' + spec + '";' }
+    if (reached) input[reached] = 'export {};'
+    const sample = survey(input, config, tests)
+    assert.deepEqual([...(sample.reach.get(from) ?? [])], reached ? [reached] : [])
+    assert.deepEqual([...sample.entries.values()].map(v => v.kind), kind ? [kind] : [])
+    assert.equal(sample.unsure.has(from), !target)
+    await check(from, spec, target)
+    console.log('Control', from, spec, kind ?? (reached ? 'allowed but uncertain' : 'unresolved'), target ?? 'unresolved')
+  }
+} finally { await ctx.close() }
