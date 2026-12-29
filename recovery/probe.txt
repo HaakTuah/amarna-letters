@@ -1,0 +1,183 @@
+// Read from the checkout root with node --input-type=module on standard input.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+import React, { useReducer } from "react";
+import { renderToStaticMarkup as render } from "react-dom/server";
+import { AllPowers, Dict, newGame, newGameConfig, TurnEngine, Views,
+  inboxOf, newGoldLot, OrderValidator } from "@amarna/engine";
+import { OrderDraft } from "./src/web/src/ui/order-draft.ts";
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith(".tsx")) return next(url, context);
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName: url, compilerOptions: { target: ts.ScriptTarget.ESNext,
+        module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX }
+    }).outputText;
+    return { format: "module", shortCircuit: true, source };
+  }
+});
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx");
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx");
+const { EventsPanel } = await import("./src/web/src/components/EventsPanel.tsx");
+const { HistoryPanel } = await import("./src/web/src/components/HistoryPanel.tsx");
+const power = "Mitanni";
+const absent = AllPowers.filter(p => ![power, "Alalakh", "Aleppo", "Hatti"].includes(p));
+const html = (component, props) => render(React.createElement(component, props));
+const nodes = x => Array.isArray(x) ? x.flatMap(nodes)
+  : React.isValidElement(x) ? [x, ...nodes(x.props.children)] : [];
+const buttons = (el, label) => nodes(el).filter(n => n.type === "button" && n.props.children === label);
+function orders(state, actions) {
+  const draft = new OrderDraft(Views.for(state, power));
+  const [a,b] = ["Alalakh","Aleppo"].map(p => draft.view.tablets.findIndex(t => t.seals.includes(p)));
+  assert.deepEqual([a,b],[0,1]);
+  const [A,B] = draft.view.tablets.map(t=>t.copyId);
+  assert.deepEqual([A,B],["k40","k42"]);
+  let i = 0, submission, fields;
+  // Render-phase updates keep the real component's form state between callbacks.
+  function Driver() {
+    const [,refresh] = useReducer(n => n+1,0);
+    const panel = OrdersPanel({ draft, state, onChanged: refresh,
+      onSubmit: sleep => { submission = { ...draft.build(), stayAwake: !sleep }; } });
+    const examine = buttons(panel,"Have it examined");
+    const remove = buttons(panel,"Remove");
+    const inputs = nodes(panel).filter(n => n.type === "input" && n.props.min === "10");
+    fields = inputs.map(n=>n.props.value);
+    assert.equal(examine.length,2);
+    assert(examine.every(n => !n.props.disabled));
+    assert.equal(inputs.length,2);
+    assert.equal(remove.length,draft.other.length);
+    const step = actions[i++];
+    if (step === "A" || step === "B") examine[step==="A"?a:b].props.onClick();
+    else if (step === "-" || step === "+") remove[step==="-"?0:1].props.onClick();
+    else if (typeof step === "number") inputs[b].props.onChange({target:{value:String(step)}});
+    else buttons(panel,"Seal the orders for this season")[0].props.onClick();
+    return panel;
+  }
+  const page = html(Driver,{});
+  const rows = Array.from(page.matchAll(/<small>(authenticate tablet [^<]+)<\/small>/g), m=>m[1]);
+  assert.deepEqual(rows,draft.other.map(o => `authenticate tablet ${o.copy} (${o.spend} shekels)`));
+  assert.deepEqual(submission.orders.filter(o=>o.type==="authenticate"),draft.other);
+  const archive = page.split("Your archive")[1].split("Commission a forgery")[0];
+  assert(!archive.includes(A) && !archive.includes(B));
+  return { page, archive, submission, rows, fields, other: draft.other.map(o=>[o.copy,o.spend]) };
+}
+function open(seed, mode) {
+  const state = newGame(seed,newGameConfig({absent}));
+  const engine = new TurnEngine(state);
+  engine.beginTurn();
+  const t=state.treasuries.get(power);
+  if(mode) t.gold=40;
+  if(mode==="debased") t.lots.push(newGoldLot({ id:"g900", from:"Hatti", stated:40,
+    face:40,true:0,arrivedTurn:1 }));
+  return {state,engine,t};
+}
+const M = ["k40",40], M70 = ["k40",70], H70 = ["k42",70];
+const G = "The seals are genuine.", I = "The scribes cannot agree; the result is inconclusive.";
+const count = (s,str) => s.split(str).length-1;
+const payment = "Mitanni paid to authenticate a tablet.";
+const subject = "Examination of a tablet";
+const {state: initial} = open(55);
+const empty = orders(initial,[]);
+const single = orders(initial,["A"]);
+const twice = orders(initial,["A","A"]);
+assert.equal(empty.archive,single.archive);
+assert.equal(single.archive,twice.archive);
+assert.deepEqual(twice.fields,[40,40]);
+assert(twice.page.includes("Treasury 6 minas 50 shekels"));
+assert.equal(count(twice.page,"Remove</button>"),2);
+const tray = twice.page.split("other orders</h3>")[1].split("Private notes")[0];
+assert.equal(tray.replace(/<[^>]+>/g," ").trim().replace(/\s+/g," "),
+  twice.rows.map(r=>r+" Remove").join(" "));
+assert.deepEqual(orders(initial,["A","A","-"]).other,[M]);
+assert.deepEqual(orders(initial,["A",70,"A","-"]).other,[M70]);
+assert.deepEqual(orders(initial,["A",70,"A","+"]).other,[M]);
+assert.deepEqual(orders(initial,["A",70,"B","-"]).other,[H70]);
+assert.deepEqual(orders(initial,["A",70,"B","+"]).other,[M]);
+console.log("Draft and Remove passed.",twice.rows.join(" | "));
+
+function run(steps, expected, results, archive, mode="", seed=55) {
+  const {state,engine,t} = open(seed,mode);
+  const d = orders(state,steps);
+  assert.deepEqual(d.other,expected);
+  assert.deepEqual(d.fields,Array(2).fill(steps.filter(x=>typeof x==="number").at(-1)??40));
+  const v = new OrderValidator(state).validate(power,d.submission);
+  const accepted = v.accepted.filter(o=>o.type==="authenticate").length;
+  assert.equal(accepted,mode==="lean"?1:expected.length);
+  assert.equal(v.rejected.length,mode==="lean"?1:0);
+  const before = t.gold, ledger = Views.for(state,power).gold;
+  assert.equal(before, mode?40:410);
+  assert.equal(ledger, mode==="debased"?80:before);
+  engine.resolve(new Dict([[power,d.submission]]));
+  const after = t.gold;
+  const tasks = state.tasks.filter(t=>t.kind==="Authenticate");
+  const paid = expected.slice(0,results.length);
+  assert.equal(before-after,paid.reduce((sum,[,n])=>sum+n,0));
+  assert.deepEqual(tasks.map(t=>[t.id,t.copyId,t.spend,t.dueTurn]),
+    paid.map(([id,n],i)=>["q"+(i+1),id,n,2]));
+  assert(!inboxOf(state,power).some(n=>n.kind==="Authentication"));
+  const e = new TurnEngine(state);
+  e.beginTurn();
+  assert.equal(state.turn,2);
+  const notices = inboxOf(state,power);
+  const reports = notices.filter(n=>n.kind==="Authentication");
+  const rejections = notices.filter(n=>n.kind==="Rejected");
+  assert.deepEqual(reports.map(n=>n.body.split(" — ").at(-1)),results);
+  const view = Views.for(state,power);
+  assert.deepEqual(view.tablets.map(t=>t.authResult),archive);
+  const inbox = html(InboxPanel,{state,power});
+  const events = html(EventsPanel,{state,upTo:null,viewer:power});
+  const visible = orders(state,[]).archive;
+  const history = html(HistoryPanel,{state,of:{kind:"realm",id:power},viewer:power,record:false});
+  assert.equal(count(inbox,subject),results.length);
+  assert.equal(count(events,payment),results.length);
+  assert.equal(count(history,payment),Number(results.length>0));
+  assert.equal(count(visible,"examined:"),archive.filter(Boolean).length);
+  for(const r of [G,I]) assert.equal(count(visible,r),archive.filter(x=>x===r).length);
+  const cards = inbox.split(subject).slice(1).map(x=>x.split('</div>')[0]);
+  cards.forEach((card,i)=>{
+    const mark = paid[i][0];
+    assert(card.includes(mark==="k40"?"Mukish and Mitanni":"Halab and Mitanni"));
+    assert(card.includes(view.tablets.find(t=>t.copyId===mark).text));
+    assert(card.includes(results[i]));
+    assert(!/k40|k42|q1|q2|40 shekels|70 shekels/.test(card));
+  });
+  if (mode==="lean") assert(inbox.includes("orders listed before it left only 0 shekels"));
+  if (mode==="debased") {
+    assert(inbox.includes("tablet k40 was not examined"));
+    assert(inbox.includes("The treasury is short"));
+  }
+  assert.equal(rejections.length,mode?1:0);
+  console.log(seed,mode||"full",steps.join(" ")||"none","ledger",ledger,"accepted",accepted,
+    "gold",before,after,"reports",results.map(r=>r===G?"G":"I").join("")||"-",
+    "Events",count(events,payment),"History",count(history,payment));
+  if (!mode && seed===55 && steps.join("")==="AA") {
+    e.resolve(new Dict());
+    new TurnEngine(state).beginTurn();
+    function Earlier() {
+      const panel=InboxPanel({state,power});
+      const check=nodes(panel).find(n=>n.type==="input");
+      if (!check.props.checked) check.props.onChange({target:{checked:true}});
+      return panel;
+    }
+    assert.equal(state.turn,3);
+    assert.equal(count(html(InboxPanel,{state,power}),subject),0);
+    const earlier=html(Earlier,{});
+    assert.equal(count(earlier,subject),2);
+    assert(cards.every(c=>earlier.includes(c)));
+    assert.deepEqual(Views.for(state,power).tablets.map(t=>t.authResult),archive);
+  }
+  return cards;
+}
+run([],[],[],[null,null]);
+run(["A"],[M],[G],[G,null]);
+run(["A","A"],[M,M],[G,I],[I,null]);
+const cheapFirst=run(["A",70,"A"],[M,M70],[G,I],[I,null]);
+const dearFirst=run([70,"A",40,"A"],[M70,M],[G,I],[I,null]);
+assert.deepEqual(cheapFirst,dearFirst);
+run(["A",70,"B"],[M,H70],[G,I],[G,I]);
+run(["A","A"],[M,M],[G,G],[G,null],"",1);
+run(["A","A"],[M,M],[G],[G,null],"lean");
+run(["A","A"],[M,M],[G],[G,null],"debased");
+console.log("All assertions passed.");
