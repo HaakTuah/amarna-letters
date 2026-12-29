@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+import {createElement,useReducer} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import * as E from '@amarna/engine'
+import { OrderDraft } from './src/web/src/ui/order-draft.ts'
+registerHooks({load(url, ctx, next){
+  if (!url.endsWith('.tsx')) return next(url,ctx)
+  const source = ts.transpileModule(readFileSync(new URL(url),'utf8'), {
+    compilerOptions:{target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}
+  }).outputText
+  return {format:'module',shortCircuit:true,source}
+}})
+const {OrdersPanel} = await import('./src/web/src/components/OrdersPanel.tsx')
+const {CourtSection} = await import('./src/web/src/components/orders/CourtSection.tsx')
+const {EnvoysSection} = await import('./src/web/src/components/orders/EnvoysSection.tsx')
+const {TroopsSection} = await import('./src/web/src/components/orders/TroopsSection.tsx')
+
+// Walk the returned elements and feed their handlers one action per React render.
+const all = x => Array.isArray(x) ? x.flatMap(all) : x?.props ? [x,...all(x.props.children)] : []
+const words = x => Array.isArray(x) ? x.map(words).join('') : x?.props ? words(x.props.children) : String(x ?? '')
+const find = (x,type,f=()=>true) => all(x).find(n=>n.type===type && f(n))
+const button = (x,re) => find(x,'button',b=>re.test(words(b)))
+const change = (x,value) => {
+  assert(x && !x.props.disabled)
+  if(x.type==='select') assert(find(x,'option',o=>o.props.value===value && !o.props.disabled))
+  x.props.onChange({target:{value}})
+}
+const click = x => {
+  assert(x && !x.props.disabled)
+  x.props.onClick()
+}
+const me='Egypt', id='c1'
+const man = s => s.characters.find(x=>x.id===id)
+const view = s => E.Views.for(s,me)
+function draftFor(state,...steps){
+  const draft=new OrderDraft(view(state))
+  let step=0
+  function Walk(){
+    const [,onChanged]=useReducer(x=>x+1,0)
+    const panel=OrdersPanel({draft,state,onChanged,onSubmit(){}})
+    const part=t=>t(find(panel,t).props)
+    const court=part(CourtSection)
+    const row=find(court,'div',n=>n.key===id && button(n,/half now/))
+    const fee=find(row,'input')
+    const offer=button(row,/half now/)
+    const withhold=button(row,/Withhold/)
+    const cancel=button(find(part(TroopsSection),'div',n=>n.key==='paydone-'+id),/Cancel/)
+    const envoys=part(EnvoysSection)
+    const pick=value=>change(find(envoys,'select',n=>find(n,'option',o=>o.props.value===value)),value)
+    const actions={
+      stay:()=>change(find(court,'select',n=>find(n,'option',o=>o.props.value==='stay')),'stay'),
+      three:()=>change(find(court,'input',n=>n.props.max==='30'),'3'),
+      offer:()=>{
+        assert(find(court,'label',n=>words(n).includes('pay the rest')).props.children[0].props.checked)
+        click(offer)
+        assert.equal(draft.other.at(-1).payOnDone,true)
+      },
+      cancel:()=>click(cancel),
+      withhold:()=>click(withhold),
+      remove:()=>click(button(find(panel,'div',n=>n.props.className==='row' && words(n).startsWith('withhold')),/Remove/)),
+      envoy:()=>pick(id),
+      letter:()=>change(find(envoys,'textarea'),'Greetings.'),
+      send:()=>click(button(envoys,/Send this envoy/)),
+      pay:()=>click(button(find(court,'div',n=>n.key==='owed-'+id),/Pay it/))
+    }
+    if(step<steps.length){
+      const k=steps[step++]
+      if(typeof k==='number'){change(fee,String(k));return null}
+      actions[k]()
+    }
+    return null
+  }
+  renderToStaticMarkup(createElement(Walk))
+  assert.equal(step,steps.length)
+  return draft
+}
+const copy=s=>E.clone(E.GameStateSchema,s)
+const person=v=>[...v.court,...v.known].find(x=>x.id===id)
+function next(s,d=new OrderDraft(view(s))){
+  const c=man(s), before=c.earned.fees, gold=s.treasuries.get(me).gold
+  const e=new E.TurnEngine(s)
+  const r=e.resolve(new E.Dict([[me,d.build()]])).get(me)
+  assert.deepEqual(r.rejected,[])
+  const paid=c.earned.fees-before
+  assert.equal(gold-s.treasuries.get(me).gold,paid)
+  const turn=new E.TurnEngine(s)
+  turn.beginTurn()
+  for(const a of s.audiences){
+    assert.equal(s.turn,4)
+    turn.applyAudience(E.newAudienceRecord({audienceId:a.id, delivered:'Greetings.',
+      rounds:[E.newAudienceRound({host:E.newHostReply({speech:'Welcome.',end:true}),
+        envoy:E.newEnvoyReaction({speech:'Farewell.'})})]}))
+  }
+  return paid
+}
+function report(label,s){
+  const v=view(s),p=person(v),c=man(s)
+  console.log(label,s.turn,v.gold,v.feesDue,v.kept,v.broken,c.earned.fees,
+    p?.fee,p?.advance,p?.payOnDone,c.contract?.stay?.payOnDone,p?.owed)
+}
+const {describeOrder,dated}=await import('./src/web/src/ui/format.ts')
+const notices=s=>console.log(view(s).inbox.filter(x=>x.subject===id).map(x=>dated(x.body,me)))
+const standing=s=>[man(s).contract.payOnDone,man(s).contract.stay.payOnDone]
+const score=s=>[view(s).kept,view(s).broken,man(s).owed.getOrDefault(me,0)]
+const first=E.newGame(5,E.firstGameConfig())
+const start=new E.TurnEngine(first)
+start.beginTurn()
+console.log('case turn gold feesDue kept broken earned fee advance auto stayAuto owed')
+report('Open',first)
+assert.deepEqual([person(view(first)).askingPrice,view(first).trust],[24,80])
+const low=copy(first)
+const offer=draftFor(low,'stay','offer')
+assert.deepEqual([offer.other[0].fee,offer.other[0].advance],[120,60])
+assert.equal(next(low,offer),0)
+report('Refused',low)
+notices(low)
+assert.equal(next(first,draftFor(first,'stay','three',160,'offer')),80)
+report('Stay',first)
+assert.equal(person(view(first)).fee,214)
+
+const mission=['offer','envoy','letter','send']
+const combo=draftFor(first,'cancel',260,...mission)
+const removed=draftFor(first,'cancel',260,...mission,'remove')
+const later=draftFor(first,'cancel',260,...mission,'remove','withhold')
+const [stop,...rest]=combo.other
+assert.deepEqual(removed.other,rest)
+assert.deepEqual(later.other,[...rest,stop])
+console.log(combo.other.map(o=>describeOrder(o,combo.view)))
+const refused=copy(first)
+assert.equal(next(refused,draftFor(refused,'cancel',240,...mission)),0)
+report('Refusal',refused)
+notices(refused)
+const control=copy(first),last=copy(first)
+for(const [label,s,d] of [['Cancel',first,combo],['Last',last,later],['Remove',control,removed]]){
+  assert.equal(next(s,d),130)
+  report(label,s)
+  assert.deepEqual(standing(s),[s===control,s===control])
+  assert.equal(man(s).contract.stay.rest,134)
+}
+assert.deepEqual(man(first).contract,man(last).contract)
+console.log(dated(person(view(first)).term,me))
+notices(first)
+for(const [label,s] of [['Cancel',first],['Remove',control]]){
+  while(s.turn<6) next(s)
+  report(label,s)
+  notices(s)
+}
+assert.deepEqual(score(first),[0,0,264])
+assert.deepEqual(score(control),[2,0,0])
+assert.equal(view(first).gold-view(control).gold,264)
+const prompt=copy(first)
+assert.equal(next(prompt,draftFor(prompt,'pay')),264)
+report('Prompt',prompt)
+assert.deepEqual(score(prompt),[1,0,0])
+next(first)
+report('Wait',first)
+assert.deepEqual(score(first),[0,1,264])
+assert.equal(next(first,draftFor(first,'pay')),264)
+report('Late',first)
+assert.deepEqual(score(first),[0,1,0])
+// _Generated by [Codex](https://openai.com/codex/)_
