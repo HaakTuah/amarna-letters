@@ -36,6 +36,15 @@
 .side:has(.seal-bar) .panelbody { flex-basis: 8rem; }
 .panelbody [tabindex="-1"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; scroll-margin: .35rem; }
 
+/* The report, the order and its targets each need the width of the panel. */
+.orders .unitrow > .unit-report:first-child { flex-basis: 100%; }
+.unit-report .march { display: block; }
+
+/* Let a waiting line wrap beside the draft count where the panel still has room for orders. */
+@media (min-height: 650px) {
+    .seal-status:has(button) p { max-height: 6.5em; }
+}
+
 /* On short upright phones leave room below the map for the seal and the order it opens. */
 @media (orientation: portrait) and (max-height: 740px) {
     .game:has(.seal-bar) .mapcol { max-height: max(7rem, 100dvh - 29rem); }
