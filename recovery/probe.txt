@@ -1,0 +1,208 @@
+// #1079 R420/R421. A held season owes exactly its unplayed time and one played message.
+import { deepStrictEqual as eq, ok, throws } from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === './worker.ts?worker&url') return next("data:text/javascript,export default './worker.ts'", ctx);
+    if (spec === "@anthropic-ai/sdk") return next("data:text/javascript,export default class {constructor(){throw Error('offline')}}", ctx);
+    if (/^@amarna\/(engine|game|llm)$/.test(spec)) return next(new URL('./src/'+spec.split('/')[1]+'/src/index.ts',import.meta.url).href,ctx);
+    return next(spec,ctx);
+  }
+});
+globalThis.window = globalThis;
+globalThis.Worker = class { constructor(url) { URL.revokeObjectURL(url); } postMessage(m) { this.sent(m); } };
+const {Session} = await import("./src/web/src/session/client.ts");
+const {SessionCore} = await import("./src/web/src/session/core.ts");
+
+// One task at a time. Moving to a deadline does not itself dispatch a callback.
+function setup(fault = '') {
+  let now = 0, serial = 0, draws = 0;
+  const timers = new Map(), messages = [], updates = [];
+  const due = () => [...timers.values()].map(t => t.at).sort((a,b) => a-b);
+  const move = t => { ok(t >= now && !(t > due()[0])); now = t; };
+  const fire = (late=0) => {
+    const [id, t] = [...timers].sort((a,b) => a[1].at-b[1].at)[0];
+    eq(now, t.at);
+    timers.delete(id);
+    now += late;
+    t.fn();
+  };
+  globalThis.performance = { now: () => now, mark() {}, measure() {} };
+  globalThis.setTimeout = (fn, ms) => {
+    const shift = ms > 0 && now === 900 ? (fault === 'early' ? -1 : fault === 'late' ? 1 : 0) : 0;
+    timers.set(++serial, {at: now + (fault === 'truncate' ? Math.trunc(ms) : ms + shift), fn});
+    return serial;
+  };
+  globalThis.clearTimeout = id => {
+    if (fault !== 'keep' || id === 0) timers.delete(id);
+  };
+  const s = new Session();
+  const core = new SessionCore(data => {
+    updates.push([data.frames.length,data.live.auto]);
+    data.live.hasRunner = true; // No game or real runner.
+    s.worker.onmessage({data});
+  });
+  const gate = core.page;
+  core.generation = 7;
+  s.worker.sent = m => {
+    if (m.type === "played") void core.handle(m);
+    messages.push(m);
+  };
+  // Only frame fields accessed by fromWire/shareUnchanged. No map or game.
+  s.playOf = () => ({timeline: {total: 500}});
+  const update = (index, busy=true) => {
+    core.resetPending = index === 0;
+    core.busy = busy;
+    core.auto = true;
+    core.frames.push({index, people:new Map(), knownOwner:new Map(), knownWalls:new Map(), sight:new Map()});
+    core.notifySoon();
+    fire();
+  };
+  update(0);
+  fire();
+  update(1);
+  eq(due(), [0,500]);
+  fire();
+  eq(messages, [played(0)]);
+  messages.length = 0;
+  s.subscribe(() => ++draws);
+  const tell = s.tellPlayed.bind(s);
+  if (fault === 'lose') s.tellPlayed = () => {};
+  if (fault === 'twice') s.tellPlayed = i => { tell(i); tell(i); };
+  return {s, core, updates, gate, update, move, fire, due, messages, draws: () => draws};
+}
+const played = index => ({type:"played",generation:7,index});
+const auto = on => ({type:"auto",on});
+
+function holds(fault) {
+  const {s,gate,move,fire,due,messages,draws} = setup(fault);
+  eq([s.autoPlaying,s.canPlay], [true,false]);
+  move(125);
+  s.setAuto(false);
+  eq(due(), [], 'cancel the live timer');
+  eq([s.heldAt,s.playoutHeld,s.autoPlaying,s.canPlay], [125,true,false,true]);
+  move(800);
+  s.setAuto(false);
+  eq([s.heldAt,s.playout.index,draws()], [125,1,1]);
+  move(900);
+  s.setAuto(true);
+  eq([s.playout.began,due(),s.playoutHeld], [775,[1275],false], "exact deadline");
+  move(1000);
+  s.setAuto(false);
+  eq([s.heldAt,due()], [1000,[]]);
+  move(1450);
+  s.setAuto(true);
+  eq([s.playout.began,due(),draws()], [1225,[1725],4]);
+  move(1724);
+  eq([s.playout.index,gate.ready(3,true)], [1,false]);
+  move(1725);
+  const commands = [false,false,true,false,true].map(auto);
+  eq(messages, commands);
+  eq(s.playout.index,1);
+  fire();
+  eq(messages, [...commands,played(1)], 'exactly one played');
+  eq([s.playout,gate.ready(3,true),draws(),due()], [null,true,4,[1725]]);
+  fire();
+  move(5000);
+  eq([draws(),due(),messages], [5,[],[...commands,played(1)]]);
+}
+
+function single(late, ahead, space=false) {
+  const {s,core,updates,move,fire,due,update,messages,gate} = setup();
+  move(125);
+  if (ahead) {
+    eq(gate.ready(2,true), true);
+    update(2,false);
+    fire();
+  }
+  s.setAuto(false);
+  const stopped = () => { core.setAuto(messages[0].on); fire(); };
+  if (!late) stopped();
+  move(900);
+  s.stepForward();
+  eq([s.playoutHeld,s.playout.began,due(),messages], [false,775,[1275],[auto(false)]]);
+  eq(s.autoPlaying,late);
+  if (late) stopped();
+  eq([s.autoPlaying,core.auto],[false,false]);
+  if (ahead) eq(updates.slice(-2),[[1,true],[0,false]]);
+  move(1274);
+  eq([messages,s.frames.length,gate.ready(3,true)], [[auto(false)],2,false]);
+  move(1275);
+  fire();
+  fire();
+  eq(messages,[auto(false),played(1)]);
+  if (ahead) {
+    eq([s.playout.index,s.autoPlaying,core.auto,due()], [2,true,false,[1775]]);
+    if (space) {
+      // Live branch of Play.tsx's Space handler, latest, writable and not ended.
+      eq([s.replaying,s.historyTurn,s.live.readOnly,s.live.ended], [false,null,false,false]);
+      if (s.autoPlaying) s.setAuto(false);
+      else if (s.canPlay) s.setAuto(true);
+      eq([messages.at(-1),s.playoutHeld,due()], [auto(false),true,[]]);
+      core.setAuto(messages.at(-1).on);
+      eq(updates.length,4); // Already off. No corrective update.
+      s.stepForward();
+    }
+    move(1775);
+    fire();
+    fire();
+  }
+  move(5000);
+  eq([s.autoPlaying,s.playout,due()], [false,null,[]]);
+  eq(messages,[auto(false),played(1),...(space ? [auto(false)] : []),...(ahead ? [played(2)] : [])]);
+}
+
+function redraw() {
+  const {s,draws,due,fire} = setup();
+  s.notifySoon();
+  s.notifySoon();
+  eq([draws(),due()],[0,[0,500]]);
+  fire();
+  eq(draws(),1);
+  s.notifySoon();
+  s.notify();
+  eq([draws(),due()],[2,[500]]);
+  s.setAuto(false);
+  eq([draws(),due()],[3,[]]);
+}
+
+function lateCallback() {
+  const {s,move,fire,due,messages,draws} = setup();
+  move(500);
+  eq([messages,s.playout.index],[[],1]);
+  fire(17);
+  eq([messages,s.playout,due(),draws()],[[played(1)],null,[517],0]);
+  fire();
+  eq([draws(),due()],[1,[]]);
+}
+
+function fractional(mode) {
+  const {s,move,fire,due,messages} = setup(mode);
+  move(125.25);
+  s.setAuto(false);
+  move(900);
+  s.setAuto(true);
+  eq(s.playout.began + 500,1274.75);
+  eq(due(),mode === 'truncate' ? [1274] : [1274.75]);
+  move(due()[0]);
+  fire();
+  eq(messages,[auto(false),auto(true),played(1)]);
+  fire();
+  eq(due(),[]);
+}
+
+holds();
+single(false,false);
+redraw();
+lateCallback();
+fractional('');
+console.log('PASS repeated holds, step, redraw, late callback, fractional deadline');
+throws(() => holds('keep'), /cancel the live timer/);
+for (const f of ['early','late']) throws(() => holds(f), /exact deadline/);
+for (const f of ['lose','twice']) throws(() => holds(f), /exactly one played/);
+console.log('DETECTED retained timer, +/-1 ms, missing and duplicate played');
+single(true,false);
+single(false,true);
+single(false,true,true);
+fractional('truncate');
+console.log('OBSERVED stale Auto on late reply or queued frame, second off on Space, early ack with truncated delay');
