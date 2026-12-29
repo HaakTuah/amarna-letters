@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { Dict, MindReplySchema, Rng, TurnEngine, check, inboxOf, newCharacter,
+  newFact, newGameState, newId, newJourney, newSpyReport, newTreasury } from "@amarna/engine";
+import { characterView } from "./src/engine/src/rules/people-views.ts";
+import { Everything, GameLog, GameRunner, ReplayExhaustedError, exportJsonl } from "@amarna/game";
+import { AnthropicProvider, ApiStatusError, BridgeExchange, CharacterActor, LlmCharacterMind,
+  LlmNarrator, LocalAgentCharactersLabel, LocalBridge, ModelClient, PriceTable,
+  SimulatedApi, requestText } from "@amarna/llm";
+import { TestClock } from "./src/game/test/stand-in-service.ts";
+
+assert.equal(process.version, "v24.22.3");
+globalThis.fetch = () => assert.fail("offline only");
+const eq = assert.deepStrictEqual;
+const ship = "A ship has come.";
+const born = "Born in Nippur.";
+const stem = "t1_spy_c5_1";
+const keys = ["t3/spy/c5/r9/file/" + stem, "t3/check/c1/r10/Egypt", "t3/check/c1/r11/Hatti"];
+const ids = ["t3/mind/r9", "t3/mind/r10", "t3/mind/r11"];
+const courts = ["Egypt", "Hatti"];
+const firstSeed = expose => {
+  for (let seed = 0; seed < 1000; seed++)
+    if (Rng.for(seed, 3, "check-name", "q2").chance(10/150) === expose) return seed;
+  assert.fail("seed");
+};
+const miss = firstSeed(false), hit = firstSeed(true);
+
+function pending({ seed, origin }) {
+  const c = newCharacter({ id: "c1", name: "Karu", origin: "Nippur", met: ["Egypt"],
+    status: "Free", at: null, duty: "Travelling" });
+  const spy = newCharacter({ id: "c5", name: "Apu", employer: "Egypt", status: "Employed", duty: "Travelling" });
+  const s = newGameState({ seed, turn: 2, characters: [c, spy] });
+  if (origin) c.facts.push(newFact({ id: newId(s, "f"), text: born, secrecy: "Public", tag: "origin" }));
+  for (const p of courts) s.treasuries.set(p, newTreasury({ gold: 10 }));
+  const e = new TurnEngine(s);
+  e.travellerArrives(newJourney({ id: newId(s, "j"), kind: "Travel", characterId: c.id, from: "Egypt",
+    to: "Hatti", asName: "Amenmose", departTurn: 1, arriveTurn: 2 }));
+  e.resolveCourt(courts.map(p => [p, check(c.id, 10)]));
+  e.impostors();
+  eq(c.met, ["Egypt"]);
+  eq(c.declared.map(d => [d.court, d.name, d.exposed]), [["Hatti", "Amenmose", null]]);
+  eq(s.tasks.map(t => [t.id, t.requester, t.dueTurn]), [["q1", "Egypt", 3], ["q2", "Hatti", 3]]);
+  eq(courts.map(p => s.treasuries.get(p).gold), [0, 0]);
+  s.idCounters.set("r", 8);
+  s.turn = 3;
+  const report = newSpyReport({ spyId: spy.id, court: "Hatti", observations: [ship], observedTurn: 1 });
+  s.journeys.push(newJourney({ id: newId(s, "j"), kind: "SpyReport", from: "Hatti", to: "Egypt",
+    departTurn: 1, arriveTurn: 3, characterId: spy.id, report }));
+  const engine = new TurnEngine(s);
+  engine.arrivals();
+  engine.tasksDue();
+  eq(engine.mindRequests.map(r => [r.id, r.task, r.characterId, r.court, r.taskId]), [
+    ["r9", "SpyReport", "c5", "Egypt", null], ["r10", "CheckReport", "c1", "Egypt", "q1"],
+    ["r11", "CheckReport", "c1", "Hatti", "q2"]]);
+  eq(c.declared[0].exposed, seed === hit ? 3 : null);
+  const views = courts.map(p => {
+    const { name, origin, knownFacts } = characterView(s, c, p);
+    return {name, origin, knownFacts};
+  });
+  return { s, engine, views, findings: engine.mindRequests.slice(1).map(r => r.facts) };
+}
+
+const subject = text => text.match(/paid for inquiries into ([^.]+)\./)[1];
+const json = report => JSON.stringify({report});
+// Two stand-ins feed one log. Neither transport contacts a service.
+async function live(options) {
+  const {s, engine, views, findings} = pending(options);
+  const log = new GameLog();
+  const add = call => log.addCall(call);
+  const bridge = new LocalBridge("", 0);
+  const asked = [];
+  bridge.askOnce = async (seat, spec, file, error, _signal, actor) => {
+    const text = requestText(spec, "/agents/" + seat + "/" + file + ".reply.json", error, actor);
+    assert(text.includes(ship) && text.includes(file + ".reply.json"));
+    asked.push(file);
+    return [error ? json(ship) : "?", text.length];
+  };
+  const exchange = new BridgeExchange(bridge, "c5", add, CharacterActor);
+  const mind = new LlmCharacterMind(c => c.id === "c5" ? exchange : null, "local", LocalAgentCharactersLabel);
+  mind.shadow = x => log.addShadow(x);
+  const api = new SimulatedApi();
+  const send = api.send.bind(api);
+  const prompts = { Egypt: [], Hatti: [] };
+  api.send = async body => {
+    const text = body.messages[0].content;
+    const court = text.match(/^The court of (Egypt|Hatti) paid/)[1];
+    const n = prompts[court].push(text);
+    if (court === "Egypt" && n === 1) throw new ApiStatusError("overloaded", 529, 30000);
+    return send(body);
+  };
+  api.override = body => {
+    const text = body.messages[0].content;
+    if (text.startsWith("The court of Egypt "))
+      return prompts.Egypt.length === 2 ? "?" : json("Egypt heard of " + subject(text) + ".");
+    const name = subject(text).split(" of ")[0];
+    return json(options.mode === "neutral" ? "Nothing of note." :
+      options.mode === "upper" ? name.toUpperCase() : name);
+  };
+  const narrator = new LlmNarrator(new ModelClient(new AnthropicProvider(api), add, new PriceTable(), new TestClock()));
+  const runner = new GameRunner(s, new Dict(), mind, narrator, {log});
+  await runner.fulfil(engine, 3);
+  eq(runner.errors, []);
+  eq(asked, [stem, stem + ".retry"]);
+  return { s, log, views, findings, prompts, narrator };
+}
+
+function decisions(log) {
+  eq(log.decisions.length, 3);
+  return ids.map(id => [log.tryGet(id, MindReplySchema), log.authorOf(id)]);
+}
+const inboxes = s => courts.map(p => inboxOf(s, p));
+async function replay(options, saved) {
+  let invoked = 0;
+  function refuse() { invoked++; assert.fail("strict replay asked for a reply"); }
+  const {s, engine} = pending(options);
+  const runner = new GameRunner(s, new Dict(), {label:"unused", write:refuse},
+    {label:"unused", checkReport:refuse}, {replay:saved, strictReplay:true});
+  try { await runner.fulfil(engine, 3); }
+  finally { eq(invoked, 0); }
+  eq(runner.log.calls, []);
+  eq(decisions(runner.log), decisions(saved));
+  return inboxes(s);
+}
+
+// Keep checking the other controls after a disclosure.
+const violations = [];
+async function probe(options) {
+  const { seed, mode, origin } = options;
+  const {s, log, views, findings, prompts, narrator} = await live(options);
+  const exposed = seed === hit;
+  const publicFacts = origin ? [born] : [];
+  eq(views[0], {name:"Karu", origin:"Nippur", knownFacts:publicFacts});
+  eq(views[1], exposed
+    ? {name:"Karu", origin:"Nippur", knownFacts:["Posed as Amenmose at the court of Hatti."]}
+    : {name:"Amenmose", origin:"", knownFacts:[]});
+  eq(findings, [publicFacts, publicFacts]);
+
+  eq([prompts.Egypt.length, prompts.Hatti.length], [3, 1]);
+  eq(log.calls.length, 5);
+  const rows = keys.map(key => log.calls.filter(c => c.key === key));
+  eq(rows.map(group => group.map(c => c.attempt)), [[1], [1, 1, 2], [1]]);
+  const [spy, egypt, hatti] = rows;
+  eq(egypt[0].error, "overloaded (529)");
+  assert.match(egypt[1].error, /^did not fit/);
+  eq(egypt[1].output, "?");
+  eq(egypt[0].prompt, egypt[1].prompt);
+  for (const [i, p] of courts.entries()) {
+    rows[i+1].forEach((row, j) => {
+      assert(prompts[p][j].startsWith(row.prompt));
+      eq(row.role, "narrator:check");
+      eq(row.prompt.includes(born), !!origin);
+    });
+  }
+  eq(spy[0].role, "spy:c5");
+  eq(subject(egypt[2].prompt), "Karu of Nippur");
+  if (exposed) eq(subject(hatti[0].prompt), "Karu of Nippur");
+  const replies = decisions(log);
+  rows.forEach((group, i) => {
+    const final = group.at(-1);
+    eq(final.error, null);
+    const [reply, author] = replies[i];
+    eq(reply.text, JSON.parse(final.output).report);
+    eq([author.kind, author.name], i ? ["model", narrator.label] : ["file", LocalAgentCharactersLabel]);
+  });
+  eq(inboxOf(s, "Hatti").some(n => n.title === "An impostor exposed"), exposed);
+  const reports = inboxes(s).map(items => items.filter(n => ["SpyReport", "CheckResult"].includes(n.kind)));
+  eq(reports.map(items => items.map(n => [n.turn, n.lag, n.kind, n.subject])), [
+    [[3, 0, "SpyReport", "c5"], [3, 0, "CheckResult", "c1"]], [[3, 0, "CheckResult", "c1"]]]);
+  const notice = reports[1][0];
+  eq(reports[0].map(n => n.body), [ship, "Egypt heard of Karu of Nippur."]);
+  eq(reports[0][1].title, "Inquiries into Karu");
+  eq(notice.title, "Inquiries into " + views[1].name);
+  const raw = replies[2][0].text;
+  if (mode === "neutral") eq(raw, "Nothing of note.");
+  if (mode === "upper") eq(raw, subject(prompts.Hatti[0]).split(" of ")[0].toUpperCase());
+  if (mode === "neutral" || exposed) eq(notice.body, raw);
+  if (mode === "exact") eq(notice.body, views[1].name);
+
+  for (const [text, count] of [[log.toJsonl(), 5], [exportJsonl(log), 5],
+      [exportJsonl(log, {...Everything, calls:false}), 0]]) {
+    const saved = GameLog.fromJsonl(text);
+    eq(saved.calls.length, count);
+    if (count) eq(saved.calls, log.calls);
+    eq(decisions(saved), replies);
+    eq(await replay(options, saved), inboxes(s));
+  }
+  // Drop Hatti only. Replay must not reuse Egypt’s answer for the same traveller.
+  const short = new GameLog();
+  short.header = log.header;
+  for (const i of [0, 1]) short.record(ids[i], MindReplySchema, ...replies[i]);
+  await assert.rejects(replay(options, short), e => e instanceof ReplayExhaustedError && e.key === ids[2]);
+
+  const tag = [seed, mode, origin ? "public" : "none"].join("/");
+  console.log(tag, views[1].name, findings[1], subject(prompts.Hatti[0]), raw, notice.body);
+  if (!exposed) {
+    for (const [channel, text] of [["prompt", prompts.Hatti[0]], ["body", notice.body]]) {
+      if (/\bKaru\b/i.test(text)) violations.push(tag + " " + channel + " name");
+      if (!origin && /\bNippur\b/i.test(text)) violations.push(tag + " " + channel + " origin");
+    }
+  }
+}
+for (const mode of ["neutral", "exact", "upper"]) await probe({seed:miss, mode});
+for (const mode of ["exact", "upper"]) await probe({seed:hit, mode});
+await probe({seed:miss, mode:"upper", origin:true});
+console.log("Calls, authors, exports and strict replay matched.");
+if (violations.length) {
+  console.error("Undisclosed:", violations.join(", "));
+  process.exitCode = 1;
+}
