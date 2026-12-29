@@ -416,6 +416,8 @@ export function Play() {
     s.playOn(Number(answer));
   };
   const localAgents = choicesOf(live.settings).usesLocalAgents;
+  // The scroll position belongs to the visible tab and its question or subject. A later jump to a named row still wins.
+  const content = panel();
 
   return (
     <div className={`game${sheet ? " sheet" : ""} tab-${tab}`}>
@@ -746,9 +748,7 @@ export function Play() {
           {(s.godView || !s.hasHumans) && <FallbackNotice live={live} />}
         </div>
         {pendingOrders !== null && tab !== "audience" && <SeasonBrief view={pendingOrders.view} onLine={briefLine} />}
-        <div className="panelbody">
-          {panel()}
-        </div>
+        <div className="panelbody" key={`${tab}:${content.key}`}>{content}</div>
       </aside>
 
       <footer className="timebar">
@@ -866,7 +866,7 @@ export function Play() {
       case "people":
         return <PeoplePanel state={displayed} viewer={viewer} onPerson={follow} onHistory={showHistory} />;
       case "follow":
-        return <FollowPanel record={lifeRecord()} viewer={viewer} onProvince={clicked} onClose={stopFollowing} onTrack={tracking ? null : () => setTracking(true)} />;
+        return <FollowPanel key={followId} record={lifeRecord()} viewer={viewer} onProvince={clicked} onClose={stopFollowing} onTrack={tracking ? null : () => setTracking(true)} />;
       case "provinces":
         return <ProvinceList scene={scene} selected={useDraft ? draft!.selected : selectedProvince} onProvince={fromList} />;
       case "standings":
@@ -902,7 +902,7 @@ export function Play() {
       case "search":
         return <SearchPanel state={displayed} viewer={viewer} record={viewer === null || state.ended} scene={scene} onHistory={showHistory} onProvince={fromList} onPerson={follow} />;
       case "history":
-        return <HistoryPanel state={displayed} of={ledger!} viewer={viewer} record={viewer === null || state.ended} onProvince={fromList} onHistory={showHistory} onClose={() => setLedger(null)} />;
+        return <HistoryPanel key={`${ledger!.kind}:${ledger!.id}`} state={displayed} of={ledger!} viewer={viewer} record={viewer === null || state.ended} onProvince={fromList} onHistory={showHistory} onClose={() => setLedger(null)} />;
       case "events":
         return <EventsPanel state={state} upTo={s.historyTurn} viewer={viewer} />;
       default:

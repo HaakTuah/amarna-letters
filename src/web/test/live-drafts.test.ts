@@ -464,3 +464,53 @@ test.each([1, 2])("Clearing convoy field %i leaves the fleet holding", (blank) =
   expect(draft.arrows()).toEqual([]);
   expect(draft.build().orders).toEqual([hold(at)]);
 });
+
+// The DOM element that owns the scroll offset is the panel body, outside the editor. React reuses it for the same key.
+function scrollBody(open?: string) {
+  const tree = visit(() => {
+    const page = Play();
+    if (open !== undefined) {
+      const button = elements(page).find((e) => e.type === "button" && (e.props as { children: string }).children === open);
+      open = undefined;
+      (button!.props as { onClick: () => void }).onClick();
+    }
+    return page;
+  });
+  const body = tree.find((e) => e.type === "div" && (e.props as { className: string }).className === "panelbody");
+  if (!body) throw new Error("Expected the scrollable panel");
+  return body.key;
+}
+
+test("New visitors, rounds and seats get fresh scroll containers. Edits and repeated updates keep the reader's place", () => {
+  const seal = orders("Hatti");
+  update([seal]);
+  const original = scrollBody();
+  editor().props.draft.click("hattusa");
+  update([seal]);
+  expect(scrollBody()).toBe(original);
+
+  const visitor = audience("Hatti");
+  update([visitor]);
+  const first = scrollBody();
+  expect.soft(first).not.toBe(original);
+  change(fields(reply(), "textarea")[0], "cedar");
+  update([visitor]);
+  expect(scrollBody()).toBe(first);
+
+  update([audience("Hatti", 2, 4)]);
+  const second = scrollBody();
+  expect.soft(second).not.toBe(first);
+  update([audience("Hatti", 1, 5), audience("Arwad", 1, 6)]);
+  const next = scrollBody();
+  expect.soft(next).not.toBe(second);
+  s.setViewAs("Arwad");
+  expect(scrollBody()).not.toBe(next);
+});
+
+test("The season and inbox start at their own headings even when no decision is open", () => {
+  update([]);
+  const season = scrollBody();
+  const inbox = scrollBody("Inbox");
+  expect(inbox).not.toBe(season);
+  expect(scrollBody("Inbox")).toBe(inbox);
+});
