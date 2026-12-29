@@ -191,7 +191,7 @@ export function CourtSection({ c }: { c: OrdersContext }) {
             ))}
         </div>
       )}
-      <div className="row" style={{ marginTop: ".4rem", flexWrap: "wrap" }}>
+      <div id="orders-hire" className="row" style={{ marginTop: ".4rem", flexWrap: "wrap" }}>
         <label>
           A job offered:{" "}
           <select value={f.errandWhat} onChange={(e) => set({ errandWhat: e.target.value as "envoy" | "spy" | "stay" | "ride" })}>

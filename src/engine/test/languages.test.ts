@@ -1,8 +1,9 @@
-import { describe, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   AllPowers,
   AtOnce,
   Dict,
+  SealRecord,
   Styles,
   TurnEngine,
   UnheardTitle,
@@ -135,6 +136,36 @@ describe("LanguagesTests", () => {
     const kept = Math.round((40 * (90 - 50)) / 250);
     Assert.equal(gold + 40 - kept, s.treasuries.get("Hatti").gold);
     Assert.equal(40 - kept, s.unheard[0].presented);
+  });
+
+  test.each(["leaves", "is heard"])("the seal drops the unheard envoy when he %s", result => {
+    const s = smallWorld(newGame(1), "Hatti", "Egypt", "Mitanni");
+    hittiteOnly(s);
+    const memory = new SealRecord();
+    const visits = () => memory.read(Views.for(s, "Hatti")).filter(l => l.kind === "Unheard");
+    expect(visits()).toEqual([]);
+    memory.seal();
+    s.turn++;
+    const c = envoyAtHatti(s, [["Egyptian", 100]]);
+    c.traits.loyalty = result === "leaves" ? 10 : 90;
+    const e = new TurnEngine(s);
+    e.settleSpeech();
+    expect(s.audiences).toEqual([]);
+    const v = Views.for(s, "Hatti");
+    expect(v.unheardHere).toEqual([c.id]);
+    expect(v.inbox).toContainEqual(expect.objectContaining({ title: UnheardTitle, turn: s.turn, subject: c.id }));
+    const name = v.known.find(x => x.id === c.id)!.name;
+    const rows = visits();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].text).toContain(name);
+    expect(rows[0].text).toMatch(/This season.*interpreter/);
+    expect(rows[0].text).not.toMatch(/answer/i);
+    s.turn++;
+    if (result === "is heard") person(s, "Hatti", [["Hittite", 100], ["Egyptian", 100]], "Hatti");
+    e.settleSpeech();
+    expect(s.audiences).toHaveLength(result === "leaves" ? 0 : 1);
+    expect(s.unheard).toEqual([]);
+    expect(visits()).toEqual([]);
   });
 
   test("A bridger who bends the words leaves no trace the host sees unless someone there noticed", () => {

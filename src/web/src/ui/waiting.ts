@@ -15,6 +15,7 @@ export function arrivalId(kind: WaitLine["kind"], index: number): string {
 export function destination(line: WaitLine): Destination {
   const { kind, index, at } = line;
   const tab = kind === "News" ? "inbox" : kind === "Audience" ? "audience" : "orders";
+  if (kind === "Unheard") return { tab, at, section: "orders-hire" };
   return { tab, at, section: kind === "Threat" ? "orders-troops" : arrivalId(kind, index) };
 }
 

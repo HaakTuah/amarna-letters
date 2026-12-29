@@ -5,6 +5,7 @@ import { unitOf } from "../model/order-reading.ts";
 import { asSeenBy, powerNameFor } from "../model/power.ts";
 import type { InboxItem } from "../model/records.ts";
 import type { SeatView, UnitView, WaitLine } from "../model/views.ts";
+import { UnheardTitle } from "../turn/languages.ts";
 import { conditionsMet } from "./conditions.ts";
 import { shortDate } from "./calendar.ts";
 
@@ -133,6 +134,28 @@ function units(r: Reading, v: SeatView): void {
   });
 }
 
+export function unheardName(v: SeatView, id: string): string | null {
+  return v.known.find(c => c.id === id)?.name || v.court.find(c => c.id === id)?.name || null;
+}
+
+/** Date the news by delivery. Presence alone cannot tell the ruler when someone came or start another wait. */
+function unheard(r: Reading, v: SeatView, previous: number): void {
+  if (v.unheardHere.length === 0) return;
+  const arrivals = new Map<string, number>();
+  for (const i of [...v.whileAsleep, ...v.inbox]) {
+    if (i.kind !== "Notice" || i.title !== UnheardTitle || i.subject === null) continue;
+    if (i.turn > Math.max(previous, v.lastCalled) && i.turn <= v.turn) arrivals.set(i.subject, i.turn);
+  }
+  v.unheardHere.forEach((id, index) => {
+    const key = `unheard|${id}`;
+    if (r.seen.has(key)) return;
+    const who = unheardName(v, id);
+    const envoy = who === null ? "the envoy" : `the envoy ${who}`;
+    const text = `Nobody understands ${envoy}. Look for an interpreter to stay at court.`;
+    record(r, key, { kind: "Unheard", index, at: v.courtAt || null, text }, v, arrivals.has(id), arrivals.get(id));
+  });
+}
+
 function court(r: Reading, v: SeatView): void {
   const changed = (key: string, row: WaitLine, also = false) =>
     record(r, key, row, v, also || (r.before !== undefined && !r.before.has(key)));
@@ -193,6 +216,7 @@ export class SealRecord {
     const r: Reading = { before: this.before, seen: new Set(), pending: this.pending, rows: [] };
     if (v.heldAt === null) {
       threats(r, v);
+      unheard(r, v, this.turn);
       court(r, v);
       units(r, v);
       this.before = r.seen;

@@ -43,6 +43,10 @@ A ruler can now seal from any panel while orders are open. Next visits the new b
   for that unit overrides even this continuation and erases its progress. The test exercises both outcomes.
   The web draft submits Hold by default and has no control to create a schedule. A continued game keeps its
   original seats. The rules for composing and carrying out orders are unchanged.
+- Hatti received word of an Egyptian envoy whom nobody understood, yet the seal counted nothing. The notice
+  now dates one stop while the envoy still waits. Next opens the job offers, where the ruler might find an
+  interpreter. In one test the visitor went home and in another a servant carried his words. Both cleared
+  the stop. Only an actual audience can ask for an answer.
 - The ruler keeps a delivered letter until sealing, even when a stand-in answers or the sleep digest has dropped
   it. The inbox and the model receive the earlier report once, with its delivery date.
 - The brief and seal use the ruler's own names even when another court is reading the map. In a test where
