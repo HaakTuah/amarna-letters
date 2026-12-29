@@ -1,0 +1,125 @@
+import { chromium } from 'playwright'
+import { resolve, sep } from 'node:path'
+import assert from 'node:assert/strict'
+const dist=resolve(process.argv[2]??'src/web/dist'), origin='https://offline.invalid'
+const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND','--mute-audio','--disable-background-networking']})
+let faults=0
+async function play(mode,conflict=false) {
+  const page=await browser.newPage({serviceWorkers:'block', viewport:{width:1440,height:960}})
+  page.setDefaultTimeout(45000)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  page.on('pageerror',()=>faults++)
+  await page.context().routeWebSocket('**/*', ws=>{faults++; return ws.close()})
+  await page.context().route('**/*', route=>{
+    const req=route.request(), u=new URL(req.url())
+    const path=resolve(dist,'.'+(u.pathname==='/'?'/index.html':u.pathname))
+    if(u.origin!==origin || !path.startsWith(dist+sep) || req.method()!=='GET'){
+      faults++
+      return route.abort()
+    }
+    if(req.resourceType()==='media' || /\/audio\/|\.(mp3|ogg|wav|m4a|webm|mp4)$/i.test(path)) return route.abort()
+    return route.fulfill({path}).catch(()=>{faults++;return route.abort()})
+  })
+  await page.goto(origin)
+  await page.getByRole('radio',{name:/^The first game/}).click()
+  await page.getByRole('radio',{name:/^Free/}).click()
+  await page.getByLabel('Your seat').selectOption('Ugarit')
+  await page.getByText('Customize the table',{exact:true}).click()
+  await page.getByLabel('Seed',{exact:true}).fill('7')
+  await button('Begin the age').click()
+  const units=page.locator('#orders-troops .unitrow')
+  const fleet=units.filter({hasText:'Fleet Ugarit'})
+  async function reachOrders(){
+    for(let i=0;i<15;i++){
+      const answer=button('Answer')
+      await units.first().or(answer).first().waitFor()
+      if(await units.first().isVisible())return
+      const old=await answer.elementHandle()
+      await answer.click()
+      await old.waitForElementState('hidden')
+    }
+    throw Error('No orders')
+  }
+  await reachOrders()
+  assert.equal(await fleet.locator('select').first().inputValue(),'hold')
+  const [worker]=page.workers()
+  // Record only this seat's order list at the receiving end. No messages are replaced.
+  await worker.evaluate(()=>{
+    self.received=[]
+    self.addEventListener('message',({data})=>{
+      if(data.type==='orders') self.received.push([data.power, JSON.parse(data.json).orders])
+    })
+  })
+  const row=page.locator('#orders-treasury .row').filter({has:page.locator('option[value=shipDeliver]')})
+  const fields=row.locator('select')
+  await fields.nth(0).selectOption(mode)
+  await fields.nth(1).selectOption('ugarit')
+  await fields.nth(2).selectOption('arwad')
+  await row.getByPlaceholder('measures').fill('10')
+  console.log(await row.locator('option:checked').allTextContents())
+  await row.getByRole('button',{name:'Add'}).click()
+  if(conflict){
+    // Synthetic conflicting order only. A gift can actually transfer the fleet.
+    const gift=page.locator('#orders-treasury .row').filter({hasText:'Give troops'})
+    await gift.locator('select').nth(0).selectOption('ugaritwaters')
+    await gift.locator('select').nth(1).selectOption('Arwad')
+    await gift.getByRole('button',{name:'Add'}).click()
+  }
+  const other=page.locator('.section').filter({hasText:"This season's other orders"}).locator('.row small')
+  console.log(await other.allTextContents())
+  const seal=button('Seal the orders for this season')
+  async function advance(){
+    const old=await seal.elementHandle()
+    await seal.click()
+    await old.waitForElementState('hidden')
+    await reachOrders()
+  }
+  async function status(){
+    const treasury=await page.locator('.orders .section p').first().innerText()
+    console.log(treasury.split(' · ')[0], 'fleet rows',await fleet.count(),
+      await row.locator('option[value=arwad]').first().textContent())
+  }
+  await advance()
+  await status()
+  const received=await worker.evaluate(()=>self.received)
+  console.log(JSON.stringify(received))
+  const army={type:'hold',unit:'ugarit'}, fleetOrder={type:'hold',unit:'ugaritwaters'}
+  const ship={type:'ship',fleet:'ugaritwaters',from:'ugarit',to:'arwad',grain:10,gold:0,trade:mode==='shipTrade'}
+  const give={type:'giftUnit',unit:'ugaritwaters',to:'Arwad'}
+  assert.deepEqual(received,[['Ugarit',conflict?[army,ship,give]:[army,fleetOrder,ship]]])
+  console.log('Fleet rows',await fleet.count(),'Brief',await page.locator('.brief').allInnerTexts())
+  await button('Inbox').click()
+  const reports=page.locator('.item .body').filter({hasText:/already ha(?:s|ve) an order|Your ship|Your fleet in Ugarit waters loaded/})
+  const messages=await reports.allInnerTexts()
+  console.log(messages)
+  if(!conflict) {
+    assert.equal(messages.length,1)
+    assert.match(messages[0],/the fleet in Ugarit waters already has an order/)
+  } else {
+    assert.match(messages.join(' '),/Your fleet in Ugarit waters loaded 10 measures/)
+    assert.match(messages.join(' '),/Give the troops .*already have an order/)
+    for(const turn of [3,4]) {
+      await button('Your orders').click()
+      await advance()
+      await status()
+      await button('Inbox').click()
+      assert.deepEqual(await reports.allInnerTexts(),[])
+      await page.getByLabel('Earlier seasons').check()
+      console.log(turn,'all',await reports.allInnerTexts())
+      const text=(await reports.allInnerTexts()).join(' ')
+      assert.match(text,/1 measure of grain, 15%/)
+      assert.match(text,ship.trade?/sold 8 measures of grain for 7 shekels/:/goes home to Ugarit with 8 measures/)
+      assert.equal(text.includes('Your ship came home'),turn===4)
+      if(turn===4)assert.match(text,ship.trade?/put 7 shekels into the treasury/:/put 7 measures of grain into the stores/)
+    }
+  }
+  await page.close()
+}
+try {
+  await play('shipDeliver')
+  await play('shipTrade')
+  await play('shipTrade',true)
+  await play('shipDeliver',true)
+  console.log({faults})
+  assert.equal(faults,0)
+} finally { await browser.close() }

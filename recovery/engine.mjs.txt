@@ -1,0 +1,162 @@
+// Run on a clean checkout with its locked dependencies. No saved state.
+import {
+  CURRENT_VERSION, Dict, OrderValidator, PowerValues, TurnEngine, Views, giftUnit, hold, inboxOf,
+  move, newGame, newGameConfig, newTurnSubmission, ship, unitAt, unitOf
+} from '@amarna/engine'
+import { ScriptLeader } from '@amarna/game'
+import { OrderDraft } from './src/web/src/ui/order-draft.ts'
+import assert from 'node:assert/strict'
+
+const p='Ugarit', a='Arwad', u='ugarit', f='ugaritwaters', d='arwad'
+const army=hold(u), fleet=hold(f), sail=move(f,'enkomiwaters'), give=giftUnit(f,a)
+console.log('Rules',CURRENT_VERSION)
+function start(other=a) {
+  const config=newGameConfig({absent:PowerValues.filter(x=>![p,other].includes(x))})
+  const s=newGame(7,config), e=new TurnEngine(s)
+  e.beginTurn()
+  return {s,e}
+}
+const {s:base,e:engine}=start()
+assert.equal(engine.wordTo(p,f),0)
+assert.equal(engine.wordFrom(p,d),0)
+assert.equal(base.owner.get(d),a)
+assert.equal(engine.tradeRoute(p,u,d,false),null)
+assert.equal(engine.tradeRoute(p,u,d,true),null)
+const view=Views.for(base,p)
+const notice=(v,turn)=>v.inbox.filter(x=>x.turn===turn).map(i=>i.body).join('\n')
+const market=v=>v.provinces.find(x=>x.province===d)
+const cargo=s=>s.caravans.map(c=>[c.grain,c.gold,c.pay,c.returning])
+const resolve=(e,orders)=>e.resolve(new Dict([[p,newTurnSubmission({orders})]]))
+
+function check(label,orders) {
+  const {s,e}=start()
+  const result=new OrderValidator(s).validate(p,newTurnSubmission({orders}))
+  assert.deepEqual(result.accepted,orders.slice(0,2),label)
+  assert.deepEqual(result.rejected.map(x=>x.order),orders.slice(2),label)
+  for(const r of result.rejected) assert.match(r.reason,/already ha(s|ve) an order/)
+  resolve(e,orders)
+  const refusals=inboxOf(s,p).filter(i=>i.kind==='Rejected')
+  assert.equal(refusals.length,result.rejected.length,label)
+  const launched=orders[1].type==='ship'
+  assert.equal(s.caravans.length,Number(launched),label)
+  assert.equal(s.stores.get(u),80-(launched?orders[1].grain:0),label)
+  if(launched) assert.equal(s.caravans[0].ship.province,f)
+  else if(orders[1].type==='move') assert.equal(unitAt(s,sail.to).power,p)
+  else assert.equal(unitAt(s,f).power,orders[1].type==='giftUnit'?a:p)
+  console.log(label,'accepted',orders[1].type,'refused',result.rejected[0]?.order.type??'none')
+  return {s,e}
+}
+
+for(const trade of [false,true]) {
+  const mode=trade?'trade':'deliver', order=ship(f,u,d,10,0,trade)
+  assert.equal(unitOf(order),null)
+  const draft=new OrderDraft(view)
+  draft.other.push(order)
+  const sent=draft.build().orders
+  assert.deepEqual(sent,[army,fleet,order])
+  check(mode+' UI',sent)
+  check(mode+' reversed',[army,order,fleet])
+  check(mode+' duplicate',[army,order,{...order}])
+  draft.units.set(f,{kind:'move',target:sail.to,to:null})
+  assert.deepEqual(draft.build().orders,[army,sail,order])
+  check(mode+' move',draft.build().orders)
+  check(mode+' move last',[army,order,sail])
+  for(const pair of [[give,order],[order,give]]){
+    const clash=new OrderDraft(view)
+    clash.other.push(...pair)
+    assert.deepEqual(clash.build().orders,[army,...pair])
+    check(mode+' '+pair.map(x=>x.type).join('/'),clash.build().orders)
+  }
+
+  // The only difference from sent is removal of the one fleet Hold.
+  const {s,e}=check(mode+' omit fleet Hold',sent.filter(o=>o.type!=='hold'||o.unit!==f))
+  assert.deepEqual(cargo(s),[[10,0,50,false]])
+  assert.deepEqual(s.caravans[0].route,[u,f,'sumurwaters',d])
+  assert.equal(unitAt(s,f),null)
+  assert.equal(s.markets.get(d).stock,0)
+  assert.equal(s.stores.get(d),39)
+  e.beginTurn()
+  assert.equal(s.turn,2)
+  assert.deepEqual(cargo(s),[[trade?0:9,trade?22:0,25,true]])
+  const seller=Views.for(s,p), buyer=Views.for(s,a)
+  assert.deepEqual(seller.caravans.map(c=>[c.at,c.grain,c.gold,c.returning]),[[d,trade?0:9,trade?47:25,true]])
+  assert.equal(seller.markets.get(d).turn,1)
+  assert.match(notice(seller,2),/loaded 10 measures/)
+  assert.match(notice(seller,2),trade?/sold 9 measures of grain for 22 shekels/:/goes home to Ugarit with 9 measures/)
+  assert.equal(buyer.caravans.length,0)
+  assert.doesNotMatch(notice(buyer,2),/ship|sold|loaded|caravan/i)
+  const {stock,purse,stores,price}=market(buyer)
+  assert.deepEqual([stock,purse,stores,price],trade?[9,428,47,122]:[0,450,47,400])
+  assert.deepEqual([s.markets.get(d).stock,s.markets.get(d).purse,s.stores.get(d)],[stock,purse,stores])
+  console.log(mode,'turn 2 Arwada market',stock,purse,'stores',stores,'Ugarit return',cargo(s))
+  resolve(e,[])
+  e.beginTurn()
+  assert.equal(s.turn,3)
+  const home=Views.for(s,p)
+  assert.deepEqual(cargo(s),[])
+  assert.equal(unitAt(s,f).power,p)
+  assert.equal(home.caravans.length,0)
+  assert.match(notice(home,3),trade?/put 22 shekels into the treasury/:/put 8 measures of grain into the stores/)
+  assert.deepEqual([home.gold,s.stores.get(u)],trade?[83,88]:[61,96])
+  assert.equal(home.markets.get(d).turn,trade?2:1)
+  assert.equal(home.markets.get(d).stock,trade?9:0)
+  assert.equal(market(Views.for(s,a)).stock,0)
+  console.log(mode,'turn 3 treasury',home.gold,'stores',s.stores.get(u))
+}
+const extra=check('trade load 11',[army,ship(f,u,d,11,0,true)])
+extra.e.beginTurn()
+assert.deepEqual(cargo(extra.s),[[0,23,25,true]])
+assert.equal(market(Views.for(extra.s,a)).stock,10)
+
+// Arwada chooses its own turn 1 sale and toll. Keep exactly its opening script
+// submission across matched cases. No competing gift, no edits to game state.
+const reply=await new ScriptLeader(7).decide(Views.for(base,a))
+assert.ok(reply.orders.some(o=>o.type==='toll'&&o.percent===15))
+assert.ok(reply.orders.some(o=>o.type==='sell'&&o.amount===19))
+for(const [trade,n] of [[false,10],[true,10],[true,12]]) {
+  for(const implicit of n===10?[true,false]:[false]) {
+    const {s,e}=start()
+    const order=ship(f,u,d,n,0,trade)
+    const orders=implicit?[army,fleet,order]:[army,order]
+    e.resolve(new Dict([[a,reply],[p,newTurnSubmission({orders})]]))
+    assert.equal(s.caravans.length,implicit?0:1)
+    assert.equal(s.markets.get(d).stock,19)
+    e.beginTurn()
+    const source=Views.for(s,p), dest=Views.for(s,a)
+    const {stock,purse,stores}=market(dest)
+    console.log('Arwada script',orders.map(x=>x.type),trade,n,stock,purse,stores,cargo(s))
+    assert.equal(dest.caravans.length,0)
+    const toll=dest.inbox.filter(i=>i.turn===2&&i.title==='Tolls').map(i=>i.body)
+    const rate="Everyone's goods entering your land now pay 15%."
+    const receipt='Your tolls at Arwada brought 1 measure of grain into its stores.'
+    assert.deepEqual(toll,implicit?[rate]:[rate,receipt])
+    assert.doesNotMatch(notice(dest,2),/Your ship|Ugarit sold|Ugarit's ship/)
+    if(implicit) {
+      assert.deepEqual([stock,purse,stores],[8,420,32])
+      assert.match(notice(source,2),/already has an order/)
+      continue
+    }
+    assert.match(notice(source,2),/paid the toll at Arwada: 1 measure of grain, 15%/)
+    assert.deepEqual([stock,stores],[trade?8+n-2:8,33])
+    if(n===12) {
+      assert.match(notice(source,2),/sold 10 measures/)
+      continue
+    }
+    assert.equal(purse,trade?413:420)
+    assert.deepEqual(cargo(s),[[trade?0:8,trade?7:0,25,true]])
+    assert.match(notice(source,2),trade?/sold 8 measures of grain for 7 shekels/:/home to Ugarit with 8 measures/)
+    resolve(e,[])
+    e.beginTurn()
+    assert.match(notice(Views.for(s,p),3),trade?/put 7 shekels into the treasury/:/put 7 measures of grain into the stores/)
+  }
+}
+
+// A different two-power table. Use every order of the unmodified script king.
+const king='Alashiya', {s,e}=start(king)
+const sub=await new ScriptLeader(7).decide(Views.for(s,king))
+const order=sub.orders.find(o=>o.type==='ship')
+assert.deepEqual(order,ship('enkomiwaters','enkomi',u,44,0,true))
+assert.ok(!sub.orders.some(o=>unitOf(o)===order.fleet))
+e.resolve(new Dict([[king,sub]]))
+assert.ok(s.caravans.some(c=>c.power===king && c.ship?.province===order.fleet && c.grain===44))
+console.log('Alashiya script launched',order.grain,'for Ugarit without a competing unit order')
