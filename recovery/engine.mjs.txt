@@ -1,0 +1,84 @@
+// Direct validation and single-season resolution on a two-power table. No UI.
+import {
+  CURRENT_VERSION, Dict, GameStateSchema, OrderValidator, PowerValues, TurnEngine, TurnSubmissionSchema,
+  fold, hold, inboxOf, move, newGame, newGameConfig, newHostReply, newTurnSubmission, serialize, unitAt
+} from '@amarna/engine'
+import { GameRunner, GameLog, ScriptMind, TemplateNarrator } from '@amarna/game'
+import { isDeepStrictEqual as same } from 'node:util'
+
+const p='Assyria', a='ashur', n='nineveh'
+const config=newGameConfig({absent:PowerValues.filter(x=>![p,'Babylonia'].includes(x))})
+const j=fold(n,a), h=hold(a), s=hold(n), away=move(a,'ekallate'), blocked=move(a,'arbela')
+const check=(name,pass,...details)=>{
+  console.log(pass?'PASS':'FAIL',name,...details)
+  if (!pass) process.exitCode=1
+}
+console.log('Version',CURRENT_VERSION)
+const men=state=>[a,n,'ekallate'].map(place=>unitAt(state,place)?.men??0)
+const joined=[3000,0,0], separate=[2000,1000,0], moved=[0,1000,2000]
+
+function resolve(name,orders,expected,duplicate=false) {
+  const state=newGame(1,config)
+  const e=new TurnEngine(state)
+  e.beginTurn()
+  if (e.wordTo(p,n)!==0 || e.wordTo(p,a)!==0) throw Error('Courier delay')
+  const sub=newTurnSubmission({orders})
+  const v=new OrderValidator(state).validate(p,sub)
+  const valid=duplicate
+    ? same(v.accepted,[orders[0]]) && v.rejected.length===1 && v.rejected[0].order===orders[1] &&
+      /Ninua already have an order/.test(v.rejected[0].reason)
+    : same(v.accepted,orders) && !v.rejected.length
+  e.resolve(new Dict([[p,sub]]))
+  const messages=inboxOf(state,p)
+  const result=messages.filter(i=>i.kind==='Rejected'||['Fold failed','Troops joined'].includes(i.title))
+  const reported=expected===joined ? result.some(i=>i.title==='Troops joined') :
+    expected===moved ? result.some(i=>i.title==='Fold failed'&&i.body.includes('none of yours stood there')) :
+    result.some(i=>i.kind==='Rejected')
+  check(name,valid&&reported&&same(men(state),expected),men(state),result.map(i=>i.body))
+}
+resolve('Hold Ashur first',[h,j],joined)
+resolve('Hold Ashur last',[j,h],joined)
+resolve('No Hold',[j],joined)
+resolve('Duplicate on Ninua, Hold first',[s,j],separate,true)
+resolve('Duplicate on Ninua, Join first',[j,s],joined,true)
+resolve('Ashur leaves first in list',[away,j],moved)
+resolve('Ashur leaves last in list',[j,away],moved)
+resolve('Ashur blocked first in list',[blocked,j],joined)
+resolve('Ashur blocked last in list',[j,blocked],joined)
+
+// One synthetic change per validation. No resolution of these artificial positions.
+for (const [where,patch,reason] of [
+  [n,{commander:'fixture'},/commander/],
+  [n,{hiredMen:1},/hired/],
+  [a,{power:'Babylonia'},/not yours|no unit/],
+  [n,{power:'Babylonia'},/not yours|no unit/],
+  [a,{kind:'Fleet'},/army folds only into another army/],
+  [a,{province:'ekallate'},/no unit/],
+]) {
+  const state=newGame(1,config)
+  Object.assign(unitAt(state,where),patch)
+  const v=new OrderValidator(state).validate(p,newTurnSubmission({orders:[j]}))
+  check(where+' '+Object.keys(patch)[0],!v.accepted.length && v.rejected.length===1 &&
+    reason.test(v.rejected[0].reason),v.rejected[0]?.reason)
+}
+
+const table=newGame(1,config)
+const validator=new OrderValidator(table)
+for (const [dest,reason] of [[n,/itself/],['ekallate',/not a march/]]) {
+  if (dest!==n) unitAt(table,a).province=dest
+  const v=validator.validate(p,newTurnSubmission({orders:[fold(n,dest)]}))
+  check('Into '+dest,!v.accepted.length && v.rejected.length===1 && reason.test(v.rejected[0].reason),v.rejected[0]?.reason)
+}
+
+// Scripted seats. Compare each actual log with its own strict replay, without changing the engine.
+const seat=orders=>({label:'Fixture',decide:async()=>newTurnSubmission({orders}),hostAudience:async()=>newHostReply()})
+for (const orders of [[h,j],[j,h]]) {
+  const seats=new Dict([[p,seat(orders)],['Babylonia',seat([])]])
+  const runner=new GameRunner(newGame(1,config),seats,new ScriptMind(),new TemplateNarrator())
+  await runner.playTurn()
+  const log=GameLog.fromJsonl(runner.log.toJsonl())
+  const replay=GameRunner.forReplay(log)
+  await replay.playTurn()
+  check('Replay '+orders[0].type+' first',same(log.tryGet('t1/orders/Assyria',TurnSubmissionSchema).orders,orders) &&
+    serialize(GameStateSchema,runner.state)===serialize(GameStateSchema,replay.state),men(runner.state))
+}

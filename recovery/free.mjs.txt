@@ -1,0 +1,88 @@
+import { chromium } from 'playwright'
+import { resolve, sep } from 'node:path'
+const dist=resolve('src/web/dist')
+const origin='https://joining.invalid'
+const browser=await chromium.launch({args:['--host-resolver-rules=MAP * ~NOTFOUND']})
+let outside=0, faults=0
+async function game(from,into) {
+  const label=from+" to "+(into==="ashur"?"Ashur":"Ninua")
+  const page=await browser.newPage({serviceWorkers:'block'})
+  page.setDefaultTimeout(90000)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  page.on('pageerror',()=>faults++)
+  await page.context().route('**/*', route => {
+    const u=new URL(route.request().url())
+    const path=resolve(dist, '.'+(u.pathname==='/'?'/index.html':u.pathname))
+    if(u.origin!==origin||!path.startsWith(dist+sep)) {
+      outside++
+      return route.abort()
+    }
+    return route.fulfill({path}).catch(()=>route.abort())
+  })
+  // Observe turn numbers and submissions. Every message passes through unchanged.
+  await page.addInitScript(()=>{
+    window.sent=[]
+    window.Worker=class extends Worker {
+      constructor(...args) {
+        super(...args)
+        this.addEventListener('message',({data})=>{if(data.type==='update') window.turn=data.live.turn})
+      }
+      postMessage(m,...args){
+        if(m.type==='orders') window.sent.push(m.json)
+        super.postMessage(m,...args)
+      }
+    }
+  })
+  await page.goto(origin)
+  await page.getByRole('radio',{name:/^The full game/}).click()
+  await page.getByRole('radio',{name:/^Free/}).click()
+  await page.getByLabel('Your seat').selectOption('Assyria')
+  await page.getByText('Customize the table',{exact:true}).click()
+  await page.getByLabel('Seed',{exact:true}).fill('1')
+  await button('Begin the age').click()
+  const rows=page.locator('#orders-troops .unitrow')
+  const answer=button('Answer')
+  async function reachOrders() {
+    for(let i=0;i<20;i++) {
+      await rows.first().or(answer).first().waitFor()
+      if(await rows.first().isVisible()) return
+      const old=await answer.elementHandle()
+      await answer.click()
+      await old.waitForElementState('hidden')
+    }
+    throw Error('No orders panel')
+  }
+  await reachOrders()
+  const troops=()=>rows.evaluateAll(els=>els.map(el=>el.firstChild.textContent))
+  if (await page.evaluate(()=>window.turn)!==1) throw Error("Wrong season")
+  const fields=rows.filter({hasText:from}).locator('select')
+  await fields.first().selectOption({label:'Join the troops next to it'})
+  await fields.nth(1).selectOption(into)
+  await button('Seal the orders for this season').click()
+  await page.waitForFunction(()=>window.turn>1)
+  await reachOrders()
+  const submissions=await page.evaluate(()=>sent.map(json=>JSON.parse(json).orders))
+  if (submissions.length!==1 || await page.evaluate(()=>window.turn)!==2) throw Error('Expected one seal')
+  console.log(label, JSON.stringify(submissions[0]))
+  const after=await troops()
+  console.log('Next orders',after)
+  await button('Inbox').click()
+  await page.getByLabel('Earlier seasons').check()
+  const report=await page.locator('.item .body').filter({hasText:/already have an order|joined the troops there/}).allInnerTexts()
+  console.log('Inbox',report)
+  const destination=into==='ashur'?'Ashur':'Ninua'
+  const joined=after.some(row=>row.includes(destination+' · 3000 men')) &&
+    !after.some(row=>row.includes(from)) && report.some(text=>text.includes('joined the troops there'))
+  console.log(joined?'PASS':'FAIL',label)
+  if(!joined) process.exitCode=1
+  await page.close()
+}
+try {
+  await game('Ninua','ashur')
+  await game('Ashur','nineveh')
+  console.log({outside,faults})
+  if(outside || faults) process.exitCode=2
+} catch (error) {
+  console.error('Incomplete browser run',error.name)
+  process.exitCode=2
+} finally { await browser.close() }
