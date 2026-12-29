@@ -1,0 +1,140 @@
+// Captive correspondence at a2a599fd. Run from the repository root with Node 24.22.3.
+import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import ts from 'typescript'
+import {createElement} from 'react'
+import {renderToStaticMarkup as render} from 'react-dom/server'
+import {AllPowers, GreatKings, FirstGameAbsent, newGame, newGameConfig, firstGameConfig, Views,
+  TurnEngine, captive, heldKing, newTurnSubmission, Dict, dispatch, clone, GameStateSchema} from '@amarna/engine'
+import {OrderDraft} from './src/web/src/ui/order-draft.ts'
+import {describeOrder} from './src/web/src/ui/format.ts'
+import {useOrders} from './src/web/src/components/orders/use-orders.ts'
+import {newForm} from './src/web/src/components/orders/form.ts'
+
+// Load JSX and just the fixture declarations at this revision in memory, without a test runner.
+registerHooks({load(url,ctx,next){
+  const fixture = url.endsWith('/engine/test/support.ts')
+  if (!fixture && !url.endsWith('.tsx')) return next(url,ctx)
+  let code = readFileSync(new URL(url),'utf8')
+  if (fixture) {
+    const lines = code.split('\n')
+    code = [lines[5], ...lines.slice(267,306), ...lines.slice(347,371)].join('\n')
+  }
+  const compilerOptions = {target:ts.ScriptTarget.ESNext, jsx:ts.JsxEmit.ReactJSX, module:ts.ModuleKind.ESNext}
+  return {format:'module', shortCircuit:true, source:ts.transpileModule(code,{compilerOptions}).outputText}
+}})
+const {CourtSection} = await import('./src/web/src/components/orders/CourtSection.tsx')
+const {egyptHeld,smallWorld} = await import('./src/engine/test/support.ts')
+const E='Egypt', H='Hatti', M='Mitanni'
+
+for (const [mode,absent] of [['First',FirstGameAbsent],['Full',[]]]) {
+  const kings = GreatKings.filter(p=>!absent.includes(p))
+  const pairs = kings.flatMap(me=>kings.filter(p=>p!==me).map(host=>[me,host]))
+  const bad = pairs.filter(([me,host])=>newForm(me).writeTo===host)
+  console.log(mode,bad.length,'of',pairs.length,bad.map(x=>x.join('/')).join(' '))
+}
+
+const items = n=>Array.isArray(n)?n.flatMap(items):n?.props?[n,...items(n.props.children)]:[]
+const label = n=>Array.isArray(n)?n.map(label).join(''):n?.props?label(n.props.children):n??''
+function submit(s,me,actions) {
+  const view = Views.for(s,me)
+  const draft = new OrderDraft(view)
+  const rows = []
+  let index = 0
+  function Controls() {
+    const c = useOrders(draft,s,()=>{},()=>{})
+    const nodes = items(CourtSection({c}))
+    const button = name=>nodes.find(n=>n.type==='button'&&label(n).startsWith(name))
+    const text = nodes.find(n=>n.props.placeholder==='Your letter')
+    const select = nodes.find(n=>n.type==='select')
+    const options = items(select).filter(n=>n.type==='option')
+    assert.deepEqual(options.map(n=>n.props.value),AllPowers.filter(p=>p!==view.heldAt))
+    // React DOM updateOptions, single select. No browser mounted.
+    const shown = options.find(n=>n.props.value===select.props.value) ?? options.find(n=>!n.props.disabled)
+    const action = actions[index++]
+    if (!action) return select
+    if (action==='pay') {
+      button('Pay the ransom demanded').props.onClick()
+      c.set({})
+    } else if (action==='send') {
+      const write = button('Write to')
+      assert.equal(write.props.disabled,false)
+      write.props.onClick()
+      rows.push([label(shown),describeOrder(draft.other.at(-1),view)].join(' -> '))
+      c.set({})
+    } else if (action.startsWith('say ')) text.props.onChange({target:{value:action.slice(4)}})
+    else {
+      assert(options.some(n=>n.props.value===action))
+      assert.notEqual(action,shown.props.value)
+      select.props.onChange({target:{value:action}})
+    }
+    return null
+  }
+  render(createElement(Controls))
+  console.log(' ',rows.join(' | ')||'pay alone')
+  return {...draft.build(),stayAwake:true,caretaker:newTurnSubmission()}
+}
+const orders = (...orders)=>newTurnSubmission({orders})
+const letters = s=>s.journeys.filter(j=>j.kind==='CaptiveLetter')
+const content = words=>['Green','Blue','I agree'].find(x=>words.includes(x))
+const received = view=>view.inbox.filter(i=>i.title==='A letter from a captive king').map(i=>content(i.body))
+const hostMail = view=>view.inbox.filter(i=>content(i.body)).map(i=>[i.title,content(i.body)])
+const {s:source,e:engine} = egyptHeld()
+const king = heldKing(source,E)
+for (let t=1;t<=4;t++) {
+  engine.beginTurn()
+  if (t<4) engine.resolve(t===1?new Dict([[H,orders(captive(king.id,'Ransom',80))]]):new Dict())
+}
+assert.equal(Views.for(source,E).court.find(c=>c.id===king.id).ransomDemand,80)
+const green=['say Green','send'], home=[M,E,...green]
+const cases = {
+  default:green, home, pay:['pay'], mixed:[...green,'pay'], attached:[...home,'pay'],
+  third:[M,...green,'pay'], separate:[...green,M,E,'say Blue','send','pay'], waiting:[...green,'pay']
+}
+for (const [name,actions] of Object.entries(cases)) {
+  const s = clone(GameStateSchema,source)
+  const e = new TurnEngine(s)
+  console.log(name)
+  const sub = new Dict([[E,submit(s,E,actions)]])
+  const envoy = Views.for(s,H).court.find(c=>c.ready && e.reach(s.characters.find(x=>x.id===c.id).tongues,E,c.id).skill>0)
+  if (name!=='waiting') sub.set(H,orders(dispatch(envoy.id,E,'Open roads')))
+  e.resolve(sub)
+  console.log('  T4 queued',letters(s).map(j=>[j.to,content(j.text),s.wordHome.some(w=>w.journey===j.id)]))
+  e.beginTurn()
+  console.log('  T5 host',hostMail(Views.for(s,H)),'court',received(Views.court(s,E)),'king',received(Views.for(s,E)))
+  const refusal = Views.for(s,E).inbox.find(i=>i.title==='Held at a foreign court')
+  assert(refusal?.body.includes('holds') && !refusal.body.includes('write from captivity'))
+  e.resolve(new Dict())
+  console.log('  T5 sent',s.journeys.filter(j=>j.kind==='Ransom').map(j=>[j.to,j.gold,j.arriveTurn]))
+  for (const turn of name==="waiting"?[6,7]:[6]) {
+    assert.equal(s.turn,turn)
+    e.beginTurn()
+    e.resolve(new Dict())
+  }
+  e.beginTurn()
+  console.log('  T'+s.turn,'king',received(Views.for(s,E)),'released',!heldKing(s,E),'waiting',letters(s).map(j=>j.to))
+}
+
+// One submission per neighbouring case. As in egyptHeld, place the king at the captor's court.
+for (const [me,host,destination] of [[H,E],[M,E],[E,M],[M,E,H],[E,H,'Babylonia'],[E,H,M]]) {
+  const first = destination==='Babylonia'
+  const config = (first?firstGameConfig:newGameConfig)({catastropheChance:0})
+  const s = smallWorld(newGame(1,config),E,H,M)
+  const e = new TurnEngine(s)
+  s.owner.set(e.courtAt(me),host)
+  e.kingTaken(me,host,false)
+  e.courtFlees(me,host,false)
+  const k = heldKing(s,me)
+  s.journeys = s.journeys.filter(j=>j.characterId!==k.id)
+  Object.assign(k,{duty:'None',at:host})
+  if (destination===M) {
+    e.fall(M,H,true)
+    assert(!Views.for(s,E).fallen.includes(M) && Views.for(s,H).fallen.includes(M))
+  }
+  const steps = destination===H ? [M,H] : destination ? [destination] : []
+  console.log(me,'held by',host,'absent',first,'unheard fall',destination===M)
+  e.resolve(new Dict([[me,submit(s,me,[...steps,...green])]]))
+  console.log('  host',hostMail(Views.for(s,host)),'queued',letters(s).map(j=>j.to))
+}
+// _Generated by [Codex](https://openai.com/codex/)_
