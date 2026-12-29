@@ -1,0 +1,264 @@
+// #1079. From the earlier seals fixture. Run as module input at the repository root.
+import { readFileSync } from "node:fs"
+import { registerHooks } from "node:module"
+import ts from "typescript"
+import { createElement, isValidElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { tabletLegends, inboxOf } from "@amarna/engine"
+
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!/\/src\/web\/src\/components\/.*\.tsx$/.test(url)) return next(url, context)
+    const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+      fileName: url, compilerOptions: {
+        module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
+      }
+    }).outputText
+    return { format: "module", shortCircuit: true, source }
+  }
+})
+const { OrdersPanel } = await import("./src/web/src/components/OrdersPanel.tsx")
+const { CouncilSection } = await import("./src/web/src/components/orders/CouncilSection.tsx")
+const { TroopsSection } = await import("./src/web/src/components/orders/TroopsSection.tsx")
+const { InboxPanel } = await import("./src/web/src/components/InboxPanel.tsx")
+
+const { ProvinceList } = await import("./src/web/src/components/ProvinceList.tsx")
+import { catchUpFrames } from "./src/web/src/session/frames.ts"
+import { buildScene } from "./src/web/src/map/scene.ts"
+hooks.deregister()
+
+function nodes(x, tag) {
+  if (Array.isArray(x)) return x.flatMap(y => nodes(y, tag))
+  if (!isValidElement(x)) return []
+  return [...(x.type === tag ? [x] : []), ...nodes(x.props.children, tag)]
+}
+const words = x => Array.isArray(x) ? x.map(words).join("") :
+  isValidElement(x) ? words(x.props.children) : ["string","number"].includes(typeof x) ? String(x) : ""
+const button = (x, name) => one(nodes(x, "button").filter(n => words(n) === name)).props
+function panel(state, draft, onSubmit=()=>{}) {
+  let root
+  function Form() {
+    root = OrdersPanel({state,draft,onChanged:()=>{},onSubmit})
+    return null
+  }
+  renderToStaticMarkup(createElement(Form))
+  return {
+    root,
+    council: CouncilSection(one(nodes(root,CouncilSection)).props),
+    troops: TroopsSection(one(nodes(root,TroopsSection)).props),
+    archive: one(nodes(root,"div").filter(n=>n.props.className==="section"&&words(n).startsWith("Your archive")))
+  }
+}
+import assert from "node:assert/strict"
+import { AllPowers, Dict, clause, dispatch, newAuthority, newGame, newGameConfig,
+  newHostReply, newTabletProposal, newTurnSubmission, renderClauses, move, hold } from "@amarna/engine"
+import { GameRunner, HumanSeat, ScriptMind, TemplateNarrator } from "@amarna/game"
+import { OrderDraft } from "./src/web/src/ui/order-draft.ts"
+import { Board } from "./src/game/src/bots/board.ts"
+import { Brain } from "./src/game/src/bots/brain.ts"
+import { fugitivePartners } from "./src/game/src/bots/borders.ts"
+
+const host = "Hatti", sender = "Carchemish", envoy = "Yashdata"
+const powers = [host, sender, "Mitanni"]
+const peace = [clause("peace")], longer = [...peace, clause("fugitives")]
+const original = renderClauses(longer, sender, host)
+const shorter = renderClauses(peace, host, sender)
+const one = xs => { assert.equal(xs.length, 1); return xs[0] }
+const from = "kizzuwatna", to = "carchemish"
+const report = (v, title) => one(v.inbox.filter(i => i.title === title)).body
+const context = /peace|treaty|oath|betray|sealed for/i
+const render = element => renderToStaticMarkup(element).replaceAll("&#x27;", "'").replace(/<[^>]+>/g, " ").replace(/\s+/g," ")
+const row = section => one(nodes(section,"div").filter(n=>n.key === from))
+const inputs = section => nodes(row(section),"select")
+const choose = (menu,value) => {
+  const option = one(nodes(menu,"option").filter(o => o.props.value === value))
+  menu.props.onChange({target:{value}})
+  return words(option)
+}
+function march(state,v,act) {
+  const draft = new OrderDraft(v)
+  let submitted
+  // Play.tsx:364 supplies stayAwake. Here the submit handler receives the same button argument.
+  const draw = () => panel(state,draft,sleep => { submitted = {...draft.build(), stayAwake: !sleep} })
+  const {council} = draw()
+  const speech = render(council)
+  assert.doesNotMatch(speech,context)
+  assert.ok(speech.includes("Strike now: our troops reach Karkamish in 8 of 8 pictured seasons, though its walls hold this season."))
+  assert.ok(speech.includes("strikes at Carchemish's Karkamish: ours at the end of 0 of 8 pictured seasons"))
+  assert.deepEqual(v.council.agreed,[])
+  assert.deepEqual(v.council.advisors.map(a=>a.lines.filter(l=>l.order.type==="move" && l.order.to===to).map(l=>l.order.unit)),
+    [[from],[],["samuha"],["samuha"]])
+  assert.ok(speech.includes("wait for a neighbour to look away"))
+  button(council,"Take the chief of the bodyguard's orders").onClick()
+  const picked = draft.build()
+  const orders = picked.orders
+  assert.deepEqual(orders.filter(o=>o.type==="move"),[move(from,to),move("tuwanuwa",from)])
+  assert.deepEqual(orders.filter(o=>o.type==="support").map(o=>[o.unit,o.supported,o.to]),
+    [["samuha",from,to],["nesa",from,to]])
+  assert.equal(orders.filter(o=>o.type==="hold").length,3)
+  assert.equal(orders.length,7)
+  const section = draw().troops
+  assert.deepEqual(inputs(section).map(x=>x.props.value),["move",to])
+  assert.doesNotMatch(render(row(section)),context)
+  assert.doesNotMatch(render(row(section)),/Carchemish/)
+  assert.equal(choose(inputs(section)[0],"hold"),"Hold")
+  const held = draft.build()
+  assert.deepEqual(held,{...picked,orders:orders.map(o=>o.unit===from?hold(from):o)})
+  // Rebuild the chief's march through the actual troop menus, starting at Hold.
+  assert.equal(choose(inputs(draw().troops)[0],"move"),"Move")
+  assert.equal(choose(inputs(draw().troops)[1],to),"Karkamish")
+  assert.deepEqual(draft.build(),picked)
+  if (!act) choose(inputs(draw().troops)[0],"hold")
+  button(draw().root,"Seal the orders for this season").onClick()
+  assert.deepEqual(submitted,{...(act?picked:held),stayAwake:true})
+  return submitted
+}
+function known(state,v,r) {
+  const home=v.power===sender, other=home?host:sender
+  const copy=v.turn>=(home?4:2)
+  const {archive,council}=panel(state,new OrderDraft(v))
+  const tablets=v.tablets.filter(t=>t.seals.includes(other))
+  assert.deepEqual(tablets.map(t=>[t.text,t.clauses,t.seals,t.sealedTurn,t.byHand,t.byHandOf,t.within]),
+    copy?[[shorter,peace,[host,sender],2,envoy,sender,home?true:null]]:[])
+  const html=render(archive)
+  assert.equal(html.includes(shorter),copy)
+  assert.equal(html.includes(original),false)
+  assert.doesNotMatch(html,/broken|betray/i)
+  assert.equal(html.includes("Seals: Hatti, Carchemish"),copy)
+  assert.equal(html.includes("sealed for Carchemish by the hand of Yashdata"),copy)
+  assert.equal(html.includes("within his authority"),home&&copy)
+  assert.deepEqual([r.treaty,r.allied,fugitivePartners(v).has(other)],[copy,false,false])
+  if(home && v.turn>1) {
+    const l=one(v.letters.filter(x=>x.envoyName===envoy))
+    assert.deepEqual([l.tablet,l.reportedTurn],[original,copy?4:null])
+    if(!copy) {
+      assert.ok(!v.inbox.some(i=>i.title==="Yashdata returns"))
+      assert.ok(render(council).includes("the army in Karkamish holds"))
+    }
+  }
+  if(!home && v.turn===2) {
+    assert.ok(render(council).includes("No strike pays this season."))
+    assert.deepEqual(v.council.advisors.flatMap(a=>a.lines),[])
+    assert.deepEqual(nodes(council,"button"),[])
+    assert.ok(one(v.inbox.filter(i=>i.kind==="Audience")).body.includes("in your name, by his own hand, within his authority."))
+  }
+  assert.ok(!v.inbox.some(i=>i.kind==="Rejected"))
+}
+function consequences(state,v,r,act) {
+  const home=v.power===sender
+  const inbox=render(createElement(InboxPanel,{state,power:v.power}))
+  const path=one(v.lastSeason.filter(o=>o.province===from))
+  assert.deepEqual([path.order,path.target,path.guest,path.succeeded],act?["move",to,false,true]:["hold",null,false,true])
+  assert.equal(v.owner.get(to),sender)
+  assert.deepEqual(v.sieges,[])
+  const at=one(v.units.filter(u=>u.province===to))
+  assert.deepEqual([at.power,at.men],act?[host,2908]:[sender,1750])
+  assert.deepEqual([v.gold,v.upkeep],home?(act?[29,0]:[22,7]):[92,62])
+  if(home) {
+    assert.equal(r.oathsBroken,Number(act))
+    assert.equal(r.trust,act?-0.75:0)
+    assert.ok(report(v,"Yashdata returns").startsWith("Your servant has come home from the court of Hatti, my lord."))
+    assert.doesNotMatch(report(v,"Yashdata returns"),/seal/i)
+    assert.ok(report(v,"A job done").includes("1 mina 10 shekels"))
+  }
+  const movement=report(v,"Movements last season")
+  if(act) {
+    const battle=report(v,"Battle")
+    assert.ok(battle.endsWith(home?"your army lost 192 men.":"your army lost 92 men."))
+    assert.ok(inbox.includes(battle))
+    const outcome=home?"Your army in Karkamish was destroyed.":"your army stands inside and takes nothing"
+    assert.ok(movement.includes(outcome)&&inbox.includes(outcome))
+    assert.doesNotMatch(battle+movement,context)
+    if(home) assert.ok(inbox.includes("Yashdata returns") && inbox.indexOf("Yashdata returns") < inbox.indexOf(battle))
+    else {
+      const {council}=panel(state,new OrderDraft(v))
+      assert.ok(render(council).includes("the army in Karkamish keeps up the siege"))
+      assert.ok(v.council.agreed.some(l=>l.order.type==="besiege"))
+    }
+  } else {
+    assert.ok(!v.inbox.some(i=>i.title==="Battle"))
+    assert.ok(movement.includes("in vain"))
+    if(!home) {
+      assert.ok(movement.includes("your own army in Kizzuwatna did not leave"))
+      assert.equal(one(v.units.filter(u=>u.province===from)).men,3000)
+    }
+  }
+  console.log(act?"March":"Hold",v.power,v.gold,"shekels",act?report(v,"Battle"):movement.split("\n")[0])
+}
+async function play(act) {
+  let chosen
+  const decisions=[], rounds=[]
+  const state = newGame(1, newGameConfig({
+    pressMode: "structured", absent: AllPowers.filter(p => !powers.includes(p))
+  }))
+  const seats = new Dict(powers.map(p => [p, new HumanSeat(p)]))
+  const runner = new GameRunner(state, seats, new ScriptMind(), new TemplateNarrator())
+  const brains = new Map([sender, host].map(p => [p, new Brain(p, 1)]))
+  for (const [p, seat] of seats) seat.changed.push(() => {
+    const a = seat.pendingAudience, v = seat.pendingOrders
+    if (a) {
+      rounds.push(a.round)
+      assert.deepEqual([a.clauses,a.proposal.seals,a.proposalSealed],[peace,[sender],false])
+      assert.deepEqual([a.turn,a.from,a.host,a.proposal.text], [2,sender,host,original])
+      seat.answer(newHostReply(a.round === 1 ?
+         {end:false, counter:newTabletProposal({clauses:peace})} : {end:true}))
+    }
+    if (!v) return
+    const orders = []
+    if (p === sender && v.turn === 1) {
+      const c = one(v.court.filter(c => c.ready && c.name === envoy))
+      orders.push(dispatch(c.id, host, "", {
+        clauses: peace, proposal: newTabletProposal({ clauses: longer }),
+        authority: newAuthority({ seal: true, show:false })
+      }))
+    }
+    if (p !== "Mitanni") {
+      decisions.push(p+v.turn)
+      const brain=brains.get(p), other=p===sender?host:sender
+      brain.learn(v, new Board(v))
+      const r=brain.rel.get(other)
+      known(state,v,r)
+      if(v.turn===3 && p===host) {
+        const submitted=march(state,v,act)
+        chosen=submitted
+        return seat.submitOrders(submitted)
+      }
+      if(v.turn===4) consequences(state,v,r,act)
+    }
+    seat.submitOrders(newTurnSubmission({ orders }))
+  })
+  for (let i=1;i<=4;i++) {
+    await runner.playTurn()
+    assert.deepEqual(runner.errors, [])
+    if(i===2||i===3) {
+      const frames=[]
+      catchUpFrames(frames,runner)
+      for(const p of [host,sender]) {
+        const scene=buildScene(frames,i,p)
+        const provinces=render(createElement(ProvinceList,{scene,selected:null}))
+        assert.ok(provinces.includes("Carchemish Karkamish ♛ army of "+(act&&i===3?host:sender)))
+      }
+    }
+    if(i===3) {
+      assert.equal(state.turn,4)
+      assert.equal(state.owner.get(to),sender)
+      assert.equal(one(state.units.filter(u=>u.province===to)).power,act?host:sender)
+      const items=inboxOf(state,sender).filter(i=>i.turn===4)
+      assert.equal(items.some(i=>i.title==="Battle"),act)
+      assert.ok(!items.some(i=>i.title==="Yashdata returns"))
+      const tablets=state.tablets.filter(t=>t.createdTurn>0&&[host,sender].includes(t.proposedBy))
+      assert.deepEqual(tablets.map(t=>[t.text,t.seals,t.sealedTurn]),[[original,[sender],null],[shorter,[host,sender],2]])
+      const signed=tablets[1]
+      assert.deepEqual(state.copies.filter(c=>c.tabletId===signed.id).map(c=>c.holder),[host])
+      const legend=one(tabletLegends(state).filter(t=>t.id===signed.id))
+      assert.ok(!legend.lines.some(l=>l.text.startsWith("Broken:")))
+    }
+  }
+  assert.deepEqual(rounds,[1,2])
+  assert.deepEqual(decisions.sort(),[sender,host].flatMap(p=>[1,2,3,4].map(t=>p+t)).sort())
+  return chosen
+}
+const marchOrders=await play(true)
+const holdOrders=await play(false)
+assert.deepEqual(holdOrders,{...marchOrders,orders:marchOrders.orders.map(o=>o.unit===from?hold(from):o)})
+console.log("Same chief's draft, one unit changed. Both courts checked.")
