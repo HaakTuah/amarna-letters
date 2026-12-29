@@ -1,0 +1,183 @@
+// Offline reproduction on the named revision. Observe worker updates without changing them.
+import assert from 'node:assert/strict'
+import {resolve,sep} from 'node:path'
+import {chromium} from 'playwright'
+import {SnapshotHistory} from '@amarna/game'
+import {GameStateSchema,Views,deserialize,inboxOf,notify} from '@amarna/engine'
+import {whenCap,dated} from './src/web/src/ui/format.ts'
+
+// Separate experiment on decoded copies. Only an exact live orders prompt supplies the current bucket.
+function timeline(state,power,index,liveTurn,asks,history=false) {
+  const past = (state.inbox.tryGet(power) ?? []).filter(i=>i.turn<=index)
+  if (history || liveTurn!==index+1 || state.turn!==liveTurn) return past
+  const v = asks.find(a=>a.power===power && a.orders?.power===power && a.orders.turn===liveTurn)?.orders
+  return past.concat(v?.inbox.filter(i=>i.turn===liveTurn) ?? [])
+}
+
+function delayControl(s) {
+  const t = s.turn
+  const found = rows=>rows.filter(i=>i.title==='Test courier').length
+  s.courtLag.set('Egypt',3)
+  notify(s,'Egypt','EnvoyReport','Test courier','Report')
+  assert.equal(found(inboxOf(s,'Egypt')),1)
+  assert.equal(found(Views.court(s,'Egypt').inbox),1)
+  for(let n=0;n<=4;n++){
+    s.turn=t+n
+    const orders=Views.for(s,'Egypt')
+    const ask={power:'Egypt',orders}
+    assert.equal(found(orders.inbox),Number(n===3))
+    const rows=timeline(s,'Egypt',s.turn-1,s.turn,[ask])
+    assert.equal(found(rows),Number(n>=3))
+    assert.equal(found(timeline(s,'Egypt',s.turn-1,s.turn,[ask],true)),Number(n>3))
+    if(n===3){
+      assert.equal(rows.find(i=>i.title==='Test courier').turn,t+3)
+      for(const wrong of [[{...ask,power:'Hatti'}],[{...ask,orders:{...orders,power:'Hatti'}}],
+        [{...ask,orders:{...orders,turn:t}}],[{power:'Egypt',orders:null,audience:{court:orders}}],[]])
+        assert.equal(found(timeline(s,'Egypt',s.turn-1,s.turn,wrong)),0)
+      assert.equal(found(timeline(s,'Hatti',s.turn-1,s.turn,[ask])),0)
+    }
+  }
+}
+
+const dist=resolve('src/web/dist'), origin='https://inbox.invalid'
+const browser=await chromium.launch({args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
+let outside=0,errors=0
+async function run(name,seed,to,kind,gold,due){
+  const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1280,height:800}})
+  p.setDefaultTimeout(180000)
+  p.on('pageerror',()=>errors++)
+  await p.context().routeWebSocket('**/*',ws=>{outside++;ws.close()})
+  await p.context().route('**/*',r=>{
+    const u=new URL(r.request().url())
+    const path=resolve(dist,'.'+(['/','/play'].includes(u.pathname)?'/index.html':u.pathname))
+    if(u.origin!==origin || !path.startsWith(dist+sep)){outside++;return r.abort()}
+    return r.fulfill({path}).catch(()=>{errors++;return r.abort()})
+  })
+  await p.addInitScript(()=>{
+    window.states=[]
+    window.Worker=class extends Worker{
+      constructor(...args){
+        super(...args)
+        this.addEventListener('message',({data})=>{
+          if(data.type!=='update')return
+          window.live=data.live
+          states.push(...live.states)
+          const e=live.pending.find(q=>q.power==='Egypt')
+          window.ask=e?.orders||e?.audience?.view
+        })
+      }
+    }
+  })
+  const btn=name=>p.getByRole('button',{name,exact:true})
+  const seal=btn('Seal the orders for this season')
+  const earlier=p.getByLabel('Earlier seasons'),panel=p.locator('.panelbody')
+  const section=name=>panel.locator('.section').filter({has:p.getByRole('heading',{name,exact:true})})
+  const env=section('Envoys'),snapshots=new SnapshotHistory()
+  const isReport=i=>i.title===name+' returns'&&i.kind==='EnvoyReport'
+  const report=panel.locator('.item').filter({has:p.locator('h4').filter({hasText:name+' returns'})})
+  const map=async()=>Number(await p.getByRole('slider',{name:'Season'}).inputValue())
+  const latest=()=>panel.locator('h4.muted').first().innerText()
+  const read=i=>deserialize(GameStateSchema,snapshots.json(i))
+  await p.goto(origin)
+  await p.getByRole('radio',{name:/^The first game/}).click()
+  await p.getByRole('radio',{name:/^Free/}).click()
+  await p.getByLabel('Your seat').selectOption('Egypt')
+  await p.getByText('Customize the table',{exact:true}).click()
+  await p.getByLabel('Seed',{exact:true}).fill(String(seed))
+  await btn('Begin the age').click()
+  let payload
+  for(let t=1;t<=due+2;t++){
+    await p.waitForFunction(t=>window.live?.turn===t&&window.ask,t)
+    while(true){
+      const prev=await p.evaluate(()=>live.pending.some(a=>a.orders)?null:ask)
+      if(!prev)break
+      await btn('Answer').click()
+      await p.waitForFunction(prev=>ask&&ask!==prev,prev)
+    }
+    await seal.waitFor()
+    const {deltas,asks,seats}=await p.evaluate(()=>({deltas:states.splice(0),seats:live.seats,
+      asks:live.pending.map(a=>({power:a.power,orders:JSON.parse(a.orders)}))}))
+    assert.deepEqual([...new Set(Object.values(seats))].sort(),['Human','Script bot'])
+    for(const d of deltas)snapshots.apply(d)
+    const s=read(t-1),v=asks.find(a=>a.power==='Egypt').orders
+    assert.deepEqual([s.seed,s.turn,v.turn,await map()],[seed,t,t,t-1])
+    const old=inboxOf(s,'Egypt'),trial=timeline(s,'Egypt',t-1,t,asks)
+    assert.equal(trial.filter(isReport).length,Number(t>=due))
+    assert.equal(old.filter(isReport).length,Number(t>due))
+    assert.equal(v.inbox.filter(isReport).length,Number(t===due))
+    assert.equal(JSON.stringify(trial.filter(i=>i.turn===t)),JSON.stringify(v.inbox))
+    if(t===1){
+      const menu=env.locator('select').first()
+      if(seed===1)assert(!(await menu.locator('option').allTextContents()).includes('Mane'))
+      await menu.selectOption({label:name})
+      await env.locator('select').nth(1).selectOption(to)
+      await env.locator('.clauses select').first().selectOption(kind)
+      await env.getByText('Add clause',{exact:true}).first().click()
+      if(seed===8){
+        await env.getByText('Add clause',{exact:true}).nth(1).click()
+        await env.getByLabel('carries your seal').check()
+        await env.getByLabel('shows his credentials').check()
+        await env.getByPlaceholder(/e.g. peace/).fill('peace only')
+      }
+      await env.getByLabel(/Gold.*shekels/).first().fill(String(gold))
+      await btn('Send this envoy').click()
+    }
+    if(t===due){
+      payload=v.inbox.find(isReport)
+      const archive=section('Your archive')
+      assert.equal(await archive.locator('.item').count(),v.tablets.length)
+      assert(!(await archive.innerText()).includes(payload.body))
+      const additions=v.tablets.filter(x=>x.source.includes('brought home by your envoy'))
+      assert(payload.body.includes(seed===8?'his answer will come in its time':'I refuse your offer of alliance'))
+      assert.equal(payload.lag,0)
+      console.log(name,t,'snapshot / live',old.filter(i=>i.turn===t).length,v.inbox.length,
+        'archive / brought home',v.tablets.length,additions.length,'clauses',payload.clauses.length)
+      await p.locator('.brief-line').filter({hasText:name+' returns with his report'}).click()
+    }else if(t>due)await btn('Inbox').click()
+    if(t>=due){
+      await earlier.waitFor()
+      assert.equal(await latest(),whenCap(t,'Egypt'))
+      assert.equal(await report.count(),0)
+      await earlier.check()
+      assert.equal(await report.count(),Number(t>due))
+      if(t>due){
+        assert.equal(await report.locator('.body').textContent(),dated(payload.body,'Egypt'))
+        assert.equal(await report.locator('..').locator('h4.muted').innerText(),whenCap(due,'Egypt'))
+      }
+      await btn('People').click()
+      const person=await panel.locator('.item').filter({has:p.locator('h4').filter({hasText:name})}).first().innerText()
+      assert.equal(person.includes('on the road home'),t===due)
+      assert.equal(person.includes('came home with the answer'),t>due)
+      if(t===due+2){
+        await btn('One season back').click()
+        await btn('Inbox').click()
+        await earlier.waitFor()
+        assert.equal(await map(),due)
+        assert.equal(await latest(),whenCap(due+1,'Egypt'))
+        assert.equal(await report.count(),0)
+        await earlier.check()
+        assert.equal(await report.count(),1)
+        await btn('One season back').click()
+        assert.equal(await map(),due-1)
+        assert.equal(await report.count(),0)
+        for(const i of [due-1,due]){
+          const rows=timeline(read(i),'Egypt',i,t,asks,true)
+          assert.equal(rows.filter(isReport).length,Number(i===due))
+          assert.equal(Math.max(...rows.map(r=>r.turn)),i)
+        }
+        break
+      }
+      await btn('Your orders').click()
+    }
+    await seal.click()
+  }
+  delayControl(read(0))
+  await p.close()
+}
+try{
+  console.log('Chromium',browser.version())
+  await run('Mane',27,'Mitanni','alliance',50,4)
+  await run('Nakhtmin',8,'Hatti','peace',0,6)
+  await run('Tehip-tilla',1,'Mitanni','alliance',50,4)
+  assert.equal(outside+errors,0)
+}finally{await browser.close(); console.log({outside,errors})}
