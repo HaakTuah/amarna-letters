@@ -215,11 +215,11 @@ export class OrderValidator {
     const far = (province: string): boolean => wordHomeAt(S, this.map, courtOf(S, this.map, power), province, S.turn) !== S.turn;
     const spendAt = (province: string, cost: number): string | null => (far(province) ? (cost < 0 ? "a cost cannot be negative" : null) : spend(cost));
 
-    const ownUnit = (province: string): [string | null, Unit | null] => {
+    const ownUnit = (province: string, role?: "receiver"): [string | null, Unit | null] => {
       const unit = unitAt(S, province);
       if (!Map.exists(province)) return [`there is no province called '${province}'`, unit];
       if (unit === null || unit.power !== power) return [OrderValidator.notYours(unit, province, Sight()), unit];
-      if (orderedUnits.has(province)) return [`the troops in ${Map.get(province).name} already have an order`, unit];
+      if (role !== "receiver" && orderedUnits.has(province)) return [`the troops in ${Map.get(province).name} already have an order`, unit];
       return [null, unit];
     };
 
@@ -240,7 +240,7 @@ export class OrderValidator {
 
     // The checks, by kind of order, live in validator-armies.ts, validator-economy.ts, validator-people.ts and validator-letters.ts.
     const v: Checking = {
-      S, Map, power, orders,
+      S, Map, power, orders, accepted: result.accepted,
       assayed, roadsSet, ceded, fortified, sallied, orderedUnits, raisedIn, busyCharacters, ransomed, renewed, hiredNow, tollsSet, taxesSet, peopleSet,
       get dispatches() { return dispatches; },
       get seekCount() { return seekCount; },

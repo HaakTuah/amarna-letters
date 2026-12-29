@@ -3,10 +3,11 @@
  */
 import { isBlank } from "../core/text.ts";
 import { cessionAgreed } from "../model/cession.ts";
-import type { Order } from "../model/orders.ts";
+import type { FoldOrder, Order } from "../model/orders.ts";
 import { forMen, LandData, menAvailable, menOf } from "../model/land.ts";
 import { countOf } from "../model/counts.ts";
 import { isAlive, unitAt } from "../model/state.ts";
+import { foldSourceRefusal } from "../model/units.ts";
 import { buildGold, landRefusal, levelOf, WorkKindValues, WorksData, workLevelText, workName } from "../model/works.ts";
 import type { Checking } from "./validator-context.ts";
 import { courtOf, seatOf, wordHomeAt } from "./court.ts";
@@ -151,18 +152,8 @@ export function checkArmyOrder(v: Checking, order: Order): string | null | undef
       return null;
     }
 
-    case "fold": {
-      const [why, unit] = ownUnit(order.unit);
-      if (why !== null || unit === null) return why;
-      const [whyInto, into] = ownUnit(order.into);
-      if (whyInto !== null || into === null) return whyInto;
-      if (into === unit) return "a unit cannot fold into itself";
-      if (unit.commander !== null) return "it has a commander; relieve him first, or fold the other troops into his";
-      if (unit.hiredMen > 0) return "the band hired into it serves on its own terms; it cannot be folded into other troops";
-      if (into.kind !== unit.kind) return `an ${unit.kind === "Army" ? "army" : "fleet"} folds only into another ${unit.kind === "Army" ? "army" : "fleet"}`;
-      if (!Map.canMove(unit.kind, unit.province, into.province)) return `${Map.get(into.province).name} is not a march from ${Map.get(unit.province).name} for ${unit.kind === "Army" ? "an army" : "a fleet"}`;
-      return null;
-    }
+    case "fold":
+      return checkFold(v, order);
 
     case "cede": {
       const cp = order;
@@ -192,4 +183,20 @@ export function checkArmyOrder(v: Checking, order: Order): string | null | undef
       return v.knownOwner(order.province) === power ? null : `you do not hold ${Map.get(order.province).name}`;
   }
   return undefined;
+}
+
+function checkFold(v: Checking, order: FoldOrder): string | null {
+  const [why, unit] = v.ownUnit(order.unit);
+  if (why !== null || unit === null) return why;
+  const [whyInto, into] = v.ownUnit(order.into, "receiver");
+  if (whyInto !== null || into === null) return whyInto;
+  if (into === unit) return "a unit cannot fold into itself";
+  const refusal = foldSourceRefusal(unit);
+  if (refusal !== null) return refusal;
+  if (into.kind !== unit.kind) return `${unit.kind === "Army" ? "an army" : "a fleet"} folds only into another ${unit.kind === "Army" ? "army" : "fleet"}`;
+  if (!v.Map.canMove(unit.kind, unit.province, into.province)) return `${v.Map.get(into.province).name} is not a march from ${v.Map.get(unit.province).name} for ${unit.kind === "Army" ? "an army" : "a fleet"}`;
+  // Several units may join one, but letting a receiving unit fold again would march the same men twice.
+  if (v.accepted.some((o) => o.type === "fold" && (o.into === order.unit || o.unit === order.into)))
+    return "troops cannot both receive and join other troops in one season";
+  return null;
 }
