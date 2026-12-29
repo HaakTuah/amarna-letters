@@ -89,7 +89,12 @@ destroyed, though the attacker does not get in. Script kings fold their remnants
 into a larger unit of their kind next to them that stays put, or disband them in their own land (`bots/remnants.ts`;
 `--no-remnant-play`, `--remnant-play-half`). Order `fold` (unit, the province of the troops it joins; every seat): it
 marches there and joins them after the season's moves, its men, food, chest and savings with it; not a unit under a
-commander or with a hired band.
+commander or with a hired band. Only the joining unit spends its order. The receiving unit keeps its own order,
+including a Hold. After moves and gifts the named province must still contain the king's own troops of the same kind,
+even if a different unit arrived there. A disband there follows the join. Several units may join one, but the
+first accepted fold rules out a second that would send its receiver on or make its source receive other troops.
+A command granted before the march also prevents the source from joining. Save version 99 covered this repair
+alone. Version 100 includes it with [the seal's waiting list](62-the-players-screen.md).
 
 ## The people of 1346 in their posts (`Governors1346`, `Residents1346` in `rules/cast.ts`)
 

@@ -17,6 +17,7 @@ export interface Checking {
   readonly Map: WorldMap;
   readonly power: Power;
   readonly orders: readonly Order[];
+  readonly accepted: readonly Order[];
   readonly assayed: HSet<string>;
   readonly roadsSet: HSet<string>;
   readonly ceded: HSet<string>;
@@ -60,6 +61,6 @@ export interface Checking {
   spendAt(province: string, cost: number): string | null;
   /** Whether a province lies beyond the season's reach of this court, where gold that is there pays (#587). */
   far(province: string): boolean;
-  ownUnit(province: string): [string | null, Unit | null];
+  ownUnit(province: string, role?: "receiver"): [string | null, Unit | null];
   ownCharacter(id: string, mustBeHome?: boolean): string | null;
 }
