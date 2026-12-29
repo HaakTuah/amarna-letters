@@ -3,7 +3,7 @@
  * checks a clause must pass. The words are the same whoever writes the letter, so a clause leaves no tell of its writer.
  */
 import { AllPowers, type Power, land } from "../model/power.ts";
-import { ClauseKindValues, NewsKinds, ProposalKinds, RequestKinds, type Clause, type ClauseKind } from "../model/clauses.ts";
+import { AnswerKinds, ClauseKindValues, NewsKinds, ProposalKinds, type Clause, type ClauseKind } from "../model/clauses.ts";
 import { WorldMap } from "../model/map.ts";
 import { year, seasonIndex } from "./calendar.ts";
 
@@ -21,62 +21,38 @@ const up = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const troopsOf = (p: Power | null, from: Power, to: Power): string =>
   p === null ? "troops" : p === to ? "your troops" : p === from ? "my troops" : `the troops of ${land(p)}`;
 
-/** What an answer names: "your offer of peace", "your request for gold". */
-function named(k: ClauseKind | null): string {
-  switch (k) {
-    case "peace":
-      return "your offer of peace";
-    case "noAttack":
-      return "your word that your troops will not enter my land";
-    case "alliance":
-      return "your offer of alliance";
-    case "against":
-      return "your call to stand together";
-    case "support":
-      return "your offer of support";
-    case "tribute":
-      return "your offer of tribute";
-    case "cede":
-      return "your offer of land";
-    case "passage":
-      return "your offer of passage";
-    case "basing":
-      return "your offer of a place within your walls";
-    case "tollFree":
-      return "your offer of free passage for my goods";
-    case "fugitives":
-      return "your offer to send back each other's runaways";
-    case "protect":
-      return "your offer of protection";
-    case "serve":
-      return "your offer to serve me";
-    case "askProtect":
-      return "your plea to be protected";
-    case "askServe":
-      return "your demand that I serve you";
-    case "askGold":
-      return "your request for gold";
-    case "askSupport":
-      return "your request for support";
-    case "askWithdraw":
-      return "your demand that my troops withdraw";
-    case "askCede":
-      return "your demand for land";
-    case "askTribute":
-      return "your demand for tribute";
-    case "askHelp":
-      return "your plea for help";
-    case "askOath":
-      return "your call for an oath";
-    case "askPassage":
-      return "your request for passage";
-    case "askBasing":
-      return "your request for a place within my walls";
-    case "askTollFree":
-      return "your request that I take no toll on your goods";
-    default:
-      return "your words";
-  }
+/** The term as the answering king names it, in the picker and in his words. */
+const terms = new Map<ClauseKind, string>([
+  ["peace", "your offer of peace"],
+  ["noAttack", "your vow to keep troops off my land"],
+  ["alliance", "your offer of alliance"],
+  ["against", "your call to stand together"],
+  ["support", "your offer to support my move"],
+  ["tribute", "your offer of yearly tribute"],
+  ["cede", "your offer of land"],
+  ["passage", "your offer of troop passage"],
+  ["basing", "your offer to host my troops"],
+  ["tollFree", "your offer to waive tolls"],
+  ["fugitives", "your call to return runaways"],
+  ["protect", "your offer to protect my land"],
+  ["serve", "your offer to serve me"],
+  ["askGold", "your request for gold"],
+  ["askSupport", "your plea for my support"],
+  ["askWithdraw", "your call for my troops to leave"],
+  ["askCede", "your demand for land"],
+  ["askTribute", "your demand for yearly tribute"],
+  ["askHelp", "your plea for siege relief"],
+  ["askOath", "your call for an oath"],
+  ["askPassage", "your request for troop passage"],
+  ["askBasing", "your request to base troops here"],
+  ["askTollFree", "your plea for toll-free trade"],
+  ["askProtect", "your plea for my protection"],
+  ["askServe", "your demand that I serve you"],
+  ["gift", "your greeting-gift of gold"],
+]);
+
+export function answerName(k: ClauseKind | null): string {
+  return k === null ? "your words" : terms.get(k) ?? "your words";
 }
 
 /** "until the third season of year 2", or nothing for a grant that stands until revoked. */
@@ -160,30 +136,44 @@ export function renderClause(c: Clause, from: Power, to: Power): string {
     case "newsSiege":
       return `${up(kingOf(c.power, from, to))} ${c.power === from || c.power === to ? "besiege" : "besieges"} ${place(c.province)}.`;
     case "accept":
-      return `I accept ${named(c.answers)}.`;
+      return `I accept ${answerName(c.answers)}.`;
     case "refuse":
-      return `I refuse ${named(c.answers)}.`;
+      return `I refuse ${answerName(c.answers)}.`;
     case "counter":
       return counter(c);
   }
 }
 
+function counterSupport(c: Clause): string {
+  const move = c.answers === "support" ? "your troops support my move" : "my troops support your move";
+  const start = c.province === null ? "" : ` from ${place(c.province)}`;
+  const end = c.to === null ? "" : ` into ${place(c.to)}`;
+  const when = c.turn !== null && c.turn > 0 && Number.isInteger(c.turn) ? ` in ${seasonWords(c.turn)}` : "";
+  return `I propose instead that ${move}${start}${end}${when}.`;
+}
+
+/** Only the counter’s own particulars are known. The original kind tells us who would give what. */
 function counter(c: Clause): string {
+  const again = `Let us speak again of ${answerName(c.answers)}.`;
   switch (c.answers) {
-    case "askGold":
     case "gift":
-      return `I cannot send what you ask, but I will send ${shekels(c.amount)}.`;
-    case "askTribute":
+    case "askGold":
     case "tribute":
-      return `Not that much: ${shekels(c.amount)} each year.`;
-    case "askSupport":
+    case "askTribute": {
+      if (c.amount === null) return again;
+      const payer = c.answers === "gift" || c.answers === "tribute" ? "you send me" : "I send you";
+      const purpose = c.answers === "gift" ? " as a greeting-gift" : c.answers === "askGold" ? "" : " each year as tribute";
+      return `I propose instead that ${payer} ${shekels(c.amount)}${purpose}.`;
+    }
     case "support":
-      return `Not then: my troops will support the move of yours from ${place(c.province)} into ${place(c.to)} in ${c.turn !== null ? seasonWords(c.turn) : "a later season"}.`;
-    case "askCede":
+    case "askSupport":
+      return counterSupport(c);
     case "cede":
-      return `Not that land, but ${place(c.province)}.`;
+    case "askCede":
+      if (c.province === null) return again;
+      return `I propose instead that ${c.answers === "cede" ? "you give me" : "I give you"} the land of ${place(c.province)}.`;
     default:
-      return `Not as you ask: ${named(c.answers).replace(/^your /, "let us speak again of ")}.`;
+      return again;
   }
 }
 
@@ -251,7 +241,7 @@ export function clauseError(c: Clause, from: Power, to: Power, turn: number): st
     case "accept":
     case "refuse":
     case "counter":
-      if (c.answers === null || !([...ProposalKinds, ...RequestKinds, "gift"] as readonly string[]).includes(c.answers)) return needs("the kind of proposal or request it answers");
+      if (c.answers === null || !AnswerKinds.includes(c.answers)) return needs("the kind of proposal or request it answers");
       if (c.kind === "counter" && ["askGold", "askTribute", "tribute", "gift"].includes(c.answers) && (c.amount === null || c.amount < 0)) return needs("the amount offered instead");
       if (c.kind === "counter" && c.province !== null && !anywhere(c.province)) return `there is no province called '${c.province}'`;
       if (c.kind === "counter" && c.to !== null && (!anywhere(c.to) || c.province === null || !Map.areAdjacent(c.province, c.to))) return "a counter's move must be between bordering provinces";

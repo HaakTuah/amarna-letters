@@ -1,4 +1,4 @@
-import { AllPowers, WorldMap, clause, renderClause, type Clause, type ClauseKind, type Power } from "@amarna/engine";
+import { AllPowers, AnswerKinds, WorldMap, answerName, clause, renderClause, type Clause, type ClauseKind, type Power } from "@amarna/engine";
 import { useState } from "react";
 import { powerName, provinceName } from "../ui/format.ts";
 import { num } from "./orders/form.ts";
@@ -63,8 +63,6 @@ const Groups: [string, [ClauseKind, string][]][] = [
   ["News", [["newsTroops", "troops stand in"], ["newsStrength", "troops are few or many"], ["newsTaken", "has taken"], ["newsSiege", "besieges"]]],
   ["Answers", [["accept", "I accept"], ["refuse", "I refuse"], ["counter", "not that, but this"]]],
 ];
-
-const Answerable: ClauseKind[] = ["peace", "noAttack", "alliance", "against", "support", "tribute", "cede", "passage", "basing", "tollFree", "fugitives", "askGold", "askSupport", "askWithdraw", "askCede", "askTribute", "askHelp", "askOath", "askPassage", "askBasing", "askTollFree", "gift"];
 
 /**
  * Builds a letter's, a tablet's or an answer's clauses from the templates (build order item 8). Each clause shows its words
@@ -136,9 +134,9 @@ export function ClauseEditor({
         </select>
         {uses.includes("answers") && (
           <select value={answers} onChange={(e) => setAnswers(e.target.value as ClauseKind)} title="What it answers">
-            {Answerable.map((k) => (
+            {AnswerKinds.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {answerName(k)}
               </option>
             ))}
           </select>

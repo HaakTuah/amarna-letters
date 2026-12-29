@@ -61,6 +61,7 @@ export type ClauseKind = (typeof ClauseKindValues)[number];
 /** The kinds a king offers or asks for, which an answer (accept, refuse, counter) can name. */
 export const ProposalKinds: readonly ClauseKind[] = ["peace", "noAttack", "alliance", "against", "support", "tribute", "cede", "passage", "basing", "tollFree", "fugitives", "protect", "serve"];
 export const RequestKinds: readonly ClauseKind[] = ["askGold", "askSupport", "askWithdraw", "askCede", "askTribute", "askHelp", "askOath", "askPassage", "askBasing", "askTollFree", "askProtect", "askServe"];
+export const AnswerKinds: readonly ClauseKind[] = [...ProposalKinds, ...RequestKinds, "gift"];
 export const NewsKinds: readonly ClauseKind[] = ["newsTroops", "newsStrength", "newsTaken", "newsSiege"];
 /**
  * What the one who receives the letter would give, were he to agree: a script king never seals a tablet that holds one,

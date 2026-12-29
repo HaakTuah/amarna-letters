@@ -18,6 +18,12 @@ local play, and a screen for a human seat's standing answers. The report is `doc
     ("in league with the Habiru");
   - news: `newsTroops`, `newsStrength` (few or many), `newsTaken`, `newsSiege`;
   - answers: `accept`, `refuse`, `counter` (naming what it offers instead).
+- **What it answers.** An acceptance, refusal or counter may name any proposal, request or greeting-gift
+  (`AnswerKinds`), including protection and service in either direction. Only the kind is named, so the reply
+  cannot compare amounts or dates with a particular earlier clause. The picker and templates speak for the
+  answering king. A counter to an offer of tribute proposes what **you** send **me** each year, one to a demand
+  what **I** send **you**. The same distinction holds for gifts and requests for gold, land and support. These
+  words neither move gold nor seal a tablet. Save version 101 records the new wording in audience histories.
 - **Templates.** `renderClause` gives each clause its words, the same whoever writes it ("Send me 50 shekels of gold.";
   "In the third season of year 2, my troops will support the move of your troops from Byblos into Sidon."). A season is
   named by the year every court counts alike, not by a court's own season names. `clauseTag` gives the short form the
