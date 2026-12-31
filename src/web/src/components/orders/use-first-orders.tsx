@@ -28,7 +28,7 @@ function arrive(back: HTMLButtonElement) {
 }
 
 /** One way back, beside the section just opened. Keep the forms mounted and the map where the player left it. */
-export function useFirstOrders({ draft, v, me, ready, reserved, others }: OrdersContext, queued: boolean) {
+export function useFirstOrders({ draft, state, v, me, ready, reserved, others }: OrdersContext, queued: boolean) {
   const [visit, setVisit] = useState<{ section: Section; from: HTMLButtonElement } | null>(null);
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -50,15 +50,18 @@ export function useFirstOrders({ draft, v, me, ready, reserved, others }: Orders
   const troops = draft.units.size > 0;
   const envoy = others.length > 0 && ready.some(person => !reserved.has(person.id));
   const heading = (
-    <nav aria-label="First orders" style={{ overflowWrap: "anywhere", scrollMargin: ".35rem" }}>
+    <nav aria-label="First orders" style={{ overflowWrap: "anywhere", scrollMargin: ".35rem", lineHeight: 1.3 }}>
       <h3><Emblem power={me} /> {asSeenBy(me, () => powerName(me))}’s court at {provinceName(v.courtAt)}</h3>
       <div className="row">
         {go("Council", v.council ? "Consult council" : "Council settings")}
         {troops ? go("Troops", "Order troops") : go("Treasury", "Treasury")}
         {envoy ? go("Envoys", "Send an envoy") : go("Court", "Visit court")}
       </div>
-      <p>{v.openAge ? "Build your realm’s wealth in an age without end." : "Build your realm’s wealth. Lead the scoreboard when the age ends to win."} {accounts(v)}</p>
-      <p>{queued ? "Seal includes your queued orders." : troops ? "With no new orders, Seal sends Hold to your troops." : "You can seal without giving orders."}</p>
+      <p>
+        {queued ? "Seal includes your queued orders." : troops ? "Seal now sends Hold to your troops." : "You can seal without giving orders."}
+        {state.config.sleepingSeats && " You can sleep until needed or use Wake now."}
+      </p>
+      <p>{v.openAge ? "Build your realm’s wealth in an age without end." : "Build wealth. Top the scoreboard at age’s end."} {accounts(v)}</p>
     </nav>
   );
   const summary = <summary style={{ ...target, cursor: "pointer", alignContent: "center" }}>Accounts and travel times</summary>;
