@@ -426,12 +426,11 @@ function movesOf(f: SeasonFrame, prev: SeasonFrame | null, seen: readonly FrameM
           : null;
       const foreignUnit = met !== null;
       const foreignLand = m.targetOwner !== null && m.targetOwner !== m.power;
-      // Walls not its own: getting in is an attack, but takes the city only if it stormed them (it then holds it).
+      // The march establishes arrival alone. Changes of control are reported separately as the court learns of them.
       const walls = m.targetOwner !== m.power && (wallsBefore ?? prev.walls).has(t);
       const attack = foreignUnit || foreignLand || walls;
       const style: MoveStyle = !m.succeeded ? "Bounce" : attack ? "Attack" : "Move";
-      const took = (f.owner.get(t) ?? null) === m.power;
-      const verb = m.succeeded ? (attack ? (walls && !took ? "got within the walls of" : "attacked and took") : "moved to") : "was stopped short of";
+      const verb = m.succeeded ? (attack ? "reached" : "moved to") : "was stopped short of";
       moves.push({
         power: m.power,
         kind: m.kind,

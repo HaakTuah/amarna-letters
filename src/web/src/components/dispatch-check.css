@@ -1,0 +1,8 @@
+dialog.dispatch-check {
+    margin: auto;
+    color: var(--ink);
+    width: min(27rem, 100% - 2rem);
+    overflow-wrap: anywhere;
+}
+.dispatch-check::backdrop { background: rgb(20 16 12 / 50%); }
+.dispatch-check button { flex: auto; min-height: 44px; white-space: normal; }

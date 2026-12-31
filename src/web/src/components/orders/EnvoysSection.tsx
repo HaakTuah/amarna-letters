@@ -21,7 +21,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
   const amounts = useEnvoyAmounts(c);
   return (
     <div className="section">
-      <h3>Envoys</h3>
+      <h3 id="orders-envoys">Envoys</h3>
       {ready.length === 0 ? (
         <p className="muted">No envoy is at court and free this season.</p>
       ) : (
@@ -73,12 +73,13 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                   {greetingText.length > 0 ? greetingText : "(no greeting)"}
                 </div>
               </div>
-              <div className="field">
+              <div className="field" id="orders-letter">
                 <span>
                   {structured
                     ? "Your letter, in clauses (structured press: kings write only these, and the envoy recites them)"
                     : "The letter's clauses (kings who read only clauses read these; optional beside your words)"}
                 </span>
+                <small>Choose <strong>Send this envoy</strong> below to queue your letter before sealing.</small>
                 <ClauseEditor draft={c.draft.fields.letterClause} clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
               </div>
               {!structured && (
@@ -112,6 +113,23 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                   <input type="checkbox" checked={f.noInventory} disabled={f.gold <= 0} onChange={(e) => set({ noInventory: e.target.checked })} /> no inventory
                 </label>
               </div>
+              <div className="field" id="orders-tablet" style={{ marginTop: ".4rem" }}>
+                <span>A tablet for both kings to seal (optional, {shekels(price("tabletFee"))} for the scribe)</span>
+                {!structured && <textarea maxLength={1200} value={f.tabletText} onChange={(e) => set({ tabletText: e.target.value })} placeholder="By Shamash: ..." />}
+                <ClauseEditor draft={c.draft.fields.tabletClause} clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
+                <label>
+                  <input type="checkbox" checked={f.oath} onChange={(e) => set({ oath: e.target.checked })} /> a sworn alliance
+                  {state.config.sharedVictory ? " (counts for a shared victory)" : ""}
+                </label>
+                <label>
+                  A vassal treaty:{" "}
+                  <select value={f.vassal} onChange={(e) => set({ vassal: e.target.value as "" | "me" | "them" })}>
+                    <option value="">no</option>
+                    <option value="me">I am the vassal</option>
+                    <option value="them">they are my vassal</option>
+                  </select>
+                </label>
+              </div>
               <div className="field" style={{ marginTop: ".4rem" }}>
                 <span>Authority (AUTHORITY AND PASSAGE in the rules)</span>
                 <div className="row">
@@ -143,23 +161,6 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                   </div>
                 )}
               </div>
-              <div className="field" style={{ marginTop: ".4rem" }}>
-                <span>A tablet for both kings to seal (optional, {shekels(price("tabletFee"))} for the scribe)</span>
-                {!structured && <textarea maxLength={1200} value={f.tabletText} onChange={(e) => set({ tabletText: e.target.value })} placeholder="By Shamash: ..." />}
-                <ClauseEditor draft={c.draft.fields.tabletClause} clauses={f.tabletClauses} onChange={(cs) => set({ tabletClauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
-                <label>
-                  <input type="checkbox" checked={f.oath} onChange={(e) => set({ oath: e.target.checked })} /> a sworn alliance
-                  {state.config.sharedVictory ? " (counts for a shared victory)" : ""}
-                </label>
-                <label>
-                  A vassal treaty:{" "}
-                  <select value={f.vassal} onChange={(e) => set({ vassal: e.target.value as "" | "me" | "them" })}>
-                    <option value="">no</option>
-                    <option value="me">I am the vassal</option>
-                    <option value="them">they are my vassal</option>
-                  </select>
-                </label>
-              </div>
               {v.tablets.length > 0 && (
                 <div className="field">
                   <span>Show tablets you hold as evidence</span>
@@ -181,7 +182,6 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
               >
                 Send this envoy
               </button>
-              <p className="muted">This adds the envoy to your queue. Seal submits your orders.</p>
             </>
           )}
         </>

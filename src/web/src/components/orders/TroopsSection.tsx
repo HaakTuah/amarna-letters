@@ -41,6 +41,7 @@ export function TroopsSection({ c, jump }: { c: OrdersContext; jump?: (to: Desti
         .sort((a, b) => byName(a[0], b[0]))
         .map(([at, d]) => {
           const unit = draft.unitAt(at)!;
+          const canBesiege = unit.kind === "Army" && v.walls.getOrDefault(at, 0) > 0 && v.owner.tryGet(at) !== me;
           // Item 17++: the troops of its own kind next to it that it may join.
           const foldsInto = (from: string): string[] => [...draft.units.keys()].filter((x) => x !== from && draft.unitAt(x)?.kind === unit.kind && map().canMove(unit.kind, from, x));
           const change = (patch: Partial<typeof d>): void => {
@@ -51,6 +52,13 @@ export function TroopsSection({ c, jump }: { c: OrdersContext; jump?: (to: Desti
             <div className="unitrow" key={at} id={arrivalId("Unit", v.units.indexOf(unit))}>
               <TroopLabel unit={unit} holds={holds.has(at)}>
                 <MovementReport row={unit} view={v} jump={jump} />
+                {canBesiege && unit.reported === 0 && (
+                  <span className="march">
+                    {v.sieges.some(s => s.province === at && s.besieger === me)
+                      ? "Hold continues your siege."
+                      : "To start a siege, choose Besiege the city. Hold alone won’t start one."}
+                  </span>
+                )}
               </TroopLabel>
               <select value={d.kind} onChange={(e) => change({ kind: e.target.value, target: null, to: null })}>
                 <HoldOptions draft={draft} at={at} />
@@ -58,7 +66,7 @@ export function TroopsSection({ c, jump }: { c: OrdersContext; jump?: (to: Desti
                 <option value="force">Move by forced march</option>
                 <option value="support">Support</option>
                 {unit.kind === "Fleet" && map().get(at).isSea && <option value="convoy">Convoy</option>}
-                {unit.kind === "Army" && v.walls.getOrDefault(at, 0) > 0 && v.owner.tryGet(at) !== me && <option value="besiege">Besiege the city</option>}
+                {canBesiege && <option value="besiege">Besiege the city</option>}
                 <option value="disband">Disband</option>
                 {!map().get(at).isSea && v.owner.tryGet(at) === me && <option value="settle">Disband and settle its men here</option>}
                 {unit.commander === null && foldsInto(at).length > 0 && <option value="fold">Join the troops next to it</option>}

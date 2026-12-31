@@ -24,6 +24,7 @@ import { MarkInfo } from "../components/MarkInfo.tsx";
 import { OrdersPanel } from "../components/OrdersPanel.tsx";
 import { SeasonBrief } from "../components/SeasonBrief.tsx";
 import { SealBar } from "../components/SealBar.tsx";
+import { useSeal } from "../components/use-seal.tsx";
 import { requestView, showDestination, type Destination } from "../ui/waiting.ts";
 import { PeoplePanel } from "../components/PeoplePanel.tsx";
 import { ProvinceInfo } from "../components/ProvinceInfo.tsx";
@@ -151,6 +152,7 @@ export function Play() {
     setSheet(false);
     showDestination(r.section);
   }, [s, request, closeCards]);
+  const { seal, prompt } = useSeal(s, briefLine);
 
   // A free spectator game of script kings from a link (play?watch=SEED), for showing a game to someone.
   useEffect(() => {
@@ -356,11 +358,6 @@ export function Play() {
     setFollowId(null);
     setTracking(false);
     setTab("season");
-  };
-  /** The season's orders sealed (item 19+++ plays the seal): by the seal bar or its shortcut. */
-  const seal = (sleep: boolean): void => {
-    if (pendingOrders === null || draft === null || s.pendingOrders !== pendingOrders) return;
-    if (s.submitOrders(pendingOrders.key, { ...draft.build(), stayAwake: !sleep })) player.play("seal");
   };
   /** A window opened by its key: shown when the page offers it now (a tab it hides is left alone), never toggled. */
   const open = (t: string, offered: boolean): (() => void) => () => {
@@ -596,6 +593,7 @@ export function Play() {
       </header>
 
       <CourtStrip scene={scene} />
+      {prompt}
 
       <section className="mapcol">
         <GameMap
