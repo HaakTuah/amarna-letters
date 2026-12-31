@@ -77,9 +77,12 @@ nothing. Seal and sleep is available at tables with sleeping seats. An open audi
 **Return to audience** or N goes back to the same envoy without answering, as does F1. The tabs keep their places.
 “1 answer due” counts the current exchange. Ending the audience applies only to this envoy. Another may follow.
 
-On the opening board a human sees that the first decision opens automatically. Season distinguishes an
-available manual step, an open decision and a season in progress. It says orders are being sent only while
-the submitted request remains with the page. The phase alone cannot tell whether a player has acted.
+The first decision opens automatically. On turn one a free ruler at court sees the realm, court, aim and
+one figure in **Your orders**. That figure is the debt due soonest, or troop pay if there is no debt,
+or the treasury if neither applies. **Accounts and travel times** opens the detail shown in full on later
+turns. Three shortcuts lead to the council or its settings, troops or the treasury, and envoys or the court.
+**Back to first orders** keeps the draft. Season distinguishes a manual step, an open decision and play
+in progress. It says orders are being sent only while the page still has the submitted request.
 
 The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
 leaves out the empty brief. “0 new matters” counts changes since the last seal, even with orders queued. The line above
@@ -87,7 +90,9 @@ names whose orders the seal will send, using the active seat's display name. On 
 leaves room for the panel. Looking back, watching or reading a finished game gives no power to seal. At a shared
 table the player switches to the seat whose answer is wanted before seeing its list.
 
-On short upright phones, a [map card](32-the-map-at-a-glance.md) can use the full height left to the map.
+**Enlarge the panel** and **Show the map** share a button beside the tabs on upright phones. On short
+landscape screens the timeline stays with the map. A [map card](32-the-map-at-a-glance.md) can use the
+full height left to the map on short upright phones.
 On a phone the name and Close stay pinned while the other names, History and Learn more scroll with the facts.
 A swipe or wheel over the card scrolls it independently of the map and orders.
 
@@ -97,12 +102,39 @@ unit when only unit orders are queued. It disappears when the last one goes. A q
 seal. The count leaves out standing orders, standing answers, council settings and private notes. This is the
 ruler's own draft, written after the request, so it adds nothing to what a seat is told.
 
-A queued envoy opens in place. The first line names the envoy and court. Gold to carry stands apart from
+**Send this envoy** queues a letter. Until then, words or added clauses in the letter or proposed tablet
+bring up a [question at the seal](54-keys.md). Return to finish, choosing another envoy if necessary, or
+discard that draft and send the other orders. Choosing a clause without adding it, setting authority or
+selecting gold alone gives no warning. An oath or vassal choice on a blank tablet is left out. The form
+says so and still allows the letter to go.
+
+The chooser gives the envoy’s claimed languages and, for a starting power, the court’s language.
+Understanding can take time or fail. A queued envoy opens in place. Gold to carry stands apart from
 the letter's words, so “Send me 17 shekels of gold” can sit beside “No gold to carry”. Opening the order
 shows the greeting, letter, mandate, credentials and limits, proposed tablet and evidence where chosen.
 The text comes from the draft and the ruler's own view, including the names in a claim or debt instruction.
-Remove stays beside the order and returns focus to the group. When only unit orders remain, the group
-shows their count.
+Copies for evidence keep their archive order, seals and dates where known. The queue expands the short
+preview to the words on a readable copy. Remove returns focus to the group. To change the letter,
+remove it and write again. When only unit orders remain, the group shows their count.
+
+**At an audience.** Compare what the envoy says, the inventory and what the weighers found. **Your earlier
+copy** opens the words of a starting tribute treaty only when the court holds just one copy naming both
+parties. Its two seals, words and clauses must match the opening form for tribute, service and protection.
+An unread or repudiated copy, one with an examination result or one signed by an envoy gets no summary.
+Check **Your archive** when orders next open. Evidence the visitor shows and the new proposal stand apart.
+
+With a proposal or the other ruler’s seal in play, **Full wording** beside **Answer** separates speech,
+the choice on the whole incoming tablet and any fresh offer. Saying yes alone seals nothing.
+The choice to seal stands once answered and takes effect at the end of the audience. Only a visitor who
+still carries an unused seal can be offered a separate tablet of clauses. The envoy decides whether to
+seal it. Even with both seals, a promised shipment still takes an order. The ruler can break the promise.
+Full press still allows prose. [Revising a particular offer term by term](14-structured-press.md#diplomatic-turns)
+remains for later.
+
+**People** uses the current decision for that ruler, including arrivals since the last closed season.
+A returned envoy may appear under **Others you know of**, outside the chooser. Read the dated report in
+**Inbox** and check the seals on any copy. A return alone tells neither what the visitor heard nor what
+the other ruler agreed to.
 
 ### What counts
 
@@ -119,10 +151,16 @@ establish what is already there. At orders the list runs in this order.
    order due now whose conditions hold keeps that unit off the list. The usual hold adds nothing.
 6. A letter delivered directly to the king in the inbox.
 
-A failed move in **Season** or at the unit reached by **Next** can open **Movements last season** in
-the Inbox. The button opens the whole report. The ruler must have received it for those moves, with
-both places named together. A delayed message from distant troops stays in the Inbox on its own date.
-The movement line itself still selects the destination on the map.
+For a failed move or an attack, **Season** and the ruler’s unit row can open **Movements last season**
+in the Inbox. The route must match the court’s current report. Guest entry identified in the ruler’s
+view reads as a move. A delayed message from distant troops stays in the Inbox on its own date.
+The movement line selects the destination on the map.
+
+“Reached” says where the troops went. When a single assault in the immediate report clearly says the
+walls held, the Inbox can say so above the full account, including the loss of a defending army where
+both the move record and the report confirm it. For an army last seen this season inside walls the ruler
+does not hold, Troops points to **Besiege the city** or explains that Hold continues the
+[siege](61-the-rules-a-player-reads/02-walls-sieges-and-terrain.md).
 
 The runner keeps track through sleep and rebuilds it by reading the recorded seasons when a saved game continues.
 The entry keeps the age of the change until the next seal, while the person, unit or letter still waits. A stand-in

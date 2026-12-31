@@ -120,8 +120,52 @@ The notice groups several moves, so the button names the report and leaves the e
 Three regression tests failed on the earlier screen. The checks include two armies trying to exchange
 places, the move into an empty Tuwanuwa, a distant army and the same report viewed from another season.
 
+## 31 December 2026
+
+At `1a62c632` the build still uses format 102. Since `a9ac046f` the simulation and script sources are
+unchanged, including `src/engine/src`, `src/game/src/bots` and the requests in `src/llm/src`. The built worker
+matched byte for byte. These screen changes leave rules and balance alone. The earlier changes to joining
+troops and recording replies are part of 102.
+
+**Reading the reports.** In `src/web/test/walls-held.test.ts`, Egypt lost its army at Hazzatu and kept
+the city in that assault. Mitanni reached Isuwa with two supports and the walls held. In the coastal
+case in `src/engine/test/map-and-seas.test.ts`, the siege of Gaza made no progress until Egypt’s fleet
+held its waters. The [player’s guide](../design/61-the-rules-a-player-reads/02-walls-sieges-and-terrain.md)
+now distinguishes starting a siege, holding and making progress.
+
+**Two journeys to Hatti.** In two Free first games as Egypt, seed 635, the other kings and envoys followed
+scripts and the narrator used templates. Both letters proposed alliance. Each had a separate alliance
+clause on a tablet marked as sworn, with no gold, added authority or evidence. On the enlarged phone
+panel the unfinished letter stopped the seal. After **Send this envoy**, the queue showed the terms.
+There were no other new opening orders. Each of 17 visits ended on the first answer. Only Arwad’s peace
+tablet was signed at Egypt’s court. On turn four, if still waiting, Egypt set a standing answer for an
+inventory of at least one shekel with no tablet to seal.
+
+- Pihhuniya returned on turn four with a copy sealed by Egypt and Hatti on turn two.
+- Haamashshi returned on turn six reporting that nobody understood him. Egypt had no Hatti tablet.
+
+Both were back and free under **Others you know of**, outside the envoy chooser. Language claims in
+the chooser can differ from what the court learns later. The terms, audience summaries, reports and
+archive results matched `e6dd2d1b`, where People still showed travel. The separate turn-two history check
+also matched. A servant’s past can say “came home with the answer” even when nobody understood him.
+The journey records arrival before understanding. Check the dated Inbox report and both seals on a copy.
+Neither proves a promise was kept.
+
+**Screen checks.** The web checks counted 334 passes and one opt-in skip across 66 files. Four longer
+files were separate. The production build passed with a chunk size warning. At `e6dd2d1b`,
+`src/web/first-game.mjs` passed on desktop and failed at the edge of the queued toll at 568 × 320.
+Removing the exception to the queue’s scroll margin let the same check pass at `1a62c632` on desktop
+and phone sizes in Chromium. It used only visible controls on the static copy without audio, with
+media blocked. Egypt, seed 76546, exercised orders, the audience and Next. A separate game as Arwad,
+seed 3, ended on the ninth seal. No physical phone was tested.
+
 ## Still to check
 
-Collect the full suite, benchmarks, the screen-only game and before and after pictures for the reviewed build.
-The free local model trial of the changed request remains open. The next screen part is orders on the thing.
-Absent land on the map, the long lists for Records and the first game's winners remain with their existing parts.
+- The full format 102 suite has yet to pass. At `a9ac046f`, `canary`, `standing-for-every-seat`, `preset`,
+  `save-version`, `sleep-reading` and `model-layer` timed out at unchanged limits. These timeouts alone
+  establish no cause. Other files remain to be checked.
+- The 50-game replay run, benchmarks and comparison of before and after pictures remain open.
+- The free local model trial of the changed request remains open. No live model ran in these checks.
+
+The next screen part is orders on the thing. Absent land on the map, the long lists for Records and
+the first game’s winners remain with their existing parts.

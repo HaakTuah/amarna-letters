@@ -13,7 +13,9 @@ an action adds its row there and its handler where it lives.
 keys, Escape, its windows on F1 to F10 (the ruler is the seat; the realm, the provinces; the military, the standings;
 the courtiers, the people; intrigue, the inbox; factions, the threads; decisions, the events; the encyclopedia, the
 rules; F10, the first free key, the chronicles), E for its realms map, and W, A, S, D with the arrows to move the map.
-Enter seals one's season, as in Civilization (seasons are turns). N visits the next thing waiting at the seal. A player
+Enter seals the season. Like **Seal** and **Seal and sleep**, it asks first if an unqueued letter or proposed tablet
+has words or added clauses. Escape returns to the draft. The discard button sends the other orders.
+A clause still in the picker triggers no warning. N visits the next thing waiting at the seal. A player
 who had already assigned N keeps that assignment. Where neither game has a like (the mood of the land, a
 model's own words, the trail, the follow, the legends, the timeline's and the zoom's buttons, item 17+++b's Search and History windows) the mood takes R, the next key
 of Crusader Kings III's map-mode row, and the rest have none until a player gives them one; the wheel zooms. F4, Crusader Kings III's council, waits for the council's window.

@@ -9,7 +9,9 @@ What a player's orders can be, in the player's words. The rulebook in the game (
   or with nowhere to go, is destroyed. You may support any power's unit, which is how alliances fight together.
 - March at the pace of the road: a long road takes several seasons, a big army moves slower, and a forced march saves
   a third of the time at the cost of stragglers.
-- Besiege a walled city your army stands in, or sally from your own walls (level 2 or more) against troops inside them.
+- If your army got inside the walls and the city held, choose **Besiege the city** to start a
+  [siege](02-walls-sieges-and-terrain.md). **Hold** keeps one going. From your own walls (level 2 or more)
+  you may sally against troops inside them.
 - Give standing orders that answer a blow in the same season, while you sleep or play.
 - Levy an army or a fleet from the men of a province of your homeland, or disband one, its men going home. A full army
   of 5,000 men costs 100 shekels to levy and 20 a season to keep, a fleet of 2,000 crews 120 and 25, and a smaller or

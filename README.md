@@ -18,25 +18,27 @@ said at the foreign court, and what the envoy reported home. The gaps between th
 
 ## How to start
 
-Choose a game, pick a preset, choose whether to watch or take a seat, and begin. **The first game**, offered first, is
-for an evening: Egypt, Hatti and Mitanni and the cities and chiefs of Syria and Canaan between them, the other powers
-absent and their lands beyond the map, and a short age. **The full game** has all seven
-Great Kings (Egypt, Hatti, Babylonia, Mitanni, Assyria, Arzawa and Alashiya) and the forty city-states and chiefs
-between them, over a few evenings. Every rule is the same in both. You can be a Great King or one of the city-states
-and chiefs, a harder start that can still win. It is built phone first, and games are saved in the browser.
+Choose **The first game** and **Free**. Under **Your seat**, pick **Play as Egypt** or another ruler.
+**Watch the kings** makes you a spectator. Leave the other settings alone and tap **Begin the age**.
+Scripts play the other kings and the envoys. You need no key and pay nothing.
 
-While your orders are open, the season brief under the panel's tabs says in a few lines what this season brought you, most
-urgent first; tap a line to see its place on the map and open what answers it.
+Your first decision opens by itself. At the top of **Your orders**, find your kingdom, its court and your aim.
+Build your realm’s wealth and lead the scoreboard when the age ends. Try **Order troops**, choose **Move**
+beside an army and pick a destination. To change your mind, choose **Hold**. You can leave every unit
+on its starting orders. **Seal** sends your orders and ends your turn.
 
-The **Free** preset needs no key and costs nothing: every king and envoy is a script player. To have Claude play the
-kings, envoys or narrator, bring your own Anthropic API key, a dedicated one with a spend limit; the start page shows
-what each preset roughly costs, and the game pauses at a spending cap you set. The presets, the costs and a first
-cheap game are in [Playing with Claude](docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md).
+On an upright phone, tap **Enlarge the panel** for more room and **Show the map** to return.
+Open **Accounts and travel times** for the figures. In later seasons they appear above the council.
+
+The first game is meant for an evening, with Egypt, Hatti, Mitanni and the cities and chiefs between them.
+**The full game** adds Babylonia, Assyria, Arzawa, Alashiya and the rest of the map over a few evenings.
+Both use the same rules. A city or chief has a harder start and can still win. Games save in your browser.
+For optional model seats, use a dedicated key with a spending limit. See
+[Playing with Claude](docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md).
 
 ## How a season goes
 
-Three seasons make a year. You see only what your kingdom can see; the rest you know from letters, reports and
-rumours, which can be late, shaded or false. Each season:
+Three seasons make a year. You see what your court knows. Letters, reports and rumours can be late, shaded or false.
 
 1. **The land and its upkeep.** Harvests are reaped and taxed, mines and markets bring in gold, people eat, and your
    troops are paid and fed as your standing orders say.
@@ -45,15 +47,27 @@ rumours, which can be late, shaded or false. Each season:
    seal his tablet, detain him or send gold back.
 4. **Orders.** Every king gives secret, simultaneous orders.
 5. **Resolution.** Movement and battles, then sieges, then the rest of the orders, and any disaster.
-6. **Reports.** News of the season reaches each court the next season.
+6. **Reports.** Look for news next season. Word from far away may take longer.
 
-When it is your turn, **Next** (N) takes you through what has changed since your last seal. A visiting envoy
-waits for an answer at the audience. When orders open, the **queued orders** count takes you back to what you
-added this season. **Seal** (Enter) sends your orders from any panel. You can seal without giving a single new
-order. Where sleep is enabled, **Seal and sleep** lets the seasons pass until you wake.
+At an audience, check what the weighers found and what the envoy promises. **Full wording**, when shown,
+lets you check the terms before you **Answer**. Agreeing aloud seals nothing. Even after you sign a
+promise to pay, you decide whether to send the gold.
 
-Every power and every person ends on one scoreboard, and the highest score wins. Any season may be the last: the end
-grows likelier every year, and nobody can read when it comes.
+Once orders open, tap a line of the season brief to see what happened and where. **Next** (N) visits
+new matters since your last seal. Reading the news leaves the count alone.
+If an army was stopped or reached a city, follow **Read last season’s movement report** when offered.
+The dated **Inbox** report explains the fight. An army can get inside the walls and still leave the city
+in its ruler’s hands.
+
+To write, choose an envoy and a court under **Envoys**. Use **Add clause** for the letter and again for
+any terms you want on a tablet. **Send this envoy** queues the order. Tap the queued count to read it
+or **Remove** it before you seal. A letter still on the form stays out of the queue.
+
+You can **Seal** (Enter) from any panel with orders open, even with no new orders. On a long march,
+repeat the move to keep your progress. Where available, **Seal and sleep** lets seasons pass until you wake.
+
+Every power and every person ends on one scoreboard, and the highest score wins. The end grows likelier
+every year. Nobody knows which season will be the last.
 
 ## The rules in full
 

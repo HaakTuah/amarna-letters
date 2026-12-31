@@ -11,9 +11,13 @@ Waset (Thebes), Egypt's great southern city, about 70,000 people.
 - **Storming.** Walls add nothing to a field battle. A move into a walled city storms it only if its
   strength also beats the walls plus the defenders; the province is then yours as the next season
   begins, if the troops you keep there outweigh its people's leaning.
-- **Besieging.** Otherwise the army stands inside and can besiege. Each season it holds there wears
-  the walls down a step, or two with a support. A besieged city yields nothing, and the siege costs
-  the besieger 15 shekels a season.
+- **Besieging.** If your army got inside but the walls held, the city stays with its ruler.
+  Choose **Besiege the city** to start a siege. After that, **Hold** keeps it going. The besieging army
+  gains one step towards a breach each season it holds, or two if another unit supports it
+  to hold and that support goes uncut. A coastal city gets supplies by sea unless a fleet of yours
+  holds its waters. At the usual settings those supplies cancel one step each season, leaving an
+  unsupported army with none. A fleet can neither storm nor besiege. A besieged city yields nothing
+  and costs the besieger 15 shekels a season.
 - **Envoys under siege.** An envoy leaving a besieged capital may be caught, and a timid one will
   not go.
 - **Terrain.** A unit standing its ground on rough ground, behind a mountain pass or a great
