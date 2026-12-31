@@ -52,14 +52,33 @@
     .seal-status:has(button) p { max-height: 6.5em; }
 }
 
+/* Give the sheet's existing label the first place beside the scrolling tabs. */
+@media (orientation: portrait) and (max-width: 899px) {
+    .side:has(.seal-bar) .sheet-handle {
+        position: absolute;
+        width: 5rem;
+        min-height: 44px;
+        padding: .15rem;
+        font-size: .85rem;
+        line-height: 1.2;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+    }
+    .side:has(.seal-bar) .grip { display: none; }
+    .side:has(.seal-bar) .sheet-handle .sr { position: static; white-space: normal; }
+    .side:has(.seal-bar) .tabs { margin-left: 5rem; min-height: 45px; }
+}
+
 /* On short upright phones leave room below the map for the seal and the order it opens. */
 @media (orientation: portrait) and (max-height: 740px) {
     .game:has(.seal-bar) .mapcol { max-height: max(7rem, 100dvh - 29rem); }
+    .game:has(.seal-bar):has(.brief) .mapcol { max-height: max(7rem, 100dvh - 31rem); }
 }
 
 /* Leave a line of the brief and a control in reach even on a phone held sideways. */
-@media (max-height: 560px) {
+@media (max-height: 560px), (orientation: portrait) and (max-height: 740px) {
     .side:has(.seal-bar) .brief { flex: none; max-height: 3rem; padding-block: 0; }
+    .side:has(.seal-bar) .brief-line { min-height: 44px; }
     .seal-bar { padding: .2rem .3rem; }
     .seal-bar p { margin: 0 .2rem; font-size: .86rem; max-height: 2.6em; }
     .seal-bar .seal-status { margin-bottom: .15rem; }
@@ -69,8 +88,24 @@
     .seal-bar > div { gap: .2rem; }
 }
 
-/* The three-line status and a 44px first row share the shortest landscape panel. */
+/* Keep the timeline with the map so it never covers a waiting order. */
+.game:has(.seal-bar) .tlabel { white-space: normal; overflow-wrap: anywhere; }
+@media (orientation: landscape) and (max-height: 560px) {
+    .game:has(.seal-bar) { grid-template-areas: "map head" "map side" "time side"; }
+    .game:has(.seal-bar) .timebar { flex-wrap: wrap; }
+    .game:has(.seal-bar) .tlabel { flex: 1 0 4.4rem; }
+    .game:has(.seal-bar) .side {
+        grid-row: side;
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+}
+
+/* The shortest screens need the full right column to fit the brief and the next control. */
 @media (orientation: landscape) and (max-height: 350px) {
+    .game:has(.seal-bar):has(.brief) { grid-template-areas: "head side" "map side" "time side"; }
+    .side:has(.seal-bar):has(.brief) { padding-top: env(safe-area-inset-top); }
+    .game:has(.seal-bar) .mapcard { width: calc(100% - 1rem); bottom: 0; max-height: 100%; }
     .seal-status:has(button) p { line-height: 1.1; align-self: stretch; align-content: center; }
     #orders-other:focus { scroll-margin-block: 0; }
 }

@@ -203,6 +203,27 @@ async function answerEnvoys(page) {
   }
 }
 
+// A long waiting line, the brief and a draft used to leave less room than one control.
+async function waitingDraft(page) {
+  const original = page.viewportSize();
+  const fields = page.locator("#orders-troops .unitrow").filter({ hasText: "Army Men-nefer" }).locator("select");
+  await fields.first().selectOption("support");
+  await fields.nth(1).selectOption({ label: "Egypt A Akhetaten" });
+  const queued = button(bar(page), "Show 1 queued unit order");
+  for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(size);
+    if (size.width < size.height) await reachable(button(page, "Enlarge the panel"));
+    await reachable(queued);
+    await queued.tap();
+    await page.locator("#orders-troops .unitrow:focus").waitFor();
+    await reachable(fields.first());
+    await checkBar(page);
+    assert(await page.locator(".timebar").evaluate(el => el.scrollWidth <= el.clientWidth), "The timeline is clipped");
+  }
+  await fields.first().selectOption("hold");
+  await page.setViewportSize(original);
+}
+
 async function cycle(page, name) {
   const before = await date(page).innerText();
   const threat = "This season · Army of Seir seen at Hazzatu.";
@@ -232,6 +253,7 @@ async function cycle(page, name) {
       return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     }), "The next order is out of reach");
     if (i === 1) await shot(page, name + "-next");
+    if (i === 1 && name === "phone") await waitingDraft(page);
   }
   await checkBar(page);
   await seal(page).click();
