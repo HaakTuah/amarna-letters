@@ -107,7 +107,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
       <AudienceCopy a={a} court={court} />
       {a.proposal !== null && (
         <>
-          <h4>The tablet from {sender}</h4>
+          <h4 id="audience-tablet">The tablet from {sender}</h4>
           <div className="tablet">{a.proposal.text}</div>
           <small>
             Already sealed by {a.proposal.seals.map(powerName).join(", ")}
@@ -163,7 +163,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
       )}
 
       <div className="section">
-        <h4>Your spoken answer</h4>
+        <h4 id="audience-reply">Your spoken answer</h4>
         {!structured && (
           <textarea maxLength={1500} value={speech} onChange={(e) => edit({ speech: e.target.value })} placeholder="Speak to the envoy; they will carry it home (in their own words)." />
         )}
