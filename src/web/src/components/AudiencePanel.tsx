@@ -6,6 +6,7 @@ import { powerName, shekels, when } from "../ui/format.ts";
 import { arrivalId } from "../ui/waiting.ts";
 import { ClauseEditor } from "./ClauseEditor.tsx";
 import { clamp, num } from "./orders/form.ts";
+import { AudienceCopy } from "./AudienceCopy.tsx";
 
 const amount = (text: string): number => Math.max(0, num(text));
 
@@ -102,6 +103,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
           {a.goldWeighed < a.goldStated ? ": less than promised." : "."} Its purity you will only know if you pay for an assay.
         </p>
       )}
+      <AudienceCopy a={a} court={court} />
       {a.proposal !== null && (
         <>
           <h4>The tablet from {sender}</h4>
