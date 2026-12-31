@@ -3,6 +3,32 @@
 Build order item 8: "Two press modes", "Recognition is earned", gold sent without an inventory, characters as agents in
 local play, and a screen for a human seat's standing answers. The report is `docs/rounds/2026-10-27-structured-press.md`.
 
+### Diplomatic turns
+
+**Design direction.** Structured choices replace free prose for expressing intent, proposing terms and bargaining
+over trade or treaties. Humans, scripts and optional models choose from the same legal actions with the same
+information in a given seat. Scripts must be able to tell what was discussed, offered and promised and play a
+whole game without model calls. Reserve calls for judgement, within limits on cost and concurrent calls.
+
+Put common choices first and keep the rest within reach. Let a ruler counter by changing just the amount of
+gold, keeping the delivery season, adding a condition or asking for grain in return. Show each term and its
+consequences even when the speaker stays silent. Any accompanying dialogue comes from short, varied lines
+written in advance for the speaker or culture of the period. Use only what the speaker could know. Generate
+no dialogue during play.
+
+Keep the envoy's spoken offer distinct from the terms written on the tablet, the terms sealed and the promises
+kept. A transfer moves actual goods. Even a sealed promise to send grain leaves the ruler free to order the
+shipment later, delay it or break the promise. The engine never enforces the bargain.
+
+Other courts learn of talks, promises and breaches as messengers, spies and people passing on rumours travel
+along known routes. A report arrives late and reflects its source's perspective and reliability. Hearing that
+grain changed hands differs from seeing it happen.
+
+**Still to do.** The [two modes below](#the-two-press-modes) describe play today. Full press still allows free
+prose, and a [reply](#clauses) names only the kind of offer it answers. Replacing full press and letting every
+seat revise a particular offer term by term remain outside the scope of
+[the seal](62-the-players-screen.md#part-2-the-seal-button-that-knows-what-waits).
+
 ### Clauses
 
 - **Every letter carries its formulas as clauses** (`model/clauses.ts`, `rules/clauses.ts`), as the Amarna letters set

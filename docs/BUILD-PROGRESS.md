@@ -16,7 +16,9 @@ keep the decisions and reports.
   vassalage and the coffer. Check why city-states won all eight runs of 18b’s first game.
 - **18a, the world in graphs.** After 18.
 - **18b, the player's screen.** Beside 18. [Part 2, the seal](rounds/2026-12-29-players-screen-2.md)
-  is in progress on `recovery/20261229-sealstep`. Next comes orders on the thing in
+  is in progress on `recovery/20261229-sealstep`. Revising
+  [diplomatic offers](design/14-structured-press.md#diplomatic-turns) term by term remains open.
+  Next comes orders on the thing in
   [screen order](intent/interface-and-the-council/the-players-screen.md). Carry forward
   [part one's open finds](rounds/2026-11-19-players-screen-1.md) from
   [PR 1023](https://github.com/HaakTuah/amarna-letters/pull/1023), including drawing absent land
