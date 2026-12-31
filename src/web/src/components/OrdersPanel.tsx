@@ -6,8 +6,10 @@ import {
   type GameState,
   type JourneyGroup,
   type Order,
+  type SeatView,
 } from "@amarna/engine";
 import { describeOrder, powerName, provinceName, shekels, when } from "../ui/format.ts";
+import { useFirstOrders } from "./orders/use-first-orders.tsx";
 import { OrderDraft } from "../ui/order-draft.ts";
 import { num } from "./orders/form.ts";
 import { useOrders } from "./orders/use-orders.ts";
@@ -43,6 +45,23 @@ function fleetWarning(draft: OrderDraft, order: Order) {
   return <>. <strong>The fleet in {provinceName(at)} has more than one order. To sail, choose Ship cargo under Troops and remove the other orders using this fleet.</strong></>;
 }
 
+function OrderDetails({ v }: { v: SeatView }) {
+  return (
+    <>
+      <p className="muted">
+        Treasury {shekels(v.gold)} · gold in since your last orders {shekels(v.income)} · troops' pay {shekels(v.upkeep)}
+        {v.worksUpkeep > 0 ? ` · works ${shekels(v.worksUpkeep)}` : ""} · your servants' fees about {shekels(v.fees)} a season, {shekels(v.feesDue)} more to fall due as their errands are done
+        {v.debts.length > 0 ? ` · debts ${shekels(v.debts.reduce((a, d) => a + d.left, 0))}` : ""}. Growth so far: {v.startStrength > 0 ? (v.strength / v.startStrength).toFixed(2) : "-"}.
+      </p>
+      <p className="muted">
+        <small>
+          Tap one of your units on the map, then a destination, to move it. Tap the unit again to hold. Envoys take, each way: {travelTimes(v.travelTimes)}.
+        </small>
+      </p>
+    </>
+  );
+}
+
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
 export function OrdersPanel({ draft, state, onChanged, jump }: {
   draft: OrderDraft;
@@ -53,33 +72,26 @@ export function OrdersPanel({ draft, state, onChanged, jump }: {
   const units = draft.other.length ? 0 : draft.queuedUnits().length;
   const c = useOrders(draft, state, onChanged);
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
+  const first = useFirstOrders(c, units + draft.other.length > 0);
 
+  const details = <OrderDetails v={v} />;
   return (
     <div className="orders">
       <div className="section">
-        <h3>Orders for {when(v.turn, me)}</h3>
-        <p className="muted">
-          Treasury {shekels(v.gold)} · gold in since your last orders {shekels(v.income)} · troops' pay {shekels(v.upkeep)}
-          {v.worksUpkeep > 0 ? ` · works ${shekels(v.worksUpkeep)}` : ""} · your servants' fees about {shekels(v.fees)} a season, {shekels(v.feesDue)} more to fall due as their errands are done
-          {v.debts.length > 0 ? ` · debts ${shekels(v.debts.reduce((a, d) => a + d.left, 0))}` : ""}. Growth so far: {v.startStrength > 0 ? (v.strength / v.startStrength).toFixed(2) : "-"}.
-        </p>
-        <p className="muted">
-          <small>
-            Tap one of your units on the map, then a destination, to move it. Tap the unit again to hold. Envoys take, each way: {travelTimes(v.travelTimes)}.
-          </small>
-        </p>
+        {first.heading}
+        {first.summary ? <details>{first.summary}{details}</details> : details}
       </div>
-
+      {first.before("Council")}
       <CouncilSection c={c} />
-
+      {first.before("Troops")}
       <TroopsSection c={c} jump={jump} />
       <CommandSection c={c} />
       <LettersSection c={c} />
-
+      {first.before("Treasury")}
       <TreasurySection c={c} />
-
+      {first.before("Envoys")}
       <EnvoysSection c={c} />
-
+      {first.before("Court")}
       <CourtSection c={c} />
 
       <div className="section">
