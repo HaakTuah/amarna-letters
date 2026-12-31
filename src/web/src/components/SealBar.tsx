@@ -1,20 +1,49 @@
-import { asSeenBy } from "@amarna/engine";
+import { asSeenBy, type WaitLine } from "@amarna/engine";
 import { useId, useState } from "react";
 import { powerName } from "../ui/format.ts";
 import { withKey, useKeys } from "../ui/keys.ts";
 import { shown } from "../ui/names.ts";
 import type { OrderDraft } from "../ui/order-draft.ts";
-import { destination, requestView, waitingRows, type Destination, type WaitingView } from "../ui/waiting.ts";
+import { arrivalId, destination, requestView, showDestination, waitingRows, type Destination, type WaitingView } from "../ui/waiting.ts";
 import { QueuedOrders } from "./QueuedOrders.tsx";
 
 const seal = "Seal the orders for this season";
 const sleep = "Seal and sleep until something concerns me";
 
+function waitingControls(ask: WaitingView, inAudience: boolean, rows: WaitLine[], next: number, visit: () => void) {
+  const n = rows.length;
+  const returning = "court" in ask && n === 1;
+  if (returning && inAudience) {
+    // Start at the whole incoming tablet, including any earlier choice to seal it.
+    const tablet = ask.view.proposal !== null;
+    const reply = tablet ? "audience-tablet" : "audience-reply";
+    const words = "Envoy’s words";
+    const label = `${words} · ${shown(rows[next].text)}`;
+    return <>
+      <button type="button" aria-controls={arrivalId("Audience", 0)} aria-label={label} title={withKey(label, "nextWaiting")} onClick={visit}>
+        {words}
+      </button>
+      <button type="button" aria-controls={reply} onClick={() => showDestination(reply)}>
+        {tablet ? "Tablet and reply" : "Reply options"} · {n} answer due
+      </button>
+    </>;
+  }
+  const caption = returning ? `Return to audience · ${n} answer due` : `${n ? "Next · " : ""}${n} new matter${n === 1 ? "" : "s"}`;
+  const count = returning ? caption : caption + " since the last seal";
+  const label = n ? `${count} · ${shown(rows[next].text)}` : count;
+  return (
+    <button disabled={!n} onClick={visit} aria-label={label} title={n ? withKey(label, "nextWaiting") : label}>
+      {caption}
+    </button>
+  );
+}
+
 /** The count is news since the last seal, not a task list. Visiting a row never changes an order. */
-export function SealBar({ ask, draft, canSleep, jump, submit }: {
+export function SealBar({ ask, draft, canSleep, inAudience = false, jump, submit }: {
   ask: WaitingView;
   draft?: OrderDraft | null;
   canSleep: boolean;
+  inAudience?: boolean;
   jump: (to: Destination) => void;
   submit: (sleep: boolean) => void;
 }) {
@@ -31,10 +60,6 @@ export function SealBar({ ask, draft, canSleep, jump, submit }: {
   useKeys({ nextWaiting: visit });
   const { power } = requestView(ask);
   const audience = "court" in ask;
-  const returning = audience && n === 1;
-  const caption = returning ? `Return to audience · ${n} answer due` : `${n ? "Next · " : ""}${n} new matter${n === 1 ? "" : "s"}`;
-  const count = returning ? caption : caption + " since the last seal";
-  const label = n ? `${count} · ${shown(rows[next].text)}` : count;
   const position = audience ? "This audience" : current < 0 ? "First" : `${current + 1} of ${n}`;
   return (
     <section className="seal-bar" aria-label="What waits">
@@ -47,9 +72,7 @@ export function SealBar({ ask, draft, canSleep, jump, submit }: {
         <span role="status"><QueuedOrders ask={ask} draft={draft} jump={jump} /></span>
       </div>
       <div>
-        <button disabled={!n} onClick={visit} aria-label={label} title={n ? withKey(label, "nextWaiting") : label}>
-          {caption}
-        </button>
+        {waitingControls(ask, inAudience, rows, next, visit)}
         {!audience && <>
           {canSleep && (
             <button aria-label={sleep} title="Standing and scheduled orders act until something wakes you or you choose to wake" onClick={() => submit(true)}>
