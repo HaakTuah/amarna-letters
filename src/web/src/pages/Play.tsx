@@ -865,7 +865,7 @@ export function Play() {
           />
         );
       case "people":
-        return <PeoplePanel state={displayed} viewer={viewer} onPerson={follow} onHistory={showHistory} />;
+        return <PeoplePanel state={displayed} viewer={viewer} view={requestView(request)} onPerson={follow} onHistory={showHistory} />;
       case "follow":
         return <FollowPanel key={followId} record={lifeRecord()} viewer={viewer} onProvince={clicked} onClose={stopFollowing} onTrack={tracking ? null : () => setTracking(true)} />;
       case "provinces":

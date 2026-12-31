@@ -1,4 +1,4 @@
-import { Personas, Views, shortDate, type Character, type GameState, type Power } from "@amarna/engine";
+import { Personas, Views, shortDate, type Character, type GameState, type Power, type SeatView } from "@amarna/engine";
 import { dated, fromAndCalling, powerName, shekels, when } from "../ui/format.ts";
 import { Emblem } from "./Emblem.tsx";
 import type { HistoryOf } from "./HistoryPanel.tsx";
@@ -14,9 +14,16 @@ const traitsOf = (c: Character): [string, number][] => [
 ];
 
 /** A court's own people and those it knows of; in god view, every character as the engine records it. */
-export function PeoplePanel({ state, viewer, onPerson, onHistory }: { state: GameState; viewer: Power | null; onPerson: (id: string) => void; onHistory: (h: HistoryOf) => void }) {
+export function PeoplePanel({ state, viewer, view: current, onPerson, onHistory }: {
+  state: GameState;
+  viewer: Power | null;
+  view?: SeatView | null;
+  onPerson: (id: string) => void;
+  onHistory: (h: HistoryOf) => void;
+}) {
   if (viewer !== null) {
-    const view = Views.for(state, viewer);
+    // Arrivals since the last closed season can change both who serves this ruler and whom they know.
+    const view = current?.power === viewer ? current : Views.for(state, viewer);
     return (
       <>
         <h3>
