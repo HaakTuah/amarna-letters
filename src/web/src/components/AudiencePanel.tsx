@@ -62,11 +62,11 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
         </p>
       )}
 
-      <h4 style={{ marginTop: ".7rem" }}>{a.envoy.name} says</h4>
+      <h4 id="audience-words" style={{ marginTop: ".7rem" }}>{a.envoy.name} says</h4>
       <div className="speech">{a.spoken}</div>
       {a.clauses.length > 0 && (
         <div className="notice">
-          <small className="muted">The clauses {a.envoy.name} recited:</small>
+          <small id="audience-clauses" className="muted">The clauses {a.envoy.name} recited:</small>
           <ul>
             {a.clauses.map((c, i) => (
               <li key={i}>{renderClause(c, a.from, a.host)}</li>
