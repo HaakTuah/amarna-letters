@@ -40,6 +40,8 @@ import { Person } from "../Person.tsx";
 import { map, num, spyProvinces } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
+const offerStyle = { whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: "100%", minHeight: 44 } as const;
+
 /** The orders panel's Court: servants, candidates, jobs and their fees, lenders and debts, inquiries and captives. */
 export function CourtSection({ c }: { c: OrdersContext }) {
   const { draft, v, me, f, set, wage, jobTerm, ready, reserved, others, add, addSpy } = c;
@@ -191,63 +193,64 @@ export function CourtSection({ c }: { c: OrdersContext }) {
             ))}
         </div>
       )}
-      <div id="orders-hire" className="row" style={{ marginTop: ".4rem", flexWrap: "wrap" }}>
-        <label>
-          A job offered:{" "}
-          <select value={f.errandWhat} onChange={(e) => set({ errandWhat: e.target.value as "envoy" | "spy" | "stay" | "ride" })}>
-            <option value="envoy">envoy to</option>
-            <option value="spy">spy on</option>
-            <option value="stay">stay at my court until the term ends</option>
-            {far.length > 0 && <option value="ride">ride this season for the report of</option>}
-          </select>{" "}
-          {f.errandWhat === "ride" && (
-            <select value={rideTo} onChange={(e) => set({ rideTo: e.target.value })}>
-              {far.map((x) => (
-                <option key={x} value={x}>
-                  {provinceName(x)}
-                </option>
-              ))}
-            </select>
-          )}
-          {f.errandWhat !== "stay" && f.errandWhat !== "ride" && (
-            <select value={f.errandWhere} onChange={(e) => set({ errandWhere: e.target.value })}>
-              {AllPowers.filter((p) => p !== me).map((p) => (
-                <option key={p} value={p}>
-                  {powerName(p)}
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
+      <div id="orders-hire" className="row" style={{ marginBlock: ".4rem" }}>
+        {v.unheardHere.length > 0 && (
+          <div id="interpreter-job">For an interpreter, choose <strong>“stay at my court”</strong>.</div>
+        )}
+        <label htmlFor="job-kind">A job offered</label>
+        <select id="job-kind" style={{ minHeight: 44 }} aria-describedby={v.unheardHere.length ? "interpreter-job" : undefined}
+          value={f.errandWhat} onChange={(e) => set({ errandWhat: e.target.value as "envoy" | "spy" | "stay" | "ride" })}>
+          <option value="envoy">envoy to</option>
+          <option value="spy">spy on</option>
+          <option value="stay">stay at my court</option>
+          {far.length > 0 && <option value="ride">ride for a report from</option>}
+        </select>
+        {f.errandWhat === "ride" && (
+          <select aria-label="Province to report on" style={{ minHeight: 44 }} value={rideTo} onChange={(e) => set({ rideTo: e.target.value })}>
+            {far.map((x) => <option key={x} value={x}>{provinceName(x)}</option>)}
+          </select>
+        )}
+        {f.errandWhat !== "stay" && f.errandWhat !== "ride" && (
+          <select aria-label="Destination court" style={{ minHeight: 44 }} value={f.errandWhere} onChange={(e) => set({ errandWhere: e.target.value })}>
+            {AllPowers.filter((p) => p !== me).map((p) => <option key={p} value={p}>{powerName(p)}</option>)}
+          </select>
+        )}
         <label>
           {f.errandWhat === "ride" ? (
             "within this season"
           ) : (
             <>
-              within <input type="number" min="1" max="30" value={f.term} onChange={(e) => set({ term: num(e.target.value) })} /> seasons
+              {f.errandWhat === "stay" ? "for" : "within"} <input aria-label="Job term in seasons" type="number" min="1" max="30" value={f.term} onChange={(e) => set({ term: num(e.target.value) })} /> seasons
             </>
           )}
         </label>
         <label>
           <input type="checkbox" checked={f.payOnDone} onChange={(e) => set({ payOnDone: e.target.checked })} /> pay the rest when it is done
         </label>
+        {v.unheardHere.length > 0 && (
+          <small>
+            Check which languages each person claims to speak. To interpret, they must understand both you and the envoy.
+            They may refuse the job. The envoy may leave unheard.
+          </small>
+        )}
       </div>
       {v.known
         .filter((c) => c.status === "free" && (c.pitch !== null || c.askingPrice !== null))
         .map((c) => (
-          <div className="item" key={c.id}>
+          <div className="item" key={c.id} style={{ overflowWrap: "anywhere" }}>
             <Person c={c} court={me} />
             <div className="row">
               <label>
-                Fee{" "}
-                <input type="number" min="1" value={f.wages[c.id] ?? wage(c.id, c.askingPrice ?? 15)} onChange={(e) => set({ wages: { ...f.wages, [c.id]: num(e.target.value) } })} />
+                Total fee{" "}
+                <input aria-label={`Total fee for ${c.name} in shekels`} type="number" min="1" value={f.wages[c.id] ?? wage(c.id, c.askingPrice ?? 15)} onChange={(e) => set({ wages: { ...f.wages, [c.id]: num(e.target.value) } })} />
               </label>
               <button
                 className="small"
+                style={offerStyle}
                 disabled={c.where !== "at your court"}
                 onClick={() => add(hire(c.id, wage(c.id, c.askingPrice ?? 15), jobTerm, null, errand))}
               >
-                Offer the job ({errandLabel}), half now
+                Offer {c.name} the job ({errandLabel}), half now
               </button>
               {c.hoardHere !== null && (
                 <button className="small danger" disabled={draft.other.some((o) => o.type === "seize" && o.character === c.id)} onClick={() => add(seize(c.id))}>
@@ -276,15 +279,16 @@ export function CourtSection({ c }: { c: OrdersContext }) {
               {c.name}: {dated(c.term, me)}.
             </small>
             <label>
-              Fee{" "}
-              <input type="number" min="1" value={f.wages[c.id] ?? wage(c.id, Math.trunc((c.fee ?? 90) / 6))} onChange={(e) => set({ wages: { ...f.wages, [c.id]: num(e.target.value) } })} />
+              Total fee{" "}
+              <input aria-label={`Total fee for ${c.name} in shekels`} type="number" min="1" value={f.wages[c.id] ?? wage(c.id, Math.trunc((c.fee ?? 90) / 6))} onChange={(e) => set({ wages: { ...f.wages, [c.id]: num(e.target.value) } })} />
             </label>
             <button
               className="small"
+              style={offerStyle}
               disabled={draft.other.some((o) => o.type === "renew" && o.character === c.id)}
               onClick={() => add(renew(c.id, wage(c.id, Math.trunc((c.fee ?? 90) / 6)), jobTerm, null, errand))}
             >
-              Offer a new job ({errandLabel}), half now
+              Offer {c.name} a new job ({errandLabel}), half now
             </button>
             <button className="small" disabled={draft.other.some((o) => o.type === "payFee" && o.character === c.id)} onClick={() => add(payFee(c.id, false))}>
               Withhold the rest of the fee
