@@ -8,6 +8,7 @@ import {
   type Order,
   type SeatView,
 } from "@amarna/engine";
+import { useRef } from "react";
 import { describeOrder, powerName, provinceName, shekels, when } from "../ui/format.ts";
 import { useFirstOrders } from "./orders/use-first-orders.tsx";
 import { OrderDraft } from "../ui/order-draft.ts";
@@ -62,6 +63,38 @@ function OrderDetails({ v }: { v: SeatView }) {
   );
 }
 
+// Keep both buttons in the Tab order. Enter on either one must stay with navigation, even after a return.
+function useArchiveLinks(copies: number, opening: boolean) {
+  const from = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const enabled = !opening && copies > 0;
+  const title = <h3 id={enabled ? "orders-archive" : undefined}>Your archive</h3>;
+  if (!enabled) return { title };
+
+  const visit = (button: HTMLButtonElement | null) => {
+    button?.focus({ preventScroll: true });
+    button?.closest(".section")?.scrollIntoView({ block: "start", inline: "nearest" });
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const target = { minHeight: "max(44px, 2.75rem)", whiteSpace: "normal", scrollMargin: ".35rem" };
+  return {
+    shortcut: (
+      <button type="button" id="orders-archive-link" ref={from} aria-controls="orders-archive" style={target} onClick={() => visit(back.current)}>
+        Your archive · {copies} tablet {copies === 1 ? "copy" : "copies"}
+      </button>
+    ),
+    title: (
+      <div className="row">
+        {title}
+        <button type="button" className="link" ref={back} aria-controls="orders-archive-link" aria-describedby="orders-archive"
+          style={target} onClick={() => visit(from.current)}>
+          Back to orders
+        </button>
+      </div>
+    ),
+  };
+}
+
 /** A human seat's orders for one season: units, treasury, envoys, court and tablets. */
 export function OrdersPanel({ draft, state, onChanged, jump }: {
   draft: OrderDraft;
@@ -73,12 +106,14 @@ export function OrdersPanel({ draft, state, onChanged, jump }: {
   const c = useOrders(draft, state, onChanged);
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
   const first = useFirstOrders(c, units + draft.other.length > 0);
+  const archive = useArchiveLinks(v.tablets.length, Boolean(first.summary));
 
   const details = <OrderDetails v={v} />;
   return (
     <div className="orders">
       <div className="section">
         {first.heading}
+        {archive.shortcut}
         {first.summary ? <details>{first.summary}{details}</details> : details}
       </div>
       {first.before("Council")}
@@ -95,7 +130,7 @@ export function OrdersPanel({ draft, state, onChanged, jump }: {
       <CourtSection c={c} />
 
       <div className="section">
-        <h3>Your archive</h3>
+        {archive.title}
         <p className="muted">
           Every tablet you hold lies in your archive at your capital: a spy at your court may copy from it, and whoever takes your capital gains copies of
           it all.
