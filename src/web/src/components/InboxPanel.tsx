@@ -1,5 +1,5 @@
 import { clauseTag, inboxOf, ledger, missingNews, waitingNews, type SeatView, type GameState, type InboxKind, type Power } from "@amarna/engine";
-import { arrivalId } from "../ui/waiting.ts";
+import { arrivalId, peopleNotices, type Destination } from "../ui/waiting.ts";
 import { useState } from "react";
 import { dated, powerName, shekels, whenCap } from "../ui/format.ts";
 import { assaultResult } from "./MovementReport.tsx";
@@ -17,11 +17,17 @@ const pill = (title: string, k: InboxKind): string => {
 };
 
 /** What has reached a court, the newest season first. */
-export function InboxPanel({ state, power, view = null }: { state: GameState; power: Power; view?: SeatView | null }) {
+export function InboxPanel({ state, power, view = null, jump }: {
+  state: GameState;
+  power: Power;
+  view?: SeatView | null;
+  jump?: (to: Destination) => void;
+}) {
   const [showAll, setShowAll] = useState(false);
   // The page's last closed season can lack today's reports and include future deliveries.
   // Keep the request's own objects so each report has the same index here and at its link.
   const fresh = view ? waitingNews(view) : [];
+  const people = jump && view?.power === power ? peopleNotices(view) : [];
   const result = view?.power === power ? assaultResult(view) : undefined;
   const past = inboxOf(state, power).filter(i => view === null ? i.turn <= state.turn : i.turn < view.turn);
   const older = view ? missingNews(past, fresh.slice(view.inbox.length)) : past;
@@ -59,6 +65,12 @@ export function InboxPanel({ state, power, view = null }: { state: GameState; po
                 {result?.report === item && <strong>{result.text}</strong>}
                 <div className="body">{dated(item.body, power)}</div>
                 {item.clauses.length > 0 && <small className="muted">The answer in clauses, as reported: {item.clauses.map(clauseTag).join("; ")}.</small>}
+                {jump && people.includes(item) && (
+                  <button type="button" className="movement-report" onClick={() =>
+                    jump({ tab: "orders", at: null, section: "orders-people" })}>
+                    Open People orders
+                  </button>
+                )}
               </div>
             ))}
         </div>

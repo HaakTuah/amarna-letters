@@ -34,6 +34,7 @@ import {
   type SeatView,
   type UnitKind,
 } from "@amarna/engine";
+import { censusDate } from "../../ui/census-date.ts";
 import { about, counted, powerName, provinceName, shekels, thousands, when } from "../../ui/format.ts";
 import { otherRealmName } from "../../ui/names.ts";
 import { byName } from "../../ui/order-draft.ts";
@@ -76,9 +77,9 @@ function returnTo(king: string) {
 function peopleCensus(v: SeatView, x: SeatView["provinces"][number]) {
   if (x.counted === null) return "never counted";
   const age = v.turn - x.counted;
-  const date = x.counted > 0 ? `in ${when(x.counted, v.power)}` : `${age} season${age === 1 ? "" : "s"} ago, before the age began`;
+  const date = censusDate(x.counted, v.turn, v.power, "in ");
   const count = (n: number) => n === 0 ? "0" : counted(n, age);
-  return `counted ${date} · ${count(x.loose)} loose, ${count(x.settled)} settled`;
+  return `counted ${date}${x.counted < 1 ? " · very rough estimate" : ""} · ${count(x.loose)} loose, ${count(x.settled)} settled`;
 }
 
 function peopleFacts({ v, f }: OrdersContext) {
@@ -102,9 +103,9 @@ function peopleFacts({ v, f }: OrdersContext) {
           {n === undefined ? (
             <div>Choose among the runaways reported in {place} {date}.</div>
           ) : (
-            <div><strong>{thousands(n)} {n === 1 ? "runaway" : "runaways"} from {returnTo(f.peopleTo)}</strong> reported in {place} {date}. Arrivals may differ.</div>
+            <div><strong>{thousands(n)} {n === 1 ? "runaway" : "runaways"} from {returnTo(f.peopleTo)}</strong> reported in {place} {date} as still loose. Crossings are counted separately. This count sets no limit.</div>
           )}
-          <div>A treaty alone sends no one back. When your order arrives, only this ruler’s runaways still loose here can be sent back by road.</div>
+          <div>A treaty alone sends no one back. Your order covers all this ruler’s runaways still loose here when it arrives. Of those sent by road, fewer may reach home.</div>
           <details><summary style={{ ...peopleTarget, lineHeight: "2.75rem" }}>Census and land</summary>{land}</details>
         </>
       ) : land}
@@ -248,11 +249,11 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
               return (
                 <option key={id} value={id}>
                   {f.grainAction === "census"
-                    ? `${provinceName(id)} (${x.counted === null ? "never counted" : `counted ${when(x.counted, me)}`}${v.counting.includes(id) ? ", scribes out" : ""})`
+                    ? `${provinceName(id)} (${x.counted === null ? "never counted" : `counted ${censusDate(x.counted, v.turn, me)}`}${v.counting.includes(id) ? ", scribes out" : ""})`
                     : f.grainAction === "send"
                       ? `${provinceName(id)} (${!v.far.includes(id) ? "within your couriers' season: the treasury pays there" : `coffer ${shekels(x.coffer)}${x.owed > 0 ? `, owing ${shekels(x.owed)}` : ""}${x.reported !== null ? ` as reported ${when(x.reported, me)}` : ""}`})`
                       : f.grainAction === "share" || f.grainAction === "amount"
-                      ? `${provinceName(id)} (asked ${x.amount !== null ? `${x.amount} a season` : `${x.share}%`}, ${x.counted === null ? "never counted" : `harvest ${counted(x.harvest, v.turn - x.counted)} as counted ${when(x.counted, me)}`}${v.counting.includes(id) ? ", scribes out" : ""}, ${x.fed < 1000 ? `ate ${Math.round(x.fed / 10)}% of its need` : "fed"})`
+                      ? `${provinceName(id)} (asked ${x.amount !== null ? `${x.amount} a season` : `${x.share}%`}, ${x.counted === null ? "never counted" : `harvest ${counted(x.harvest, v.turn - x.counted)} as counted ${censusDate(x.counted, v.turn, me)}`}${v.counting.includes(id) ? ", scribes out" : ""}, ${x.fed < 1000 ? `ate ${Math.round(x.fed / 10)}% of its need` : "fed"})`
                       : `${provinceName(id)} (stores about ${about(x.stores)} of ${x.capacity}; ${x.stock} in its market at ${shekels(priceForTen(x.price))} for ten measures; its people's purse ${shekels(x.purse)})`}
                 </option>
               );

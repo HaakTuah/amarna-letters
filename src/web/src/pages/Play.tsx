@@ -152,6 +152,7 @@ export function Play() {
     setSheet(false);
     showDestination(r.section);
   }, [s, request, closeCards]);
+  const ordersJump = pendingOrders && !pendingAudience ? briefLine : undefined;
   const { seal, prompt } = useSeal(s, briefLine);
 
   // A free spectator game of script kings from a link (play?watch=SEED), for showing a game to someone.
@@ -830,13 +831,13 @@ export function Play() {
           <OrdersPanel
             key={oKey!}
             draft={draft!}
-            jump={briefLine}
+            jump={ordersJump}
             state={state}
             onChanged={() => bump((x) => x + 1)}
           />
         );
       case "inbox":
-        return <InboxPanel state={displayed} power={viewer!} view={requestView(request)} />;
+        return <InboxPanel state={displayed} power={viewer!} view={requestView(request)} jump={ordersJump} />;
       case "mind":
         return <MindPanel power={viewer!} turn={s.shownIndex} session={s} />;
       case "trail":
