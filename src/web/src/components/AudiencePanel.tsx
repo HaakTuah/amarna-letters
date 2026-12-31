@@ -9,6 +9,8 @@ import { clamp, num } from "./orders/form.ts";
 
 const amount = (text: string): number => Math.max(0, num(text));
 
+const archiveHint = <small>When you next give orders, check the tablets and seals near the bottom of Your orders, under Your archive.</small>;
+
 /** A foreign envoy stands before you. You hear the envoy, never the king who sent it. The form is new for every round (keyed by the caller). */
 export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
   a: AudienceView;
@@ -88,7 +90,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
         );
       })}
       {a.soFar.length > 0 && (
-        <p><small>When you next give orders, check the tablets and seals near the bottom of Your orders, under Your archive.</small></p>
+        <p>{archiveHint}</p>
       )}
 
       {a.goldWeighed > 0 && !a.inventory && (
@@ -223,6 +225,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
             {structured && <div>{clauses.length ? `Spoken clauses: ${clauses.length}.` : "No spoken reply."}</div>}
             {a.proposal !== null && <div>{incoming}</div>}
             {a.sealCarried && <div>{counter ? `You offer your tablet to ${a.envoy.name}.` : "No tablet of your own this round."}</div>}
+            {a.soFar.length === 0 && draft.endsAudience && archiveHint}
           </div>
         )}
         <button className="primary" aria-describedby={hasTablets ? "audience-end answer-tablets" : "audience-end"} onClick={answer}>
