@@ -127,7 +127,7 @@ remove it and write again. When only unit orders remain, the group shows their c
 copy** opens the words of a starting tribute treaty only when the court holds just one copy naming both
 parties. Its two seals, words and clauses must match the opening form for tribute, service and protection.
 An unread or repudiated copy, one with an examination result or one signed by an envoy gets no summary.
-Check **Your archive** when orders next open. Evidence the visitor shows and the new proposal stand apart.
+Evidence the visitor shows and the new proposal stand apart.
 
 Use **Add clause** to include a selected reply before pressing **Answer**.
 With a proposal or the other ruler’s seal in play, **Full wording** beside **Answer** separates speech,
@@ -138,10 +138,29 @@ seal it. Even with both seals, a promised shipment still takes an order. The rul
 Full press still allows prose. [Revising a particular offer term by term](14-structured-press.md#diplomatic-turns)
 remains for later.
 
+If the envoy brings a proposal or a seal and your first answer will end the audience, a reminder beside
+**Answer** tells you where to check the tablets when orders open. In later rounds it appears with the
+earlier replies. Compare the words and seals on each copy near the bottom of **Your orders**. After the
+opening, if you hold tablets, **Your archive** at the top shows the copy count and jumps there.
+**Back to orders** returns to the shortcut.
+
 **People** uses the current decision for that ruler, including arrivals since the last closed season.
 A returned envoy may appear under **Others you know of**, outside the chooser. Read the dated report in
 **Inbox** and check the seals on any copy. A return alone tells neither what the visitor heard nor what
 the other ruler agreed to.
+
+**People orders.** Even at “0 new matters”, **People reports in Inbox** can appear at the top of orders.
+It opens the first current People notice. **Open People orders** there takes you to the form and leaves
+your draft alone. A reported crossing may have no matching order available. Choose the action and province.
+For **Send runaways back**, choose the ruler too. Use **Add welcome** or **Add return** to queue the order.
+You can **Remove** it before sealing.
+
+The crossing counts arrivals. The return list shows how many of that ruler’s runaways the court last
+heard were still loose there. The census has its own date, sometimes before the age began. Land capacity
+is the total the land can support. Free space now is unknown. A welcome settles loose people across the
+province as room allows. A treaty alone sends nobody back. A return covers all that ruler’s runaways
+still loose there when the order arrives.
+Look for the result in a later report. Fewer may reach home than set out.
 
 ### What counts
 

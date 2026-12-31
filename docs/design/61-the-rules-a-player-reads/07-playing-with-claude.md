@@ -2,10 +2,14 @@
 
 The presets, what a game costs, how a model king sleeps, and a first live game.
 
-Pick a preset, choose whether to watch or take a seat, and begin. Any seat can be yours: one of the seven Great Kings, the
-advised start, or a small state's (Rib-Hadda's Gubla, a chief's land), which is harder: few men and little gold beside the
-Great Kings' armies, and Great Kings near, but it can win (see [Winning and the end of the game](03-winning-and-the-end.md)). A model can take any seat as well (Customize the
-table).
+Choose a game, then a court under **Your seat**, or leave **Watch the kings** selected to watch as a spectator.
+Pick a preset. Just above **Begin the age**, check who plays, which game you chose and the preset or
+**Custom setup**. The last price card you see may be for another preset.
+
+For a first game, try a Great King. The full game has all seven. A small state (Rib-Hadda's Gubla, a chief's land)
+has few men and little gold beside the nearby Great Kings' armies, but it can win
+(see [Winning and the end of the game](03-winning-and-the-end.md)). A model can take any seat as well
+(**Customize the table**).
 
 | Preset | Kings | Envoys and spies | Narrator | Rough cost of a game |
 |---|---|---|---|---|

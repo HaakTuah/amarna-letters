@@ -180,6 +180,30 @@ files absent and external requests blocked. It checked Egypt on the same seed an
 game on seed 3 that ended after nine seals. An earlier attempt left both ending pictures but no exit
 status. The repeat kept the log and exited zero. These were scripted checks.
 
+### Two tablets and the road home at `4b0573a4`
+
+Six scripted Free games as Hatti (seed 1, script kings and characters, template narrator) reached
+turn four in a 360 × 740 touch browser. On turn two Yashdata of Carchemish spoke of peace alone.
+His tablet also promised that each ruler would return the other’s runaways. Hatti sealed either that
+tablet or a separate offer of peace alone. **Your archive** showed both seals on the agreed copy.
+
+On turn three the People notice reported 89 arrivals in Nesa from Karkamish. The return form listed
+19 still loose. With either tablet the next reports depended on the order.
+
+- A welcome settled about 2,400 across Nesa.
+- A return sent 19 on the road. The reports neither trace the 89 nor establish safe arrival.
+- With no People order, none of six current reports recorded either result.
+
+The checks included removing and replacing an order, removing one without replacing it and selecting
+Nesa without adding an order. A keyboard run at 1280 pixels covered the original tablet and a welcome. On a small
+screen, reaching the buttons can take scrolling or enlarging the panel.
+
+Six setup views at widths of 320, 360 and 1280 pixels checked the confirmation above **Begin the age**,
+including a table with two human seats. No paid game began. The muted Free first game reached the
+ending after nine seals at both desktop and phone sizes. The Vite 8.3.8 build passed with a main
+chunk size warning. At this revision 236 focused tests passed in 47 web files. Checks on 34 other
+web files were on earlier builds only. Save format 102 and the simulation were unchanged.
+
 ### Replay and script play
 
 At `a9ac046f`, taking the latest completed result for each of 251 files across runs gave 2,074 passes,

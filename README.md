@@ -18,9 +18,11 @@ said at the foreign court, and what the envoy reported home. The gaps between th
 
 ## How to start
 
-Choose **The first game** and **Free**. Under **Your seat**, pick **Play as Egypt** or another ruler.
-**Watch the kings** makes you a spectator. Leave the other settings alone and tap **Begin the age**.
-Scripts play the other kings and the envoys. You need no key and pay nothing.
+Choose **The first game**. Under **Your seat**, change **Watch the kings** (the spectator default)
+to **Play as Egypt** or another court. Then pick **Free**. Scripts play the other kings and the envoys.
+
+Just above **Begin the age**, check your court, **The first game** and **Free · no key**.
+The nearest price may belong to another preset. Tap **Begin the age** when the summary looks right.
 
 Your first decision opens by itself. At the top of **Your orders**, find your court and your aim.
 As Egypt, you can **Seal** straight away to send **Hold** to your troops and end your turn.
