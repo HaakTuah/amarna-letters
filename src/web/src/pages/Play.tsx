@@ -402,13 +402,13 @@ export function Play() {
 
   // The last season's frame still shows the age's end until the next season is played, after the table played on.
   const playedOn = !history && frame.ended && !live.ended;
-  const endingLine =
-    frame.ended && !playedOn
-      ? `${frame.endReason === null ? "The age has ended" : cap(frame.endReason)}. Winner: ${frame.winners.map(winnerName).join(" and ")}.${s.hasHumans && live.ended ? " The record is open to every seat: choose God view, and read the Legends." : ""}`
-      : playedOn
-        ? ending(true, { turn: frame.index, winners: frame.winners }, viewer)
-        : ending(frame.openAge, frame.ageEnded, viewer, frame.ageBand);
-  const shortLine = frame.ended && !playedOn ? `Ended · winner ${frame.winners.join(" and ")}` : shortEnding(frame.openAge || playedOn);
+  const winners = frame.ended && !playedOn ? frame.winners.map(winnerName).join(" and ") : null;
+  const endingLine = winners !== null
+    ? `${frame.endReason === null ? "The age has ended" : cap(frame.endReason)}. Winner: ${winners}.${s.hasHumans && live.ended ? " The record is open to every seat: choose God view, and read the Legends." : ""}`
+    : playedOn
+      ? ending(true, { turn: frame.index, winners: frame.winners }, viewer)
+      : ending(frame.openAge, frame.ageEnded, viewer, frame.ageBand);
+  const shortLine = winners !== null ? `Ended · winner ${winners}` : shortEnding(frame.openAge || playedOn);
   const showsCost = usesModels(live.settings) || live.cost > 0;
   // An open age has no end, so with model-played seats the table sets the spending limit itself before playing on.
   const playOn = (): void => {
@@ -448,7 +448,7 @@ export function Play() {
             )}
           </div>
           <div className="ending" title={endingLine}>
-            {!history && <span className="phase">{opening === "starting" ? "Starting…" : phaseText(live.phase)} · </span>}
+            {!history && winners === null && <span className="phase">{opening === "starting" ? "Starting…" : phaseText(live.phase)} · </span>}
             <span className="long">{endingLine}</span>
             {/* The short form, as in dense lists: the turn is in the tooltip. */}
             <span className="short">{shortLine}</span>
