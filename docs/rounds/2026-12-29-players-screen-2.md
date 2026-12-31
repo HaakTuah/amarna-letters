@@ -144,28 +144,71 @@ inventory of at least one shekel with no tablet to seal.
 - Pihhuniya returned on turn four with a copy sealed by Egypt and Hatti on turn two.
 - Haamashshi returned on turn six reporting that nobody understood him. Egypt had no Hatti tablet.
 
-Both were back and free under **Others you know of**, outside the envoy chooser. Language claims in
-the chooser can differ from what the court learns later. The terms, audience summaries, reports and
-archive results matched `e6dd2d1b`, where People still showed travel. The separate turn-two history check
-also matched. A servant’s past can say “came home with the answer” even when nobody understood him.
-The journey records arrival before understanding. Check the dated Inbox report and both seals on a copy.
-Neither proves a promise was kept.
+Both were back and free under **Others you know of**, outside the envoy chooser. Language claims in the
+chooser can differ from later reports. Travellers can [learn languages on the road](../design/30-languages.md).
+The terms, audience summaries, reports, archive and turn-two history matched `e6dd2d1b`, where People
+still showed travel.
+An audience can be recorded before anyone understands the envoy. His past can then say “came home
+with the answer”. An envoy never received has a separate entry. Check the dated Inbox report and both
+seals on a copy. Neither proves a promise was kept.
 
-**Screen checks.** The web checks counted 334 passes and one opt-in skip across 66 files. Four longer
-files were separate. The production build passed with a chunk size warning. At `e6dd2d1b`,
+**Screen checks at `1a62c632`.** The first 66 web files had 334 passes and one opt-in skip. Including
+the four longer files checked separately brought that to 407 passes and one opt-in skip in 70 files.
+The production build passed with a chunk size warning. At `e6dd2d1b`,
 `src/web/first-game.mjs` passed on desktop and failed at the edge of the queued toll at 568 × 320.
 Removing the exception to the queue’s scroll margin let the same check pass at `1a62c632` on desktop
 and phone sizes in Chromium. It used only visible controls on the static copy without audio, with
 media blocked. Egypt, seed 76546, exercised orders, the audience and Next. A separate game as Arwad,
 seed 3, ended on the ninth seal. No physical phone was tested.
 
+### First orders and audiences at `2eea02e9`
+
+The Vite 8.3.8 production build passed with a large chunk warning. The save format remains 102.
+The worker matched `a9ac046f` byte for byte. Engine, game, script and model sources were unchanged
+since that point. A selection of 29 related web files passed all 155 tests.
+
+In the Free first game as Egypt, seed 76546, at 360 × 740 on main (`a2a599fd`), scrolling Seal into
+view left the panel at a scroll offset of 19,225 CSS pixels. At `2eea02e9`, Seal was in reach at the
+opening, after ordering the army at Akhetaten to help Men-nefer hold and after switching back to Hold.
+Offline Chromium checks covered 360 × 740, 768 × 1024 and 1280 × 800 with normal and reduced motion.
+**Reply options** took the ruler
+to **Your spoken answer** and **Envoy’s words** back to Ilimilku of Ugarit. Only **Answer** advanced
+to Shum-Hadda of Kadesh. Reaching Answer still took scrolling on the small phone.
+
+The unmodified `src/web/first-game.mjs` passed in Chromium on desktop and phone with sound and music
+files absent and external requests blocked. It checked Egypt on the same seed and a separate Arwad
+game on seed 3 that ended after nine seals. An earlier attempt left both ending pictures but no exit
+status. The repeat kept the log and exited zero. These were scripted checks.
+
+### Replay and script play
+
+At `a9ac046f`, taking the latest completed result for each of 251 files across runs gave 2,074 passes,
+one timeout and one opt-in memory probe skipped. Eight earlier timeouts passed in isolation, including
+`canary`, `standing-for-every-seat`, `preset`, `save-version`, `sleep-reading` and `model-layer`.
+
+In isolated runs of `src/game/test/runner.test.ts`, the full-press case “Script games finish and replay
+exactly” exceeded the unchanged 600,000 ms limit on both `a9ac046f` (637,635 ms) and `a2a599fd`
+(662,738 ms). The other six cases passed on both. A separate Node diagnostic replayed the five inputs
+exactly. The Vitest timeout remains open.
+
+With structured press, `scripts/sim.sh --games 50 --seed 1 --verify-replay` reported 50 successful
+replays and 4,187 seasons at each of `a2a599fd` and `a9ac046f`. The latter log was complete but the
+shell exit status was lost. Winners differed on 41 seeds. Successful joins rose from 186 to 297 and
+city-state wins fell from 41 to 39. The comparison includes changes to Join and recorded replies.
+In a separate check, the same terms in different words could change script trust through tone.
+These runs isolate no single cause.
+
+With `scripts/sim.sh --versus solo --games 1 --seed 1`, each run covered 48 games including the
+baseline. Solo wins went from 8 to 7 in 47 and reported mean growth from 3.08 to 2.70.
+One seed gives no basis for changing balance or script play.
+
 ## Still to check
 
-- The full format 102 suite has yet to pass. At `a9ac046f`, `canary`, `standing-for-every-seat`, `preset`,
-  `save-version`, `sleep-reading` and `model-layer` timed out at unchanged limits. These timeouts alone
-  establish no cause. Other files remain to be checked.
-- The 50-game replay run, benchmarks and comparison of before and after pictures remain open.
-- The free local model trial of the changed request remains open. No live model ran in these checks.
+- The full format 102 suite has yet to pass in one run. The remaining timeout occurred on both versions.
+- Wider benchmarks, a complete comparison of pictures and independent review remain open.
+  The Chromium checks included no physical device or live player trial.
+- The changed request still needs a trial with an eligible free local model running in the browser.
+  No such model ran and there were no paid calls.
 
 The next screen part is orders on the thing. Absent land on the map, the long lists for Records and
 the first game’s winners remain with their existing parts.

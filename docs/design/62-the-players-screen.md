@@ -73,16 +73,22 @@ The count beside **Seal** answers the second question, “What waits for my answ
 list, one entry per tap, and wraps. The first line names the first stop, then shows the stop reached. It opens the
 action or the report, gives it keyboard focus, and shows the place on the map when there is one. Reading a line
 changes neither the count nor an order. Seal sends the orders even if the player has visited nothing and added
-nothing. Seal and sleep is available at tables with sleeping seats. An open audience comes before orders.
-**Return to audience** or N goes back to the same envoy without answering, as does F1. The tabs keep their places.
-“1 answer due” counts the current exchange. Ending the audience applies only to this envoy. Another may follow.
+nothing. At tables with sleeping seats, **Seal and sleep** lets standing and scheduled orders run until
+the ruler wakes or chooses **Wake now**.
+
+An open audience comes before orders. The tabs keep their places. From another tab, **Return to audience**
+goes back to the same envoy. N and F1 do this by default. Inside, **Envoy’s words** returns to the visitor
+and **Reply options** goes to **Your spoken answer**. With a proposal, **Tablet and reply** starts at
+the incoming tablet instead. Neither jump submits a reply. “1 answer due” counts the current exchange.
+Ending the audience applies only to this envoy. Another may follow.
 
 The first decision opens automatically. On turn one a free ruler at court sees the realm, court, aim and
 one figure in **Your orders**. That figure is the debt due soonest, or troop pay if there is no debt,
 or the treasury if neither applies. **Accounts and travel times** opens the detail shown in full on later
 turns. Three shortcuts lead to the council or its settings, troops or the treasury, and envoys or the court.
-**Back to first orders** keeps the draft. Season distinguishes a manual step, an open decision and play
-in progress. It says orders are being sent only while the page still has the submitted request.
+The opening explains that sealing sends Hold to troops by default. With orders queued it confirms their
+inclusion instead. **Back to first orders** keeps the draft. Season distinguishes a manual step, an open
+decision and play in progress. It says orders are being sent only while the page still has the submitted request.
 
 The controls stay between the brief and the scrolling panel on every tab while the request is open. A quiet season
 leaves out the empty brief. “0 new matters” counts changes since the last seal, even with orders queued. The line above
@@ -123,6 +129,7 @@ parties. Its two seals, words and clauses must match the opening form for tribut
 An unread or repudiated copy, one with an examination result or one signed by an envoy gets no summary.
 Check **Your archive** when orders next open. Evidence the visitor shows and the new proposal stand apart.
 
+Use **Add clause** to include a selected reply before pressing **Answer**.
 With a proposal or the other ruler’s seal in play, **Full wording** beside **Answer** separates speech,
 the choice on the whole incoming tablet and any fresh offer. Saying yes alone seals nothing.
 The choice to seal stands once answered and takes effect at the end of the audience. Only a visitor who

@@ -16,8 +16,8 @@ keep the decisions and reports.
   vassalage and the coffer. Check why city-states won all eight runs of 18b’s first game.
 - **18a, the world in graphs.** After 18.
 - **18b, the player's screen.** Beside 18. [Part 2, the seal](rounds/2026-12-29-players-screen-2.md)
-  is in progress on `recovery/20261231-guide` with the screen at `1a62c632`.
-  Finish the full suite, replay run, benchmarks and picture comparison. Revising
+  is in progress on `recovery/20261231-annals` with the screen at `2eea02e9`.
+  Resolve the replay test timeout and finish the full suite, benchmarks and picture comparison. Revising
   [diplomatic offers](design/14-structured-press.md#diplomatic-turns) term by term remains open.
   Next comes orders on the thing in
   [screen order](intent/interface-and-the-council/the-players-screen.md). Carry forward

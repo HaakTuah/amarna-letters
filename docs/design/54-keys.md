@@ -16,7 +16,13 @@ rules; F10, the first free key, the chronicles), E for its realms map, and W, A,
 Enter seals the season. Like **Seal** and **Seal and sleep**, it asks first if an unqueued letter or proposed tablet
 has words or added clauses. Escape returns to the draft. The discard button sends the other orders.
 A clause still in the picker triggers no warning. N visits the next thing waiting at the seal. A player
-who had already assigned N keeps that assignment. Where neither game has a like (the mood of the land, a
+who had already assigned N keeps that assignment.
+
+From another tab, use **Return to audience** or press N or F1 (the defaults). Inside, **Envoy’s words**
+(N) goes back to the visitor. **Reply options** goes to the spoken answer, or **Tablet and reply**
+starts at the incoming proposal. Only **Answer** submits the reply.
+
+Where neither game has a like (the mood of the land, a
 model's own words, the trail, the follow, the legends, the timeline's and the zoom's buttons, item 17+++b's Search and History windows) the mood takes R, the next key
 of Crusader Kings III's map-mode row, and the rest have none until a player gives them one; the wheel zooms. F4, Crusader Kings III's council, waits for the council's window.
 

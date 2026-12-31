@@ -22,17 +22,17 @@ Choose **The first game** and **Free**. Under **Your seat**, pick **Play as Egyp
 **Watch the kings** makes you a spectator. Leave the other settings alone and tap **Begin the age**.
 Scripts play the other kings and the envoys. You need no key and pay nothing.
 
-Your first decision opens by itself. At the top of **Your orders**, find your kingdom, its court and your aim.
-Build your realm’s wealth and lead the scoreboard when the age ends. Try **Order troops**, choose **Move**
-beside an army and pick a destination. To change your mind, choose **Hold**. You can leave every unit
-on its starting orders. **Seal** sends your orders and ends your turn.
+Your first decision opens by itself. At the top of **Your orders**, find your court and your aim.
+As Egypt, you can **Seal** straight away to send **Hold** to your troops and end your turn.
+Or try **Order troops**, choose **Move** beside an army and pick a destination. Check the queued
+order before you seal. To cancel that move, choose **Hold** for the army.
 
 On an upright phone, tap **Enlarge the panel** for more room and **Show the map** to return.
 Open **Accounts and travel times** for the figures. In later seasons they appear above the council.
 
 The first game is meant for an evening, with Egypt, Hatti, Mitanni and the cities and chiefs between them.
 **The full game** adds Babylonia, Assyria, Arzawa, Alashiya and the rest of the map over a few evenings.
-Both use the same rules. A city or chief has a harder start and can still win. Games save in your browser.
+Both use the same rules. Games save in your browser.
 For optional model seats, use a dedicated key with a spending limit. See
 [Playing with Claude](docs/design/61-the-rules-a-player-reads/07-playing-with-claude.md).
 
@@ -49,9 +49,14 @@ Three seasons make a year. You see what your court knows. Letters, reports and r
 5. **Resolution.** Movement and battles, then sieges, then the rest of the orders, and any disaster.
 6. **Reports.** Look for news next season. Word from far away may take longer.
 
-At an audience, check what the weighers found and what the envoy promises. **Full wording**, when shown,
-lets you check the terms before you **Answer**. Agreeing aloud seals nothing. Even after you sign a
-promise to pay, you decide whether to send the gold.
+At an audience, compare what the envoy promises with what your weighers found. Use **Envoy’s words**
+to return to the visitor and **Reply options** to reach **Your spoken answer**. If the envoy brings
+a proposal, **Tablet and reply** takes you to its terms first. These jumps leave your answer open.
+
+To speak, choose a reply and tap **Add clause** to include it. Agreeing aloud seals nothing. You can
+check the box to seal the whole incoming tablet. If **A tablet of your own** appears, you can offer
+separate terms there. The envoy may decline. Check **Full wording** if shown, then scroll to **Answer**
+to submit. Even after you seal a promise to pay, you decide whether to send the gold.
 
 Once orders open, tap a line of the season brief to see what happened and where. **Next** (N) visits
 new matters since your last seal. Reading the news leaves the count alone.
@@ -64,10 +69,12 @@ any terms you want on a tablet. **Send this envoy** queues the order. Tap the qu
 or **Remove** it before you seal. A letter still on the form stays out of the queue.
 
 You can **Seal** (Enter) from any panel with orders open, even with no new orders. On a long march,
-repeat the move to keep your progress. Where available, **Seal and sleep** lets seasons pass until you wake.
+repeat the move to keep your progress. Where available, **Seal and sleep** lets standing orders run
+until something wakes you or you choose **Wake now**.
 
-Every power and every person ends on one scoreboard, and the highest score wins. The end grows likelier
-every year. Nobody knows which season will be the last.
+Kings and characters share one scoreboard. The highest score wins. As a ruler, your score depends
+chiefly on how much your realm grows compared with realms that started in a similar position.
+Even a small city can win. The end grows likelier every year. Nobody knows which season will be the last.
 
 ## The rules in full
 
