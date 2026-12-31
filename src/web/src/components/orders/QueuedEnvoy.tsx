@@ -1,5 +1,6 @@
 import { asSeenBy, authorityText, Greeting, renderClauses, type DispatchOrder, type SeatView } from "@amarna/engine";
 import { powerName, provinceName, shekels } from "../../ui/format.ts";
+import { HeldCopy } from "./HeldCopy.tsx";
 
 /** Read the order that will be submitted, independent of the form for the next envoy. */
 export function QueuedEnvoy({ order, view }: { order: DispatchOrder; view: SeatView }) {
@@ -30,7 +31,9 @@ export function QueuedEnvoy({ order, view }: { order: DispatchOrder; view: SeatV
           {proposal.allianceOath && <p>Sworn alliance</p>}
           {proposal.vassal && <p>{powerName(proposal.vassal)} as vassal</p>}
         </>}
-        {order.copies?.map(id => <p key={id}><strong>Evidence</strong> {view.tablets.find(t => t.copyId === id)?.text ?? "Tablet"}</p>)}
+        {order.copies?.map(id => (
+          <p key={id}><strong>Evidence</strong> · <HeldCopy view={view} index={view.tablets.findIndex(t => t.copyId === id)} /></p>
+        ))}
         {order.checkClaim && <p>Check the claim{claimant && ` of ${claimant.name}`} to serve {powerName(to)}.</p>}
         {order.collect && <p>Present the debt tablet{debt && ` for ${shekels(debt.left)}`}.</p>}
       </details>

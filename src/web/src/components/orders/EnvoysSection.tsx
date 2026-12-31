@@ -1,10 +1,8 @@
-import {
-  Greeting,
-  type Power,
-} from "@amarna/engine";
+import { courtSpeaks, FixedPowers, WorldMap, type Power } from "@amarna/engine";
 import { player } from "../../audio/player.ts";
 import { powerName, provinceName, shekels } from "../../ui/format.ts";
 import { ClauseEditor } from "../ClauseEditor.tsx";
+import { HeldCopy } from "./HeldCopy.tsx";
 import { useAmount } from "./use-amount.ts";
 import type { OrdersContext } from "./use-orders.ts";
 
@@ -13,6 +11,20 @@ function useEnvoyAmounts({ f, set }: OrdersContext) {
   const purity = useAmount(f.purity, (purity) => set({ purity }), 10, 100);
   const sealGold = useAmount(f.sealGold, (sealGold) => set({ sealGold }));
   return { gold, purity, sealGold };
+}
+
+function EnvoyLanguages({ c: { ready, reserved, f } }: { c: OrdersContext }) {
+  const envoy = ready.find(person => person.id === f.envoy && !reserved.has(person.id));
+  if (!envoy) return null;
+  // The rulebook names the starting courts. A new court may have risen since it was read.
+  const court = FixedPowers.find(p => p === f.sendTo);
+  return (
+    <div role="status">
+      {envoy.name} {envoy.speaks.length ? `says they speak ${envoy.speaks.join(", ")}.` : "has named no languages."}{" "}
+      {court && `The court speaks ${courtSpeaks(court, WorldMap.default.capital(court).id)}. `}
+      An envoy may have to wait to be understood.
+    </div>
+  );
 }
 
 /** The orders panel's Envoys. */
@@ -28,7 +40,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
         <>
           <div className="field">
             <span>Envoy</span>
-            <select disabled={others.length === 0} value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
+            <select aria-label="Envoy" disabled={others.length === 0} value={f.envoy} onChange={(e) => set({ envoy: e.target.value })}>
               <option value="">— choose —</option>
               {ready
                 .filter((c) => !reserved.has(c.id))
@@ -43,13 +55,14 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
             <>
               <div className="field">
                 <span>To the court of</span>
-                <select value={f.sendTo} onChange={(e) => set({ sendTo: e.target.value })}>
+                <select aria-label="To the court of" value={f.sendTo} onChange={(e) => set({ sendTo: e.target.value })}>
                   {others.map((p) => (
                     <option key={p} value={p}>
                       {powerName(p)}
                     </option>
                   ))}
                 </select>
+                <EnvoyLanguages c={c} />
               </div>
               <div className="field">
                 <span>Greeting (sealed on the tablet: the envoy cannot change it)</span>
@@ -162,15 +175,19 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                 )}
               </div>
               {v.tablets.length > 0 && (
-                <div className="field">
-                  <span>Show tablets you hold as evidence</span>
-                  {v.tablets.map((t) => (
-                    <label key={t.copyId}>
-                      <input type="checkbox" checked={f.copies.includes(t.copyId)} onChange={(e) => set({ copies: toggle(f.copies, t.copyId, e.target.checked) })} />{" "}
-                      {Greeting.cap(t.text, 70)}
-                    </label>
-                  ))}
-                </div>
+                <details style={{ overflowWrap: "anywhere" }}>
+                  <summary style={{ cursor: "pointer", minHeight: "max(44px, 2.75rem)", alignContent: "center" }}>
+                    Show held copies as evidence (optional) · {f.copies.length} selected
+                  </summary>
+                  <div className="field">
+                    {v.tablets.map((t, index) => (
+                      <label key={t.copyId} style={{ minHeight: "max(44px, 2.75rem)" }}>
+                        <input type="checkbox" checked={f.copies.includes(t.copyId)} onChange={(e) => set({ copies: toggle(f.copies, t.copyId, e.target.checked) })} />
+                        <HeldCopy view={v} index={index} brief />
+                      </label>
+                    ))}
+                  </div>
+                </details>
               )}
               <button className="primary small" disabled={structured ? f.clauses.length === 0 : f.letter.trim().length === 0 && f.clauses.length === 0}
                 onClick={() => {
