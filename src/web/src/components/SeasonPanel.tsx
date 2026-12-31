@@ -6,7 +6,7 @@ import type { FrameNews, FrameSleep } from "../session/frames.ts";
 import type { LedgerLine } from "../session/ledger.ts";
 import { cap, winnerName, dated, powerName, provinceName, shekels, when, whenCap } from "../ui/format.ts";
 import type { Destination } from "../ui/waiting.ts";
-import { MovementReport } from "./MovementReport.tsx";
+import { MovementReport, seasonMove } from "./MovementReport.tsx";
 import { Emblem } from "./Emblem.tsx";
 
 const rank = (s: MoveStyle): number => (s === "Attack" ? 0 : s === "Bounce" ? 1 : s === "Move" ? 2 : s === "Convoy" ? 3 : 4);
@@ -56,7 +56,8 @@ export const SeasonPanel = memo(function SeasonPanel({
   const f = scene.frame;
   const v = scene.viewer;
   const current = view && scene.latest && view.power === v && view.turn === scene.index + 1;
-  const moves = [...scene.moves].sort((a, b) => rank(a.style) - rank(b.style) || powerRank(a.power) - powerRank(b.power));
+  const moves = scene.moves.map(m => current ? seasonMove(m, view) : m)
+    .sort((a, b) => rank(a.style) - rank(b.style) || powerRank(a.power) - powerRank(b.power));
   const events = f.events.filter((e) => e.kind !== "support" && e.kind !== "battle" && e.kind !== "conquest" && (v === null || e.visibleTo.includes(v)));
   const news = v !== null ? f.news.filter((n) => n.court === v) : [];
   const follow = (id: string | null): void => {
@@ -131,7 +132,7 @@ export const SeasonPanel = memo(function SeasonPanel({
             {moves.map((m, i) => (
               <li key={i} className={`ms-${m.style.toLowerCase()}`} onClick={() => onProvince(m.to)}>
                 <Emblem power={m.power} /> <span className="mv-tag">{tag(m.style)}</span> {m.text}
-                {current && m.style === "Bounce" && <MovementReport row={m} view={view} jump={jump} />}
+                {current && (m.style === "Bounce" || m.style === "Attack") && <MovementReport row={m} view={view} jump={jump} />}
               </li>
             ))}
             {scene.destroyed.map((d, i) => (
