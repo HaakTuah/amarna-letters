@@ -34,7 +34,8 @@ import {
   type SeatView,
   type UnitKind,
 } from "@amarna/engine";
-import { about, counted, powerName, provinceName, shekels, when } from "../../ui/format.ts";
+import { about, counted, powerName, provinceName, shekels, thousands, when } from "../../ui/format.ts";
+import { otherRealmName } from "../../ui/names.ts";
 import { byName } from "../../ui/order-draft.ts";
 import { map } from "./form.ts";
 import type { OrdersContext } from "./use-orders.ts";
@@ -56,6 +57,59 @@ function peoplePlaces(v: SeatView, action: string): string[] {
 function peopleOrder(v: SeatView, peopleAction: string, previous: string) {
   const peopleAt = peoplePlaces(v, peopleAction).includes(previous) ? previous : "";
   return { peopleAction, peopleAt, peopleTo: "" };
+}
+
+const peopleTarget = { minHeight: 44 };
+
+function peopleLabel(action: string) {
+  if (action === "welcome") return { title: "People · Welcome", add: "Add welcome" };
+  if (action === "returnRunaways") return { title: "People · Return runaways", add: "Add return" };
+  return { title: "People", add: action === "deport" ? "Add deportation" : "Add expulsion" };
+}
+
+function returnTo(king: string) {
+  const name = powerName(king as Power);
+  const other = otherRealmName(king as Power);
+  return other ? `${name} (${other})` : name;
+}
+
+function peopleCensus(v: SeatView, x: SeatView["provinces"][number]) {
+  if (x.counted === null) return "never counted";
+  const age = v.turn - x.counted;
+  const date = x.counted > 0 ? `in ${when(x.counted, v.power)}` : `${age} season${age === 1 ? "" : "s"} ago, before the age began`;
+  const count = (n: number) => n === 0 ? "0" : counted(n, age);
+  return `counted ${date} · ${count(x.loose)} loose, ${count(x.settled)} settled`;
+}
+
+function peopleFacts({ v, f }: OrdersContext) {
+  const x = v.provinces.find((p) => p.province === f.peopleAt);
+  if (!x) return null;
+  const place = provinceName(x.province);
+  const land = (
+    <span className="muted">
+      {place} · {peopleCensus(v, x)}. Land capacity is {thousands(x.room)} in all. Free space now is unknown.
+    </span>
+  );
+  const n = x.runaways.tryGet(f.peopleTo);
+  const date = x.reported === null ? "this season" : x.reported === 0 ? "at the start" : `in ${when(x.reported, v.power)}`;
+  return (
+    <div role="status" style={{ width: "100%", overflowWrap: "anywhere" }}>
+      {f.peopleAction === "welcome" && (
+        <div>Settle loose people across the province, including runaways, as space allows when the order arrives.</div>
+      )}
+      {f.peopleAction === "returnRunaways" ? (
+        <>
+          {n === undefined ? (
+            <div>Choose among the runaways reported in {place} {date}.</div>
+          ) : (
+            <div><strong>{thousands(n)} {n === 1 ? "runaway" : "runaways"} from {returnTo(f.peopleTo)}</strong> reported in {place} {date}. Arrivals may differ.</div>
+          )}
+          <div>A treaty alone sends no one back. When your order arrives, only this ruler’s runaways still loose here can be sent back by road.</div>
+          <details><summary style={{ ...peopleTarget, lineHeight: "2.75rem" }}>Census and land</summary>{land}</details>
+        </>
+      ) : land}
+    </div>
+  );
 }
 
 function tradeOrder({ draft, f }: OrdersContext): Order | null {
@@ -249,29 +303,22 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           Add
         </button>
       </div>
-      {/* People in a king's hands (item 10+b): settle the loose, deport, send runaways back, put the mouths out. */}
-      <div className="row" style={{ marginTop: ".4rem" }}>
-        <select value={f.peopleAction} onChange={(e) => set(peopleOrder(v, e.target.value, f.peopleAt))}>
+      <h4 id="orders-people" tabIndex={-1}>{peopleLabel(f.peopleAction).title}</h4>
+      <div className="row" role="group" aria-labelledby="orders-people">
+        <select aria-label="People order" style={peopleTarget} value={f.peopleAction} onChange={(e) => set(peopleOrder(v, e.target.value, f.peopleAt))}>
           <option value="welcome">Settle the loose men</option>
           <option value="returnRunaways">Send runaways back</option>
           <option value="deport">Deport people</option>
           <option value="expel">Put out the mouths that cannot fight</option>
         </select>
-        <select value={f.peopleAt} onChange={(e) => set({ peopleAt: e.target.value, peopleTo: "" })}>
-          <option value="">{f.peopleAction === "deport" ? "from…" : "in…"}</option>
+        <select aria-label="Province" style={peopleTarget} value={f.peopleAt} onChange={(e) => set({ peopleAt: e.target.value, peopleTo: "" })}>
+          <option value="">{f.peopleAction === "deport" ? "From province…" : "In province…"}</option>
           {peoplePlaces(v, f.peopleAction)
             .sort(byName)
-            .map((id) => {
-              const x = v.provinces.find((y) => y.province === id)!;
-              return (
-                <option key={id} value={id}>
-                  {`${provinceName(id)} (settled ${x.settled.toLocaleString("en")}, land for ${x.room.toLocaleString("en")}; loose ${x.loose.toLocaleString("en")})`}
-                </option>
-              );
-            })}
+            .map((id) => <option key={id} value={id}>{provinceName(id)}</option>)}
         </select>
         {f.peopleAction === "deport" && (
-          <select value={f.peopleTo} onChange={(e) => set({ peopleTo: e.target.value })}>
+          <select aria-label="Destination province" style={peopleTarget} value={f.peopleTo} onChange={(e) => set({ peopleTo: e.target.value })}>
             <option value="">to…</option>
             {v.provinces
               .map((x) => x.province)
@@ -285,19 +332,20 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
           </select>
         )}
         {f.peopleAction === "returnRunaways" && (
-          <select value={f.peopleTo} onChange={(e) => set({ peopleTo: e.target.value })}>
-            <option value="">to…</option>
+          <select aria-label="Return runaways to" style={peopleTarget} value={f.peopleTo} onChange={(e) => set({ peopleTo: e.target.value })}>
+            <option value="">Return to…</option>
             {[...(v.provinces.find((x) => x.province === f.peopleAt)?.runaways.entries() ?? [])].map(([k, n]) => (
               <option key={k} value={k}>
-                {powerName(k as Power)} ({n.toLocaleString("en")})
+                {returnTo(k)} · {thousands(n)}
               </option>
             ))}
           </select>
         )}
-        {f.peopleAction === "expel" && <input type="number" min={1} max={100} placeholder="%" value={f.peopleAmount} onChange={(e) => set({ peopleAmount: e.target.value })} style={{ width: "5rem" }} />}
-        {f.peopleAction === "deport" && <input type="number" min={1} placeholder="people" value={f.peopleAmount} onChange={(e) => set({ peopleAmount: e.target.value })} style={{ width: "6rem" }} />}
+        {f.peopleAction === "expel" && <input type="number" min={1} max={100} aria-label="Percent to put out" placeholder="%" value={f.peopleAmount} onChange={(e) => set({ peopleAmount: e.target.value })} style={{ ...peopleTarget, width: "5rem" }} />}
+        {f.peopleAction === "deport" && <input type="number" min={1} aria-label="People to deport" placeholder="people" value={f.peopleAmount} onChange={(e) => set({ peopleAmount: e.target.value })} style={{ ...peopleTarget, width: "6rem" }} />}
+        {peopleFacts(c)}
         <button
-          className="small"
+          style={peopleTarget}
           disabled={f.peopleAt === "" || ((f.peopleAction === "deport" || f.peopleAction === "returnRunaways") && f.peopleTo === "") || ((f.peopleAction === "deport" || f.peopleAction === "expel") && !(Number(f.peopleAmount) > 0))}
           onClick={() =>
             add(
@@ -311,7 +359,7 @@ export function TreasurySection({ c }: { c: OrdersContext }) {
             )
           }
         >
-          Add
+          {peopleLabel(f.peopleAction).add}
         </button>
       </div>
       {/* Trade abroad (item 9+b): a caravan or a smuggler to a foreign market, or a fleet in cargo service. */}
