@@ -1,0 +1,16 @@
+#answer-tablets { overflow-wrap: anywhere; line-height: 1.25; font-size: 1.067rem; }
+#answer-tablets > small { display: block; margin-bottom: .35rem; }
+#answer-tablets summary { cursor: pointer; min-height: 44px; }
+#answer-tablets summary .wording { color: var(--accent); text-decoration: underline; margin-right: .75rem; }
+#answer-tablets summary span + span + span { display: block; }
+#answer-tablets details[open] summary span + span { display: none; }
+#answer-tablets p { white-space: pre-wrap; }
+.answer-choice > button { min-height: 44px; }
+
+/* On short phones the panel has room for six lines OR four lines and a button. */
+@media (orientation: portrait) and (max-height: 740px) {
+    .answer-choice:has(details:not([open])) { display: flex; align-items: flex-end; gap: .35rem; }
+    #answer-tablets { flex: 1; padding: .2rem .35rem; margin-bottom: 0; line-height: 1.15; }
+    #answer-tablets summary .wording { margin-right: .35rem; }
+    #answer-tablets + button { padding-inline: .35rem; }
+}

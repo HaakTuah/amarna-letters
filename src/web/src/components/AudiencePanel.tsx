@@ -4,8 +4,10 @@ import type { AudienceDraft } from "../ui/audience-draft.ts";
 import { useDraftEdit } from "./use-draft-edit.ts";
 import { powerName, shekels, when } from "../ui/format.ts";
 import { arrivalId } from "../ui/waiting.ts";
+import { AnswerTablets } from "./AnswerTablets.tsx";
 import { ClauseEditor } from "./ClauseEditor.tsx";
 import { clamp, num } from "./orders/form.ts";
+import { AudienceCopy } from "./AudienceCopy.tsx";
 
 const amount = (text: string): number => Math.max(0, num(text));
 
@@ -102,6 +104,7 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
           {a.goldWeighed < a.goldStated ? ": less than promised." : "."} Its purity you will only know if you pay for an assay.
         </p>
       )}
+      <AudienceCopy a={a} court={court} />
       {a.proposal !== null && (
         <>
           <h4>The tablet from {sender}</h4>
@@ -220,17 +223,17 @@ export function AudiencePanel({ a, court, draft, structured, onAnswer }: {
         <p className="muted">
           <small>Treasury: {shekels(court.gold)}. Gifts and gold sent back are paid at once; service the envoy accepts is paid three seasons ahead at once, as far as the treasury goes.</small>
         </p>
-        {hasTablets && (
-          <div className="notice" role="status" id="answer-tablets">
-            {structured && <div>{clauses.length ? `Spoken clauses: ${clauses.length}.` : "No spoken reply."}</div>}
-            {a.proposal !== null && <div>{incoming}</div>}
-            {a.sealCarried && <div>{counter ? `You offer your tablet to ${a.envoy.name}.` : "No tablet of your own this round."}</div>}
-            {a.soFar.length === 0 && draft.endsAudience && archiveHint}
-          </div>
-        )}
-        <button className="primary" aria-describedby={hasTablets ? "audience-end answer-tablets" : "audience-end"} onClick={answer}>
-          Answer
-        </button>
+        <div className="answer-choice">
+          {hasTablets && (
+            <div className="notice" role="status" id="answer-tablets">
+              {a.soFar.length === 0 && draft.endsAudience && archiveHint}
+              <AnswerTablets a={a} reply={draft.build(structured, a)} incoming={incoming} />
+            </div>
+          )}
+          <button className="primary" aria-describedby={hasTablets ? "audience-end answer-tablets" : "audience-end"} onClick={answer}>
+            Answer
+          </button>
+        </div>
         {court.answers.length === 0 && (
           // A court with no standing answers meets every envoy in person, however routine (improvement audit 15).
           <p className="muted">
