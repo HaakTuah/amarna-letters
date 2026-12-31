@@ -11,7 +11,7 @@ import { AudienceCopy } from "./AudienceCopy.tsx";
 
 const amount = (text: string): number => Math.max(0, num(text));
 
-const archiveHint = <small>When you next give orders, check the tablets and seals near the bottom of Your orders, under Your archive.</small>;
+const archiveHint = <small>When you next give orders, check the tablets and seals near the bottom of Your orders. Jump there with Your archive at the top if shown.</small>;
 
 /** A foreign envoy stands before you. You hear the envoy, never the king who sent it. The form is new for every round (keyed by the caller). */
 export function AudiencePanel({ a, court, draft, structured, onAnswer }: {

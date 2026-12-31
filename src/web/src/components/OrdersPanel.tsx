@@ -3,6 +3,7 @@ import {
   authenticate,
   forge,
   journeyGroups,
+  waitingNews,
   type GameState,
   type JourneyGroup,
   type Order,
@@ -18,7 +19,7 @@ import { TroopsSection } from "./orders/TroopsSection.tsx";
 import { CommandSection } from "./orders/CommandSection.tsx";
 import { LettersSection } from "./orders/LettersSection.tsx";
 import { TreasurySection } from "./orders/TreasurySection.tsx";
-import { showDestination, type Destination } from "../ui/waiting.ts";
+import { arrivalId, peopleNotices, showDestination, type Destination } from "../ui/waiting.ts";
 import { QueuedEnvoy } from "./orders/QueuedEnvoy.tsx";
 import { EnvoysSection } from "./orders/EnvoysSection.tsx";
 import { CourtSection } from "./orders/CourtSection.tsx";
@@ -107,6 +108,7 @@ export function OrdersPanel({ draft, state, onChanged, jump }: {
   const { v, me, f, set, ready, reserved, add, price, toggle } = c;
   const first = useFirstOrders(c, units + draft.other.length > 0);
   const archive = useArchiveLinks(v.tablets.length, Boolean(first.summary));
+  const report = jump && !first.summary ? peopleNotices(v)[0] : undefined;
 
   const details = <OrderDetails v={v} />;
   return (
@@ -114,6 +116,12 @@ export function OrdersPanel({ draft, state, onChanged, jump }: {
       <div className="section">
         {first.heading}
         {archive.shortcut}
+        {jump && report && (
+          <button type="button" className="movement-report" onClick={() =>
+            jump({ tab: "inbox", at: null, section: arrivalId("News", waitingNews(v).indexOf(report)) })}>
+            People reports in Inbox
+          </button>
+        )}
         {first.summary ? <details>{first.summary}{details}</details> : details}
       </div>
       {first.before("Council")}

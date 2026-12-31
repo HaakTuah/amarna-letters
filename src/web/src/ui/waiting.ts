@@ -11,6 +11,13 @@ export function arrivalId(kind: WaitLine["kind"], index: number): string {
   return `waiting-${kind}-${index}`;
 }
 
+/** Only current notices, never an order's result or a report retained through sleep. */
+export function peopleNotices(view: SeatView) {
+  if (view.ended || view.heldAt !== null) return [];
+  return view.inbox.filter(item => item.turn === view.turn && item.lag === 0 &&
+    item.kind === "Notice" && item.title === "People");
+}
+
 export function destination(line: WaitLine): Destination {
   const { kind, index, at } = line;
   const tab = kind === "News" ? "inbox" : kind === "Audience" ? "audience" : "orders";
