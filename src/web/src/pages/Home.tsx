@@ -1,4 +1,4 @@
-import { FixedPowers, FirstYearBce, SeasonsPerYear, dateLabel, isGreatKing, king, rulerNamed, rulerStyle, tier, yearBce, type Power } from "@amarna/engine";
+import { FixedPowers, FirstYearBce, SeasonsPerYear, dateLabel, tier, yearBce, type Power } from "@amarna/engine";
 import { GameLog, GameRunner, type LogHeader } from "@amarna/game";
 import {
   AnthropicId,
@@ -24,6 +24,7 @@ import { ModelPicker, ProvidersPanel, RungsPanel } from "../components/ModelSett
 import { session } from "../session/client.ts";
 import { EndingOf, absentFrom, choicesOf, estimate, handLimitNeeded, newSettings, randomSeed, usesModels, withChoices, type GameKind, type GameSettings } from "../session/settings.ts";
 import { GameChoice } from "../components/GameChoice.tsx";
+import { SeatChoice, seatDescription } from "./SeatChoice.tsx";
 import { deleteLog, getSessionKey, listLogs, loadLog, setSessionKey, type SavedLog } from "../session/storage.ts";
 import { powerName } from "../ui/format.ts";
 import { navigate } from "../ui/router.ts";
@@ -145,7 +146,7 @@ export function Home() {
   const selected = shownPresets.find((p) => p.matches(choices)) ?? null;
   // The powers in the chosen game (item 18b): the first game's absent powers have no seat to take.
   const inGame = FixedPowers.filter((p) => !absentFrom(settings.game).includes(p));
-  const seat = inGame.find((p) => settings.leaders[p] === "Human") ?? null;
+  const humanSeats = inGame.filter((p) => settings.leaders[p] === "Human");
   const est = estimate(settings);
 
   function recost(next: GameSettings): GameSettings {
@@ -322,6 +323,7 @@ export function Home() {
       <div className="card">
         <h2>Which game?</h2>
         <GameChoice game={settings.game} onChange={chooseGame} />
+        <SeatChoice inGame={inGame} seat={humanSeats[0] ?? null} changeSeat={changeSeat} />
       </div>
 
       <div className="card">
@@ -360,36 +362,6 @@ export function Home() {
           <p className="notice">
             Custom setup: {summary()}. Estimated {CostEstimate.describeFor(choices, settings.endMedian, settings.background)}
             {est > 0 ? " a game" : ""}.
-          </p>
-        )}
-
-        {/* The label above its menu, as the table's other fields have it: beside it, "Your seat" broke over two lines on a phone. */}
-        <label className="field" style={{ marginTop: ".9rem", alignItems: "flex-start" }}>
-          <span>Your seat</span>
-          <select value={seat ?? ""} onChange={(e) => changeSeat(e.target.value)}>
-            <option value="">Watch the kings (spectator)</option>
-            <optgroup label={`The ${["", "one", "two", "three", "four", "five", "six", "seven"][inGame.filter(isGreatKing).length]} Great Kings (the advised start)`}>
-              {inGame.filter(isGreatKing).map((p) => (
-                <option key={p} value={p}>
-                  Play as {powerName(p)} ({tier(p).toLowerCase()})
-                </option>
-              ))}
-            </optgroup>
-            {/* Item 17++++: any city-state's or chief's seat, by the same rules, judged against its own start: harder. */}
-            <optgroup label="A small state: harder, not the advised start">
-              {inGame.filter((p) => !isGreatKing(p)).map((p) => (
-                <option key={p} value={p}>
-                  Play as {powerName(p)}
-                  {rulerNamed(p) ? `, under ${king(p)}` : ""} ({rulerStyle(p) === "chief" ? "a chief's land" : "a small kingdom"})
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-        {seat !== null && !isGreatKing(seat) && (
-          <p className="muted small">
-            A small state is harder: few men and little gold beside the Great Kings' armies, and Great Kings near. It plays by the same rules and is judged against its own start,
-            so a {powerName(seat)} that holds out and grows can win.
           </p>
         )}
 
@@ -657,8 +629,9 @@ export function Home() {
         )}
 
         {problem !== null && <div className="notice error">{problem}</div>}
+        <p><strong id="start-seat">{seatDescription(humanSeats)}</strong></p>
         <div className="row" style={{ marginTop: ".8rem" }}>
-          <button className="primary" disabled={starting} onClick={() => void start()}>
+          <button className="primary" aria-describedby="start-seat" disabled={starting} onClick={() => void start()}>
             Begin the age
           </button>
           {s.live.hasRunner && <button onClick={() => navigate("play")}>Return to the current game</button>}
