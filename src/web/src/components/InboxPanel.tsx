@@ -2,6 +2,7 @@ import { clauseTag, inboxOf, ledger, missingNews, waitingNews, type SeatView, ty
 import { arrivalId } from "../ui/waiting.ts";
 import { useState } from "react";
 import { dated, powerName, shekels, whenCap } from "../ui/format.ts";
+import { assaultResult } from "./MovementReport.tsx";
 
 const order = (k: InboxKind): number =>
   ({ Catastrophe: 0, EnvoyReport: 1, Audience: 2, SpyReport: 3, Rumor: 4, Battle: 5, Rejected: 6, Notice: 9 })[k as string] ?? 7;
@@ -21,6 +22,7 @@ export function InboxPanel({ state, power, view = null }: { state: GameState; po
   // The page's last closed season can lack today's reports and include future deliveries.
   // Keep the request's own objects so each report has the same index here and at its link.
   const fresh = view ? waitingNews(view) : [];
+  const result = view?.power === power ? assaultResult(view) : undefined;
   const past = inboxOf(state, power).filter(i => view === null ? i.turn <= state.turn : i.turn < view.turn);
   const older = view ? missingNews(past, fresh.slice(view.inbox.length)) : past;
   const items = [...fresh, ...older];
@@ -54,6 +56,7 @@ export function InboxPanel({ state, power, view = null }: { state: GameState; po
                 <h4>
                   {item.title} {pill(item.title, item.kind) !== "" && <span className="pill">{pill(item.title, item.kind)}</span>}
                 </h4>
+                {result?.report === item && <strong>{result.text}</strong>}
                 <div className="body">{dated(item.body, power)}</div>
                 {item.clauses.length > 0 && <small className="muted">The answer in clauses, as reported: {item.clauses.map(clauseTag).join("; ")}.</small>}
               </div>
