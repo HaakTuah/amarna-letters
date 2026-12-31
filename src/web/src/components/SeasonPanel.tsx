@@ -92,6 +92,12 @@ export const SeasonPanel = memo(function SeasonPanel({
         </>
       )}
 
+      {f.ended && scene.index === f.index && (
+        <div className="notice">
+          <strong>{f.endReason === null ? "The age has ended" : cap(f.endReason)}.</strong> Winner: {f.winners.map(winnerName).join(" and ")}. Every person is ranked on the scoreboard under Standings.
+        </div>
+      )}
+
       {/* The closing lines of the last few seasons, newest first, which the map shows only as each season ends (#647). */}
       {ledger.length > 0 && (
         <>
@@ -104,12 +110,6 @@ export const SeasonPanel = memo(function SeasonPanel({
             ))}
           </ul>
         </>
-      )}
-
-      {f.ended && scene.index === f.index && (
-        <div className="notice">
-          <strong>{f.endReason === null ? "The age has ended" : cap(f.endReason)}.</strong> Winner: {f.winners.map(winnerName).join(" and ")}. Every person is ranked on the scoreboard under Standings.
-        </div>
       )}
 
       {scene.captures.length > 0 && (
