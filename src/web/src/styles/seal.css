@@ -107,5 +107,4 @@
     .side:has(.seal-bar):has(.brief) { padding-top: env(safe-area-inset-top); }
     .game:has(.seal-bar) .mapcard { width: calc(100% - 1rem); bottom: 0; max-height: 100%; }
     .seal-status:has(button) p { line-height: 1.1; align-self: stretch; align-content: center; }
-    #orders-other:focus { scroll-margin-block: 0; }
 }
