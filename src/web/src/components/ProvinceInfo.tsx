@@ -25,6 +25,7 @@ import {
  modernOf,
   describedAs } from "@amarna/engine";
 import { ownEconomy, unitKindName, type MapScene } from "../map/scene.ts";
+import { censusDate } from "../ui/census-date.ts";
 import { about, counted, powerName, provinceName, shekels, when } from "../ui/format.ts";
 import { BandsHere } from "./BandsHere.tsx";
 import { Emblem } from "./Emblem.tsx";
@@ -193,7 +194,7 @@ export function ProvinceInfo({
                 const f = (x: number): string => (c === null ? x.toLocaleString("en") : counted(x, age));
                 return (
                   <>
-                    {c !== null ? `As your scribes counted it in ${when(c.turn, scene.viewer)}: ` : ""}
+                    {c !== null ? `As your scribes counted it ${censusDate(c.turn, state.turn, scene.viewer, "in ")}: ` : ""}
                     {f(n.town)} in the town; {f(n.settled)} on its land ({f(n.men)} men of fighting age), its land carrying{" "}
                     about {about(reckonedOf(WorldMap.default, p.id).room)}; {f(n.loose)} loose. {scene.viewer === null ? "Its king asks" : "You ask"} {asked}; its last harvest {f(n.harvest)} measures, a third of it a season; its farmers&apos; granaries
                     held {f(n.granary)}, and the crop in its fields {f(n.crop)}, reaped in {reapSeasonOf(p.id) === 0 ? "Akhet" : reapSeasonOf(p.id) === 1 ? "Peret" : "Shemu"}
