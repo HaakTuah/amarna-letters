@@ -1,6 +1,7 @@
-import { courtSpeaks, FixedPowers, WorldMap, type Power } from "@amarna/engine";
+import { asSeenBy, courtSpeaks, FixedPowers, WorldMap, type Power } from "@amarna/engine";
 import { player } from "../../audio/player.ts";
 import { powerName, provinceName, shekels } from "../../ui/format.ts";
+import { showDestination } from "../../ui/waiting.ts";
 import { ClauseEditor } from "../ClauseEditor.tsx";
 import { HeldCopy } from "./HeldCopy.tsx";
 import { useAmount } from "./use-amount.ts";
@@ -27,13 +28,29 @@ function EnvoyLanguages({ c: { ready, reserved, f } }: { c: OrdersContext }) {
   );
 }
 
+function QueuedDispatch({ c: { draft, v } }: { c: OrdersContext }) {
+  const last = draft.other.at(-1);
+  if (last?.type !== "dispatch") return null;
+  const name = v.court.find(person => person.id === last.envoy)?.name ?? "Envoy";
+  return (
+    <p id="orders-envoy-queued" style={{ overflowWrap: "anywhere" }}>
+      <strong>Queued for Seal · {name} to {asSeenBy(v.power, () => powerName(last.to))}.</strong>{" "}
+      Use the queued order count to check the draft.
+    </p>
+  );
+}
+
 /** The orders panel's Envoys. */
 export function EnvoysSection({ c }: { c: OrdersContext }) {
   const { state, v, f, set, structured, ready, reserved, others, mine, price, addDispatch, toggle, g, greetingText } = c;
   const amounts = useEnvoyAmounts(c);
+  // Only words on the proposed tablet carry these choices (see addDispatch).
+  const blank = f.tabletClauses.length === 0 && (structured || !f.tabletText.trim());
+  const omitted = blank && [f.oath && "sworn alliance", f.vassal && "vassal treaty"].filter(Boolean).join(" and ");
   return (
     <div className="section">
       <h3 id="orders-envoys">Envoys</h3>
+      {!f.envoy && <QueuedDispatch c={c} />}
       {ready.length === 0 ? (
         <p className="muted">No envoy is at court and free this season.</p>
       ) : (
@@ -92,7 +109,7 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                     ? "Your letter, in clauses (structured press: kings write only these, and the envoy recites them)"
                     : "The letter's clauses (kings who read only clauses read these; optional beside your words)"}
                 </span>
-                <small>Choose <strong>Send this envoy</strong> below to queue your letter before sealing.</small>
+                <small>Choose <strong>Send this envoy</strong> below to queue the dispatch. Seal sends it.</small>
                 <ClauseEditor draft={c.draft.fields.letterClause} clauses={f.clauses} onChange={(cs) => set({ clauses: cs })} from={v.power} to={f.sendTo as Power} turn={v.turn} />
               </div>
               {!structured && (
@@ -142,6 +159,11 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                     <option value="them">they are my vassal</option>
                   </select>
                 </label>
+                {omitted && (
+                  <div id="blank-tablet" role="status">
+                    The tablet is blank. Your {omitted} will be left out. Choose <strong>Add clause</strong> here{!structured && " or write on the tablet"}.
+                  </div>
+                )}
               </div>
               <div className="field" style={{ marginTop: ".4rem" }}>
                 <span>Authority (AUTHORITY AND PASSAGE in the rules)</span>
@@ -190,11 +212,14 @@ export function EnvoysSection({ c }: { c: OrdersContext }) {
                 </details>
               )}
               <button className="primary small" disabled={structured ? f.clauses.length === 0 : f.letter.trim().length === 0 && f.clauses.length === 0}
+                aria-describedby={omitted ? "blank-tablet" : undefined}
                 onClick={() => {
                   // The letter pressed into clay and closed in its envelope (item 19+++).
                   player.play("stylus");
                   player.play("envelope", 0.9);
+                  const before = c.draft.other.length;
                   addDispatch();
+                  if (c.draft.other.length > before) showDestination("orders-envoy-queued");
                 }}
               >
                 Send this envoy

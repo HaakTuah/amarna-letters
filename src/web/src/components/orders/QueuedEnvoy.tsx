@@ -16,6 +16,7 @@ export function QueuedEnvoy({ order, view }: { order: DispatchOrder; view: SeatV
         <summary>
           <strong>Draft · {name} to {powerName(to)}</strong>
           <span>{gold > 0 ? `Carry ${shekels(gold)}` : "No gold to carry"}</span>
+          {!proposal && <span>No proposed tablet, oath or vassal treaty</span>}
           <span className="preview">“{words || letter}”</span>
         </summary>
         {gold > 0 && <p>{order.purityPercent}% purity · {order.noInventory ? "no inventory" : "with inventory"}</p>}
