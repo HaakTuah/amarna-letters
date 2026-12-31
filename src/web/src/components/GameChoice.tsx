@@ -19,6 +19,8 @@ const Games: readonly { id: GameKind; name: string; text: string; length: string
   },
 ];
 
+export const gameName = (game: GameKind): string => Games.find((g) => g.id === game)!.name;
+
 export function GameChoice({ game, onChange }: { game: GameKind; onChange: (g: GameKind) => void }) {
   return (
     <div className="presets" role="radiogroup" aria-label="Which game">

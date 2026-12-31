@@ -23,7 +23,7 @@ import { Emblem } from "../components/Emblem.tsx";
 import { ModelPicker, ProvidersPanel, RungsPanel } from "../components/ModelSettings.tsx";
 import { session } from "../session/client.ts";
 import { EndingOf, absentFrom, choicesOf, estimate, handLimitNeeded, newSettings, randomSeed, usesModels, withChoices, type GameKind, type GameSettings } from "../session/settings.ts";
-import { GameChoice } from "../components/GameChoice.tsx";
+import { GameChoice, gameName } from "../components/GameChoice.tsx";
 import { SeatChoice, seatDescription } from "./SeatChoice.tsx";
 import { deleteLog, getSessionKey, listLogs, loadLog, setSessionKey, type SavedLog } from "../session/storage.ts";
 import { powerName } from "../ui/format.ts";
@@ -101,6 +101,22 @@ const NarratorOptions: [string, string][] = [
 ];
 
 const localKings = (c: SeatChoices): Power[] => FixedPowers.filter((p) => c.leaders.get(p) === "LocalAgent");
+
+/** Leave model estimates with their time span and spending limit above Begin. */
+function startSummary(settings: GameSettings, choices: SeatChoices, selected: Preset | null): string {
+  const parts = [gameName(settings.game), selected?.name ?? "Custom setup"];
+  if (settings.openAge) parts.push("open age");
+  if (selected === Presets.Free) parts.push("no key");
+  if (choices.usesLocalAgents) parts.push("your Claude subscription");
+  if (choices.usesModels) {
+    if (settings.simulateApi) parts.push("simulated API");
+    else {
+      if (settings.background && choices.providersInUse.includes(AnthropicId)) parts.push("background");
+      parts.push("see cost above");
+    }
+  }
+  return parts.join(" · ");
+}
 
 let kept: GameSettings | null = null;
 let budgetTouched = false;
@@ -349,7 +365,7 @@ export function Home() {
                   {local && <span className="pill">this computer only</span>}
                 </span>
                 <span className="preset-models">{roles(p)}</span>
-                <span className="preset-text">{p.tagline}</span>
+                <span className="preset-text">{p === Presets.Free ? "Play or watch without an API key or charges." : p.tagline}</span>
                 <span className="preset-foot">
                   <span className="pill">{price}</span>
                   <small className="muted">{local ? "needs the local bridge" : p.needsKey ? "your API key" : "no key needed"}</small>
@@ -629,7 +645,11 @@ export function Home() {
         )}
 
         {problem !== null && <div className="notice error">{problem}</div>}
-        <p><strong id="start-seat">{seatDescription(humanSeats)}</strong></p>
+        <p>
+          <strong id="start-seat">{seatDescription(humanSeats)}</strong>
+          <br />
+          {startSummary(settings, choices, selected)}
+        </p>
         <div className="row" style={{ marginTop: ".8rem" }}>
           <button className="primary" aria-describedby="start-seat" disabled={starting} onClick={() => void start()}>
             Begin the age
